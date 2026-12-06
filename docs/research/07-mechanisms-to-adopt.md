@@ -136,6 +136,12 @@
 | F25 | **搜索工具要三层能力 + keyless 默认**       | 【本机】local-search-mcp（search / fetch / browser-backed / research）；agent-web-search 默认 keyless（ddgs / exa / parallel）      | 只有 `search` 不够；无 key 也要能用                              | `web_search` 工具（Phase 4）                             | P2     |
 | F26 | **文档三件套：索引 / 操作 / 全量参考**      | 【本机】agent-web-search：`llms.txt`（索引）+ `SKILL.md`（操作）+ `llms-full.txt`（全量）                                           | 文档本身就是接口                                                 | 所有内置能力的文档规范                                   | P1     |
 | F27 | **没有 LICENSE 的仓库不复用代码**           | 【本机】local-search-mcp 未声明许可证                                                                                               | 法律上不可用                                                     | 依赖评审                                                 | P1     |
+| F28 | **八项原语自检平台完整性**                  | 【本机】六个平台 SDK 收敛出：Agent 定义、工具/MCP、子 Agent/Handoff、记忆、沙箱、追踪、人工介入、持久执行                           | 这就是"生产级平台"的完整清单                                     | 架构评审（Phase 1 起）                                   | P1     |
+| F29 | **Agents-as-tools 与 Handoffs 是两种委派**  | 【本机】OpenAI Agents SDK 区分二者：前者父 Agent 保留控制权，后者转移控制权                                                         | 语义不同，不能混用                                               | Agent 管理（Phase 3）                                    | P1     |
+| F30 | **Guardrails（内容）与审批（动作）分两层**  | 【本机】OpenAI Agents 的 Guardrails 校验输入输出；OMP 的审批管工具权限                                                              | 内容安全 ≠ 动作权限                                              | 安全模型（Phase 4）                                      | P1     |
+| F31 | **浏览器：独立窗口 + 标签页显式借用/归还**  | 【本机】Tencent BrowserSkill（Rust）：Agent Window 独立，已有标签显式借用并在任务结束时归还                                         | 比"接管用户窗口"更干净的人机共享                                 | 浏览器能力（Phase 5）                                    | P2     |
+| F32 | **工作流用"对话 + 画布"双模式**             | 【本机】FlowGram Desktop（字节）：聊天描述任务 + 画布精修节点/条件/并行/循环，带单节点调试与历史快照                                | 不是二选一                                                       | 工作流（Phase 5）                                        | P2     |
+| F33 | **空闲休眠 + 按需唤醒**                     | 【本机】Cloudflare Agents（Durable Objects）：每用户/会话一个 Agent，空闲休眠，按需唤醒                                             | Runtime 进程应可回收并恢复                                       | 会话与 Runtime 管理（Phase 2）                           | P1     |
 
 ## 2. 与 Minds 现有架构的对应
 

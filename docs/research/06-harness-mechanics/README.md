@@ -30,6 +30,7 @@
 | [durable-execution.md](durable-execution.md)                         | Temporal 确定性重放 vs DBOS 检查点 vs LangGraph 图式编排                                                                                     |
 | [sandbox-and-observability.md](sandbox-and-observability.md)         | E2B 隔离沙箱、Daytona（已停维护）、Langfuse / Phoenix / OpenLLMetry 的 OTel 路线                                                             |
 | [small-tools-search-and-export.md](small-tools-search-and-export.md) | 一个核心多种形态、keyless 搜索、浏览器复用登录态、会话导出                                                                                   |
+| [platform-sdks.md](platform-sdks.md)                                 | DeerFlow / OpenAI Agents / Google ADK / MAF / AWS AgentCore / Cloudflare；BrowserSkill、MobileAgent、FlowGram、托管 Agent                    |
 | [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md)     | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
 
 ## 一句话结论
