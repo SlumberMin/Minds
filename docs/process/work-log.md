@@ -51,10 +51,27 @@
 | Qwen daemon 默认无鉴权                                                                                      | 记为反面案例；Minds 若开本地端口必须带 token（已进 07 的 C8）                           |
 | Hermes 的 `sessions.db` / `memories.db` 为 0 字节，实际数据在 `state.db`                                    | 文档按实际表结构写                                                                      |
 
+### 第二轮深挖（三份本机报告的修正）
+
+独立分析对三个产品做了逐项核实，推翻了第一轮的若干数字与若干"想当然"：
+
+| 修正项                     | 第一轮                         | 核实后                                                                                                                      |
+| -------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Codex 协议规模             | 293 v2 / 100 方法 / 86 通知    | **分两套**：带 `--experimental` 为 442 / 189 / 82（TS 981 个），不带为 293 / 110 / 87（TS 806 个）                          |
+| Claude `file-history` 命名 | 未解出                         | `sha256(绝对路径)[..16] + "@vN"`，三组样本验证；回滚菜单是"代码 / 对话 / 两者"三选一                                        |
+| Claude 子代理并发          | 未知                           | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` 默认 20，嵌套深度 3                                                                  |
+| Claude hook 事件           | 只见到 2 个（Pre/PostToolUse） | 全集 33 个，且 **exit 2 的含义逐事件不同**                                                                                  |
+| Claude 压缩                | 未观察                         | 插入 `compact_boundary` 节点（含 pre/postTokens），旧行不删                                                                 |
+| Codex TurnContext          | 按文档名 `TurnContextItem`     | 二进制无该字面量，落盘名为 `turn_context`（15 个字段）                                                                      |
+| ZCode Skill frontmatter    | 认为字段较多                   | **只认 5 个键**（name/description/when_to_use/license/metadata），多余键会失去自动加载资格；description > 1024 字符直接丢弃 |
+| ZCode `node_repl`          | 共享宿主                       | 还需区分：核心 `js` **持久**、`node_repl` 的 `js` **每次新 kernel**                                                         |
+
+> 教训：`--experimental` 这类开关会让"同一命令"产出不同规模，报告必须写清前提；插件规范与实现也会脱节（ZCode 的 `ui.surfaces` 就是例子）。
+
 ### 下一步
 
-1. 等 Claude Code / Codex / ZCode 的本机深挖报告完成后合并入 `06-harness-mechanics/`。
-2. 把 07 的建议映射进 [迁移计划](migration-plan.md) 各阶段任务。
+1. ~~等三份本机深挖报告~~ → 已完成并合并。
+2. 把 07 的建议映射进 [迁移计划](migration-plan.md) 各阶段任务（已映射 P0/P1 部分）。
 3. 继续 Phase 1（Runtime 脊柱）。
 
 ---

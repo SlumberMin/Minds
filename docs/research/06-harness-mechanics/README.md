@@ -12,16 +12,16 @@
 
 ## 文档索引
 
-| 文档                                                             | 内容                                                                        |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [claude-code.md](claude-code.md)                                 | Claude Code：Skills 渐进披露、Subagent、Hooks、checkpoint、output-style     |
-| [codex.md](codex.md)                                             | Codex CLI：app-server 协议、apply_patch、TurnContext、sandbox/approval      |
-| [zcode.md](zcode.md)                                             | ZCode：插件 manifest、node_repl 共享宿主、design 插件的质量守门             |
-| [hermes.md](hermes.md)                                           | Hermes：SQLite+FTS5 会话检索、SOUL/USER/MEMORY 分层人设、懒加载工具         |
-| [workbuddy.md](workbuddy.md)                                     | WorkBuddy：逐路径沙箱规则表、五段式人设文件、插件 marketplace、file-history |
-| [qwen-kimi-dsh.md](qwen-kimi-dsh.md)                             | Qwen Code、Kimi Code、DeepSeek Harness 的机制与架构                         |
-| [dsh-workflow-boost.md](dsh-workflow-boost.md)                   | 用户自研 DSH 插件的 15 个模块与背后吸收的机制（含优先级）                   |
-| [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md) | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                              |
+| 文档                                                             | 内容                                                                                                                                         |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [claude-code.md](claude-code.md)                                 | Claude Code：`file-history` 路径哈希寻址、`compact_boundary`、33 个 hook 事件与逐事件 exit 语义、Skill frontmatter 预算、20/3 并发与嵌套上限 |
+| [codex.md](codex.md)                                             | Codex CLI：app-server 实测握手、`--experimental` 前后两套协议规模、Thread 分页历史、TurnContext、沙箱实测、审批决策枚举                      |
+| [zcode.md](zcode.md)                                             | ZCode：插件 manifest 全字段、`ui.surfaces` 规范落后于实现、Skill 五键白名单与 1024 截断、两种 `js` 生命周期、四层设计守门                    |
+| [hermes.md](hermes.md)                                           | Hermes：SQLite+FTS5 会话检索、SOUL/USER/MEMORY 分层人设、懒加载工具                                                                          |
+| [workbuddy.md](workbuddy.md)                                     | WorkBuddy：逐路径沙箱规则表、五段式人设文件、插件 marketplace、file-history                                                                  |
+| [qwen-kimi-dsh.md](qwen-kimi-dsh.md)                             | Qwen Code、Kimi Code、DeepSeek Harness 的机制与架构                                                                                          |
+| [dsh-workflow-boost.md](dsh-workflow-boost.md)                   | 用户自研 DSH 插件的 15 个模块与背后吸收的机制（含优先级）                                                                                    |
+| [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md) | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
 
 ## 一句话结论
 
@@ -33,6 +33,15 @@
 4. **权限是显式状态**：逐路径 read/write/delete 三态规则表，比单一"yolo / ask"模式更可控。
 5. **插件边界清晰**：声明式 manifest + 能力共享宿主（如 ZCode 的 `node_repl`）+ 单一入口 skill。
 6. **人设与记忆分层**：SOUL / IDENTITY / USER / MEMORY 分文件，跨工具可迁移。
+7. **边界结构化**：审批带路径清单、命令声明所需工具、插件校验越界 —— 让"允许什么"成为可枚举的数据，而不是散文。
+
+## 方法说明
+
+三份本机报告（Claude Code / Codex / ZCode）经过两轮：第一轮由主会话粗读，第二轮由独立分析逐个核实并**纠正了第一轮的数字**。典型例子：
+
+- Codex 的协议规模取决于是否带 `--experimental`：带为 43 / 442 / 981，不带为 37 / 293 / 806。两套数字都成立，但前提必须写明。
+- Claude 的 `file-history` 文件名是 `sha256(绝对路径)[..16] + "@vN"`，经三组真实样本验证；初稿引用的 bundle 偏移有 6 处来自抽取文本而非二进制，已逐条回查修正。
+- ZCode 的 `ui.surfaces` 字段在实现里有强校验，但官方插件规范完全没写 —— 这是"规范落后于实现"的实例，不能当成契约使用。
 
 ## 证据分级约定
 
