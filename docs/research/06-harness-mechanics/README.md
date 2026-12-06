@@ -26,6 +26,9 @@
 | [agent-ui-protocols.md](agent-ui-protocols.md)                   | AG-UI 31 事件 / A2UI 白名单组件 / CopilotKit 三档生成式 UI / assistant-ui 协议适配                                                           |
 | [code-intel-and-tooling.md](code-intel-and-tooling.md)           | Serena 的 LSP 符号编辑、Composio 会话化工具、ast-grep / tree-sitter / esbuild                                                                |
 | [ecosystem-and-multi-runtime.md](ecosystem-and-multi-runtime.md) | Ouroboros 规格优先、ego-lite 并行浏览器、Mastra 暂停恢复、DS-Bot、Taskboard 三消费方、已停维护项目                                           |
+| [memory-and-protocols.md](memory-and-protocols.md)               | OpenViking 文件系统记忆、claude-mem 三级检索、TencentDB L0–L3、A2A / MCP Apps / Agent Skills 标准                                            |
+| [durable-execution.md](durable-execution.md)                     | Temporal 确定性重放 vs DBOS 检查点 vs LangGraph 图式编排                                                                                     |
+| [sandbox-and-observability.md](sandbox-and-observability.md)     | E2B 隔离沙箱、Daytona（已停维护）、Langfuse / Phoenix / OpenLLMetry 的 OTel 路线                                                             |
 | [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md) | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
 
 ## 一句话结论

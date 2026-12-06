@@ -28,22 +28,25 @@
 
 ### `research/06-harness-mechanics/` 主流 Harness 机制
 
-| 文档                                                                             | 内容                                               |
-| -------------------------------------------------------------------------------- | -------------------------------------------------- |
-| [总览](research/06-harness-mechanics/README.md)                                  | 调研范围、证据分级、六个吸收方向                   |
-| [Claude Code](research/06-harness-mechanics/claude-code.md)                      | Skills 渐进披露、Subagent、Hooks、checkpoint       |
-| [Codex CLI](research/06-harness-mechanics/codex.md)                              | app-server 协议、apply_patch、TurnContext、sandbox |
-| [ZCode](research/06-harness-mechanics/zcode.md)                                  | 插件 manifest、node_repl 共享宿主、design 质量守门 |
-| [Hermes](research/06-harness-mechanics/hermes.md)                                | SQLite+FTS5 检索、人设分层、懒加载工具             |
-| [WorkBuddy](research/06-harness-mechanics/workbuddy.md)                          | 逐路径沙箱、四层人设、插件市场                     |
-| [Qwen Code · Kimi Code · DSH](research/06-harness-mechanics/qwen-kimi-dsh.md)    | 多端会话、Arena、ACP、一切皆插件                   |
-| [dsh-workflow-boost 案例](research/06-harness-mechanics/dsh-workflow-boost.md)   | 15 个模块与跨 harness 机制清单                     |
-| [dsh-pilot 桌面操作](research/06-harness-mechanics/dsh-pilot.md)                 | DPI 一致、交付尺寸契约、常驻 worker、风险分级      |
-| [上下文工程工具箱](research/06-harness-mechanics/context-engineering-toolbox.md) | Repo Map、LLMLingua、代码图谱、文档时效            |
-| [Agent-UI 协议](research/06-harness-mechanics/agent-ui-protocols.md)             | AG-UI、A2UI、CopilotKit、assistant-ui              |
-| [代码智能与工具](research/06-harness-mechanics/code-intel-and-tooling.md)        | Serena、Composio、ast-grep、tree-sitter、esbuild   |
-| [生态与多 Runtime](research/06-harness-mechanics/ecosystem-and-multi-runtime.md) | Ouroboros、ego-lite、Mastra、DS-Bot、Taskboard     |
-| [**07 可吸收机制总表**](research/07-mechanisms-to-adopt.md)                      | **汇总 + Minds 落点 + 优先级**                     |
+| 文档                                                                             | 内容                                                 |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| [总览](research/06-harness-mechanics/README.md)                                  | 调研范围、证据分级、六个吸收方向                     |
+| [Claude Code](research/06-harness-mechanics/claude-code.md)                      | Skills 渐进披露、Subagent、Hooks、checkpoint         |
+| [Codex CLI](research/06-harness-mechanics/codex.md)                              | app-server 协议、apply_patch、TurnContext、sandbox   |
+| [ZCode](research/06-harness-mechanics/zcode.md)                                  | 插件 manifest、node_repl 共享宿主、design 质量守门   |
+| [Hermes](research/06-harness-mechanics/hermes.md)                                | SQLite+FTS5 检索、人设分层、懒加载工具               |
+| [WorkBuddy](research/06-harness-mechanics/workbuddy.md)                          | 逐路径沙箱、四层人设、插件市场                       |
+| [Qwen Code · Kimi Code · DSH](research/06-harness-mechanics/qwen-kimi-dsh.md)    | 多端会话、Arena、ACP、一切皆插件                     |
+| [dsh-workflow-boost 案例](research/06-harness-mechanics/dsh-workflow-boost.md)   | 15 个模块与跨 harness 机制清单                       |
+| [dsh-pilot 桌面操作](research/06-harness-mechanics/dsh-pilot.md)                 | DPI 一致、交付尺寸契约、常驻 worker、风险分级        |
+| [上下文工程工具箱](research/06-harness-mechanics/context-engineering-toolbox.md) | Repo Map、LLMLingua、代码图谱、文档时效              |
+| [Agent-UI 协议](research/06-harness-mechanics/agent-ui-protocols.md)             | AG-UI、A2UI、CopilotKit、assistant-ui                |
+| [代码智能与工具](research/06-harness-mechanics/code-intel-and-tooling.md)        | Serena、Composio、ast-grep、tree-sitter、esbuild     |
+| [生态与多 Runtime](research/06-harness-mechanics/ecosystem-and-multi-runtime.md) | Ouroboros、ego-lite、Mastra、DS-Bot、Taskboard       |
+| [记忆与协议](research/06-harness-mechanics/memory-and-protocols.md)              | OpenViking、claude-mem、Letta、A2A、MCP Apps、Skills |
+| [持久执行](research/06-harness-mechanics/durable-execution.md)                   | Temporal、DBOS、LangGraph                            |
+| [沙箱与可观测性](research/06-harness-mechanics/sandbox-and-observability.md)     | E2B、Daytona、Langfuse、Phoenix、OpenLLMetry         |
+| [**07 可吸收机制总表**](research/07-mechanisms-to-adopt.md)                      | **汇总 + Minds 落点 + 优先级**                       |
 
 ### `architecture/` 架构
 
