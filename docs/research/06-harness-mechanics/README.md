@@ -21,6 +21,7 @@
 | [workbuddy.md](workbuddy.md)                                     | WorkBuddy：逐路径沙箱规则表、五段式人设文件、插件 marketplace、file-history                                                                  |
 | [qwen-kimi-dsh.md](qwen-kimi-dsh.md)                             | Qwen Code、Kimi Code、DeepSeek Harness 的机制与架构                                                                                          |
 | [dsh-workflow-boost.md](dsh-workflow-boost.md)                   | 用户自研 DSH 插件的 15 个模块与背后吸收的机制（含优先级）                                                                                    |
+| [dsh-pilot.md](dsh-pilot.md)                                     | 桌面操作插件：DPI 一致、交付尺寸契约、常驻 worker、风险分级、UIA 控件树、semver 双评估器陷阱                                                 |
 | [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md) | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
 
 ## 一句话结论

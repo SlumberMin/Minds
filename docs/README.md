@@ -38,6 +38,7 @@
 | [WorkBuddy](research/06-harness-mechanics/workbuddy.md)                        | 逐路径沙箱、四层人设、插件市场                     |
 | [Qwen Code · Kimi Code · DSH](research/06-harness-mechanics/qwen-kimi-dsh.md)  | 多端会话、Arena、ACP、一切皆插件                   |
 | [dsh-workflow-boost 案例](research/06-harness-mechanics/dsh-workflow-boost.md) | 15 个模块与跨 harness 机制清单                     |
+| [dsh-pilot 桌面操作](research/06-harness-mechanics/dsh-pilot.md)               | DPI 一致、交付尺寸契约、常驻 worker、风险分级      |
 | [**07 可吸收机制总表**](research/07-mechanisms-to-adopt.md)                    | **汇总 + Minds 落点 + 优先级**                     |
 
 ### `architecture/` 架构
