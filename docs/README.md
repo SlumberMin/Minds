@@ -48,6 +48,7 @@
 | [沙箱与可观测性](research/06-harness-mechanics/sandbox-and-observability.md)         | E2B、Daytona、Langfuse、Phoenix、OpenLLMetry                              |
 | [小工具：搜索与导出](research/06-harness-mechanics/small-tools-search-and-export.md) | 一个核心多形态、keyless 搜索、会话导出                                    |
 | [平台级 SDK](research/06-harness-mechanics/platform-sdks.md)                         | DeerFlow、OpenAI、ADK、MAF、AgentCore、Cloudflare、BrowserSkill、FlowGram |
+| [控制平面](research/06-harness-mechanics/control-planes.md)                          | T3 Code、ORCA、PASEO（多端 + ACP + 编排）                                 |
 | [**07 可吸收机制总表**](research/07-mechanisms-to-adopt.md)                          | **汇总 + Minds 落点 + 优先级**                                            |
 
 ### `architecture/` 架构
