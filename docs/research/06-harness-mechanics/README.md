@@ -22,6 +22,10 @@
 | [qwen-kimi-dsh.md](qwen-kimi-dsh.md)                             | Qwen Code、Kimi Code、DeepSeek Harness 的机制与架构                                                                                          |
 | [dsh-workflow-boost.md](dsh-workflow-boost.md)                   | 用户自研 DSH 插件的 15 个模块与背后吸收的机制（含优先级）                                                                                    |
 | [dsh-pilot.md](dsh-pilot.md)                                     | 桌面操作插件：DPI 一致、交付尺寸契约、常驻 worker、风险分级、UIA 控件树、semver 双评估器陷阱                                                 |
+| [context-engineering-toolbox.md](context-engineering-toolbox.md) | Aider Repo Map 排名算法、LLMLingua 两代、codebase-memory-mcp 图谱、context7 文档时效                                                         |
+| [agent-ui-protocols.md](agent-ui-protocols.md)                   | AG-UI 31 事件 / A2UI 白名单组件 / CopilotKit 三档生成式 UI / assistant-ui 协议适配                                                           |
+| [code-intel-and-tooling.md](code-intel-and-tooling.md)           | Serena 的 LSP 符号编辑、Composio 会话化工具、ast-grep / tree-sitter / esbuild                                                                |
+| [ecosystem-and-multi-runtime.md](ecosystem-and-multi-runtime.md) | Ouroboros 规格优先、ego-lite 并行浏览器、Mastra 暂停恢复、DS-Bot、Taskboard 三消费方、已停维护项目                                           |
 | [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md) | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
 
 ## 一句话结论
