@@ -4,6 +4,53 @@
 
 ---
 
+## 2026-12-06 · Harness 机制调研（第二轮）
+
+### 完成
+
+**本机实测（只读）**
+
+| 对象      | 位置           | 结论                                                                                                                                                                                                                                                              |
+| --------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hermes    | `~/.hermes`    | config 分组（toolset 为启用单位、终端后端可插拔）；`state.db` 用 SQLite + FTS5 + trigram 双索引，messages 表 reasoning 与 content 分列、token_count 落库；SOUL.md 独立于人设；日志显示工具依赖懒安装与导入降级                                                    |
+| WorkBuddy | `~/.workbuddy` | 17 类状态目录；SOUL/IDENTITY/USER/MEMORY 四层人设（带 `read_when`）；`sandbox.orderedRules` 逐路径 read/write/delete 三态（preset 与自定义分离）；插件 marketplace + manifest；SKILL.md 触发词 + 不适用场景 + 双语；`plans/*.md` 可审计计划；`file-history/` 快照 |
+
+**公开源**
+
+| 对象             | 结论                                                                                                                                                                |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Qwen Code        | daemon + SSE 多端同会话；Agent Arena（worktree 隔离多模型对比）；Goals 带独立 verifier；审批五档谱系；`/learn` `/curator` 技能自生产；daemon 默认无鉴权（反面教训） |
+| Kimi Code        | Python；`Ctrl-X` shell 模式切换；`kimi acp`；`kimi migrate` 非破坏迁移；MCP 三传输 + 按会话挂载                                                                     |
+| DeepSeek Harness | 一切皆插件（Cordis）；持久会话事件与 surface 事件；提示词分区；子代理可以是另一个 harness                                                                           |
+
+**用户插件底稿吸收**
+
+- `dsh-workflow-boost` 1.3.2 的 15 个模块与六条设计红线（只追加、最旧处替换、阈值触发、fail-open、不重复原生、静态段）整理为 [dsh-workflow-boost.md](../research/06-harness-mechanics/dsh-workflow-boost.md)。
+- 底稿中的 CLI 型 / 框架型 / 提示词工程三份调研，结论并入 [07-mechanisms-to-adopt.md](../research/07-mechanisms-to-adopt.md)。
+
+**从 ZCode design 插件吸收（已落地）**
+
+- `docs/design/craft/`：9 份工艺规则（anti-ai-slop 七宗罪、五种必做状态、动效纪律、无障碍基线等），Apache-2.0，来源已登记。
+- `scripts/design-lint/`：token 校验工具（零依赖、只读、输出行号），已成功跑通。
+- `docs/design/design-system/minds.md`：token 平铺清单，作为 lint 基准。
+- 设计文档新增 §2.1 "验收标准（硬性）"：五种状态全覆盖、零 AI 味、无裸色值。
+
+**发现**
+
+| 发现                                                                     | 处置                                                                         |
+| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| ZCode 的 `design-lint` 不解析 `oklch()`                                  | 在 `design-system/minds.md` 中注明；后续可补 OKLCH 解析或把 token 展开为 hex |
+| Qwen daemon 默认无鉴权                                                   | 记为反面案例；Minds 若开本地端口必须带 token（已进 07 的 C8）                |
+| Hermes 的 `sessions.db` / `memories.db` 为 0 字节，实际数据在 `state.db` | 文档按实际表结构写                                                           |
+
+### 下一步
+
+1. 等 Claude Code / Codex / ZCode 的本机深挖报告完成后合并入 `06-harness-mechanics/`。
+2. 把 07 的建议映射进 [迁移计划](migration-plan.md) 各阶段任务。
+3. 继续 Phase 1（Runtime 脊柱）。
+
+---
+
 ## 2026-12-06 · Phase 0 奠基
 
 ### 完成
@@ -38,30 +85,30 @@
 
 **验证结果（全部通过）**
 
-| 检查                  | 结果                            |
-| --------------------- | ------------------------------- |
-| `bun run typecheck`   | 2 个 workspace 均 code 0        |
-| `bun run lint`        | 56 个文件，0 问题               |
-| `bun run test`        | 2 个文件 / 6 个测试通过         |
-| `bun run build`       | Vite 构建成功（JS 232 kB）      |
-| `cargo test -p minds-runtime` | 8 个测试通过            |
-| `cargo clippy`        | `-D warnings` 通过              |
-| `cargo check -p minds-desktop` | 通过                   |
+| 检查                           | 结果                       |
+| ------------------------------ | -------------------------- |
+| `bun run typecheck`            | 2 个 workspace 均 code 0   |
+| `bun run lint`                 | 56 个文件，0 问题          |
+| `bun run test`                 | 2 个文件 / 6 个测试通过    |
+| `bun run build`                | Vite 构建成功（JS 232 kB） |
+| `cargo test -p minds-runtime`  | 8 个测试通过               |
+| `cargo clippy`                 | `-D warnings` 通过         |
+| `cargo check -p minds-desktop` | 通过                       |
 
 ### 发现与处置
 
-| 发现 | 处置 |
-| --- | --- |
-| 在 `.research/oh-my-pi` 内运行 `cargo` 触发了 rustup 自动安装 nightly 工具链 | 已 `rustup toolchain uninstall` 恢复原状；规则写入 `AGENTS.md`：不在 `.research/` 内跑 cargo / rustup |
-| 本机未安装 `omp`，无 `~/.omp` | Phase 1 前置条件；已写入迁移计划 |
-| 全局 git 未配置 user.name / email | 仓库级配置为 `RiverSlumber <61401128+SlumberMin@users.noreply.github.com>`（取自 `gh api user`） |
-| Biome 2.6 会格式化 Markdown | 确认仅表格对齐，内容无损；保留（利于统一） |
-| Tailwind v4 的 `@theme` 需 Biome `css.parser.tailwindDirectives` | 已在 `biome.json` 开启 |
-| `dark:` 变体默认跟随系统，不跟随 `.dark` 类 | 已在 `theme.css` 加 `@custom-variant dark (&:is(.dark *))`，并写入设计文档 |
-| shadcn 4 已从 Radix 迁到 **Base UI**，风格名 `base-nova` | 依赖加入 `@base-ui/react`、`class-variance-authority`、`tw-animate-css`；`components.json` 指向 `packages/ui`；token 补齐 `--sidebar-*` / `--chart-*` |
-| Tauri 2.13 的 `#[tauri::command]` 在 crate 根会宏名冲突 | 命令移入 `src-tauri/src/commands/<域>.rs` 子模块 —— 同时更符合"薄壳"分层 |
-| Windows 下 `tauri-build` 强制要求 `icon.ico` | `gen-icon.mjs` 增加 ICO（内嵌 PNG）生成 |
-| storage 前缀 `minds.theme` 的 persist 结构需与 `index.html` 引导脚本一致 | 两处均按 `{ state: { mode } }` 解析 |
+| 发现                                                                         | 处置                                                                                                                                                  |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 在 `.research/oh-my-pi` 内运行 `cargo` 触发了 rustup 自动安装 nightly 工具链 | 已 `rustup toolchain uninstall` 恢复原状；规则写入 `AGENTS.md`：不在 `.research/` 内跑 cargo / rustup                                                 |
+| 本机未安装 `omp`，无 `~/.omp`                                                | Phase 1 前置条件；已写入迁移计划                                                                                                                      |
+| 全局 git 未配置 user.name / email                                            | 仓库级配置为 `RiverSlumber <61401128+SlumberMin@users.noreply.github.com>`（取自 `gh api user`）                                                      |
+| Biome 2.6 会格式化 Markdown                                                  | 确认仅表格对齐，内容无损；保留（利于统一）                                                                                                            |
+| Tailwind v4 的 `@theme` 需 Biome `css.parser.tailwindDirectives`             | 已在 `biome.json` 开启                                                                                                                                |
+| `dark:` 变体默认跟随系统，不跟随 `.dark` 类                                  | 已在 `theme.css` 加 `@custom-variant dark (&:is(.dark *))`，并写入设计文档                                                                            |
+| shadcn 4 已从 Radix 迁到 **Base UI**，风格名 `base-nova`                     | 依赖加入 `@base-ui/react`、`class-variance-authority`、`tw-animate-css`；`components.json` 指向 `packages/ui`；token 补齐 `--sidebar-*` / `--chart-*` |
+| Tauri 2.13 的 `#[tauri::command]` 在 crate 根会宏名冲突                      | 命令移入 `src-tauri/src/commands/<域>.rs` 子模块 —— 同时更符合"薄壳"分层                                                                              |
+| Windows 下 `tauri-build` 强制要求 `icon.ico`                                 | `gen-icon.mjs` 增加 ICO（内嵌 PNG）生成                                                                                                               |
+| storage 前缀 `minds.theme` 的 persist 结构需与 `index.html` 引导脚本一致     | 两处均按 `{ state: { mode } }` 解析                                                                                                                   |
 
 ### 下一步
 

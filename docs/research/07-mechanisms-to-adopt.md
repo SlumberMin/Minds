@@ -1,0 +1,118 @@
+# 可吸收机制总表
+
+> 汇总 [06-harness-mechanics](06-harness-mechanics/README.md) 各篇的结论，落成"机制 → 证据 → Minds 落点 → 优先级"的一张表。
+>
+> 优先级定义：**P0** = Phase 1–2 就要有（影响基础体验）；**P1** = Phase 2–3；**P2** = Phase 3–4；**P3** = Phase 5 或以后。
+
+## 0. 总览：六个必吸收的方向
+
+| #   | 方向               | 一句话                                       | 代表机制                                | 优先级 |
+| --- | ------------------ | -------------------------------------------- | --------------------------------------- | ------ |
+| 1   | **上下文分层**     | 稳定前缀 + 尾部注入 + 按需加载，三者缺一不可 | Skills 渐进披露、提示词分区、运行时快照 | P0     |
+| 2   | **可回退**         | 文件级 checkpoint 是长任务的刚需             | shadow-git / file-history / rewind      | P1     |
+| 3   | **成本可观测**     | 缓存命中率与 miss 归因是生产 Agent 第一指标  | expected vs unexpected rebuild          | P1     |
+| 4   | **权限显式化**     | 逐路径三态规则比单一 yolo/ask 可控           | WorkBuddy `orderedRules`                | P2     |
+| 5   | **插件边界清晰**   | 声明式 manifest + 能力共享宿主 + 单一入口    | ZCode plugin.json + node_repl           | P2     |
+| 6   | **人设与记忆分层** | SOUL / IDENTITY / USER / MEMORY 各占一个文件 | Hermes、WorkBuddy                       | P1     |
+
+## 1. 按机制逐条
+
+### A. 上下文与提示词
+
+| ID  | 机制                    | 证据                                                                             | 摘要                                                                                              | Minds 落点                                             | 优先级 |
+| --- | ----------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------ |
+| A1  | **Skills 渐进披露**     | 【本机】Claude `skills/`；【本机】ZCode `design/skills/design`；【底稿】多家收敛 | 常驻只有 name + description（几十 token），命中才加载正文与资源；frontmatter 可声明 allowed-tools | 技能体系（Phase 4）；`crates/runtime` 里做技能目录快照 | P1     |
+| A2  | **提示词分区 + 快照**   | 【本机】OMP `PromptSection{name,order,text}`；DSH 同构【底稿】                   | 有身份/规则/工具指导等命名槽位；易变内容（AGENTS.md、技能目录）走 user 角色快照，不进系统提示词   | OMP 已内建，Adapter 只需正确映射事件                   | P0     |
+| A3  | **`read_when` 元数据**  | 【本机】WorkBuddy SOUL/IDENTITY/USER 的 frontmatter                              | 文件声明"何时该被读"，取代"全塞 system prompt"                                                    | 人设/记忆层（Phase 3）                                 | P1     |
+| A4  | **触发词 + 不适用场景** | 【本机】WorkBuddy `skills/*/SKILL.md`                                            | description 写明"当用户提到 X 时使用"与"不适用于 Y"，提升选择准确率                               | 技能编辑器校验（Phase 4）                              | P1     |
+| A5  | **动态状态不进前缀**    | 【本机】OMP【底稿】DSH 文档                                                      | AGENTS.md / 技能目录 / todo 每步刷新但不改系统提示词                                              | 已符合；UI 不要诱发频繁系统提示词变化                  | P0     |
+| A6  | **提示词规模分层**      | 【底稿】CL4R1T4S 统计                                                            | 大提示词是常态（Anthropic 390 KB / 8 文件），但应拆成稳定前缀与按需正文                           | 不追求"短提示词"，追求"正确分层"                       | P1     |
+
+### B. 会话、压缩与记忆
+
+| ID  | 机制                                  | 证据                                                | 摘要                                             | Minds 落点                                       | 优先级 |
+| --- | ------------------------------------- | --------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------ | ------ |
+| B1  | **四层压缩流水线**                    | 【底稿】Claude / OpenHands / Letta                  | 工具结果修剪 → 阈值摘要 → 常驻记忆块 → 外部化    | 会话面板的上下文面板（Phase 2）                  | P1     |
+| B2  | **双阈值触发**                        | 【底稿】Crush 源码常数                              | 窗口 >200k 留 20k；≤200k 按 20%；窗口未知跳过    | 若 Minds 自带压缩策略时采用；OMP 已有 compaction | P2     |
+| B3  | **增量摘要**                          | 【底稿】opencode `keep.tokens=15000`                | 后续压缩只总结"上次 checkpoint 以来"，不整篇重写 | 参考 OMP compaction 的现状，不重复实现           | P2     |
+| B4  | **后台预压缩**                        | 【底稿】opencode `background_compaction`            | 阈值前约 60k token 异步生成摘要，到阈值原子换入  | OMP 内部能力，UI 只需展示状态                    | P2     |
+| B5  | **SQLite + FTS5 + trigram 检索**      | 【本机】Hermes `state.db`                           | 词级 + 子串双索引，中英文都能查                  | `crates/session-index`（Phase 2）                | P1     |
+| B6  | **reasoning 分列 + token_count 落库** | 【本机】Hermes messages 表                          | 思考与正文分开存；每条消息记 token               | 会话视图与统计（Phase 2）                        | P1     |
+| B7  | **只追加日志**                        | 【本机】OMP JSONL 树；【底稿】DSH append-only       | 会话是唯一事实来源，可审计、可分叉               | 已由 OMP 提供，不改写                            | P0     |
+| B8  | **跨会话记忆分层**                    | 【本机】Hermes `memories.db`；WorkBuddy `MEMORY.md` | 长期记忆单独存，按项目/全局分作用域              | 记忆页（Phase 3）                                | P1     |
+
+### C. 工具、循环与安全
+
+| ID  | 机制                                  | 证据                                                                           | 摘要                                            | Minds 落点                            | 优先级 |
+| --- | ------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------- | ------------------------------------- | ------ |
+| C1  | **逐路径 read/write/delete 三态规则** | 【本机】WorkBuddy `sandbox.orderedRules.file`                                  | 读允许、写要问、删要问；preset 与用户自定义分离 | 权限页（Phase 4），以可视化规则表呈现 | P2     |
+| C2  | **审批模式谱系**                      | 【公开】Qwen 五档；OMP 四档                                                    | plan → 逐次确认 → 自动编辑 → 分类器 Auto → YOLO | 权限页档位选择 + 常驻显示当前档       | P1     |
+| C3  | **卡死检测五模式**                    | 【底稿】OpenHands Stuck Detector                                               | 相同调用、错误循环、A/B 乒乓、独白、压缩死循环  | Runtime 事件监控（Phase 2）           | P1     |
+| C4  | **hooks 生命周期总线**                | 【本机】Claude `~/.claude/hooks`；【本机】ZCode `hooks.json`；【底稿】五家收敛 | 事件 → 脚本 → JSON 裁决；exit 2 硬阻断          | 插件体系（Phase 4）                   | P2     |
+| C5  | **沙箱后端可插拔**                    | 【本机】Hermes `terminal.backend`（local/docker/modal/daytona）                | 同一套工具，执行环境可换                        | `crates/runtime` 的能力抽象           | P2     |
+| C6  | **工具依赖懒安装 + 导入降级**         | 【本机】Hermes `tools.lazy_deps`                                               | 首次使用才装依赖；缺依赖只禁用该工具            | 插件加载器（Phase 4）                 | P2     |
+| C7  | **编辑后校验回路**                    | 【底稿】Aider `max_reflections=3`、SWE-agent                                   | 写成功即跑 lint/test，失败回灌，限次            | 工作流（Phase 5）或内置规则           | P2     |
+| C8  | **本地接口默认鉴权**                  | 【公开】Qwen daemon 的反面                                                     | 回环监听也要 token                              | `crates/runtime` 若开本地端口         | P1     |
+
+### D. 权限之外的"可回退"与"可解释"
+
+| ID  | 机制                         | 证据                                                                                         | 摘要                                            | Minds 落点            | 优先级 |
+| --- | ---------------------------- | -------------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------- | ------ |
+| D1  | **文件级 checkpoint / undo** | 【本机】WorkBuddy `file-history/`；Claude `~/.claude/file-history`；【底稿】Cline shadow-git | 每步或每写前快照；按被改路径回滚                | 工作区面板（Phase 3） | P1     |
+| D2  | **计划文档化 + 可审计**      | 【本机】WorkBuddy `plans/*.md`（含"核实结论：成立/部分成立/不成立 + 证据锚点"）              | 计划是文档，有基准与验收                        | 计划面板（Phase 5）   | P3     |
+| D3  | **成本面板（miss 归因）**    | 【底稿】Claude `/usage`、Manus                                                               | expected rebuild vs 真实 miss；re-cached tokens | 会话用量页（Phase 2） | P1     |
+| D4  | **压缩账本**                 | 【底稿】Claude / ZCode                                                                       | 每次压缩前后 token、成本、保留率                | 同上                  | P2     |
+| D5  | **非破坏性迁移**             | 【公开】Kimi `migrate`                                                                       | 旧数据只读、不修改、不删除                      | 写进迁移原则（ADR）   | P0     |
+
+### E. 多 Agent / 多 Runtime
+
+| ID  | 机制                            | 证据                                        | 摘要                                    | Minds 落点                    | 优先级 |
+| --- | ------------------------------- | ------------------------------------------- | --------------------------------------- | ----------------------------- | ------ |
+| E1  | **子代理独立上下文 + 摘要回传** | 【底稿】Claude subagents、DSH               | 深度探索不进主上下文，只回 1–2k token   | OMP 已有 `task`，Adapter 展示 | P1     |
+| E2  | **跨 harness 子代理**           | 【底稿】DSH 可把 Codex / Claude 当子代理    | 子代理可以是另一个 Runtime              | Phase 5 验证适配器抽象        | P3     |
+| E3  | **多模型隔离 worktree 对比**    | 【公开】Qwen Agent Arena                    | 同任务多模型并排跑、选优                | Phase 5                       | P3     |
+| E4  | **目标 + 独立 verifier + 预算** | 【公开】Qwen Goals；【底稿】ZCode Goal Mode | 完成由独立验证器判定，不靠主 Agent 自评 | 自动化工作流（Phase 5）       | P3     |
+| E5  | **多端接入同一会话**            | 【公开】Qwen daemon + SSE                   | 会话在服务端，客户端只是视图            | 已符合（Rust 侧会话槽位）     | P1     |
+
+### F. 插件与人设
+
+| ID  | 机制                    | 证据                                                                              | 摘要                                                             | Minds 落点                                               | 优先级 |
+| --- | ----------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- | ------ |
+| F1  | **声明式插件 manifest** | 【本机】ZCode `plugin.json`、WorkBuddy `marketplace.json`                         | name/version/description/i18n/skills/license；marketplace 列插件 | 插件体系（Phase 4）                                      | P3     |
+| F2  | **能力共享宿主**        | 【本机】ZCode `node-repl-host`（一个 `js` 工具 + 领域 bridge）                    | 浏览器与电脑控制共用一个 JS 执行宿主，避免重复实现               | 工具宿主设计（Phase 3）                                  | P2     |
+| F3  | **技能自生产 / 自整理** | 【本机】WorkBuddy `agent_created: true`；【公开】Qwen `/learn` `/curator`         | Agent 把踩坑固化成技能，并定期整理                               | 技能管理（Phase 4–5）                                    | P3     |
+| F4  | **四层人设文件**        | 【本机】WorkBuddy SOUL/IDENTITY/USER/MEMORY；Hermes SOUL                          | 身份、画像、长期记忆分开，可读可改可迁移                         | 工作区设置页（Phase 3）                                  | P1     |
+| F5  | **场景入口模式**        | 【本机】WorkBuddy `welcomeMode` code/work/design                                  | 按场景切换人设与工具集，而非一个万能首页                         | 首页（Phase 3）                                          | P2     |
+| F6  | **设计质量守门**        | 【本机】ZCode design-plugin：anti-ai-slop 七宗罪、五种必做状态、`design-lint.mjs` | 用可执行 lint + 明确反模式清单守住 UI 质量                       | **已吸收**：`docs/design/craft/`、`scripts/design-lint/` | P0     |
+
+## 2. 与 Minds 现有架构的对应
+
+| Minds 组件           | 已具备                         | 本清单新增                                    |
+| -------------------- | ------------------------------ | --------------------------------------------- |
+| `crates/runtime`     | Runtime 发现、fail-closed 分类 | 会话槽位、事件泵、本地接口鉴权、终端后端抽象  |
+| `crates/runtime-omp` | （Phase 1）                    | 审批分类、能力归一、压缩/成本状态映射         |
+| `apps/desktop`       | 骨架、主题、Runtime 检测       | 会话视图、用量面板、权限页、技能/插件页       |
+| `packages/ui`        | token、Glass、主题             | 状态覆盖（五种态）、anti-slop 检查、动效纪律  |
+| `docs/design`        | 设计语言总纲                   | craft 规则（已吸收）、设计系统清单、lint 基准 |
+
+## 3. 建议的执行顺序
+
+1. **Phase 1 内**：把 A2/A5（提示词分区映射）与 C8（本地鉴权）做进 OMP 适配器；把 F6 的 lint 接入 CI。
+2. **Phase 2 内**：B5/B6（会话索引）、D3（用量面板）、C3（卡死检测）、E5（多窗口会话归属）。
+3. **Phase 3 内**：D1（checkpoint）、F4（人设分层）、F5（场景入口）、F2（工具宿主）。
+4. **Phase 4 内**：A1/A4（技能体系）、C1/C4（权限规则表 + hooks）、F1/F3（插件与技能自管理）。
+5. **Phase 5**：D2（计划文档化）、E2/E3/E4（跨 Runtime、多模型对比、独立 verifier）。
+
+## 4. 明确不吸收的
+
+| 机制                            | 原因                                                                 |
+| ------------------------------- | -------------------------------------------------------------------- |
+| daemon 默认无鉴权（Qwen）       | 反面案例，仅作为警示                                                 |
+| 每步动态工具集                  | 破坏前缀缓存（多份底稿共识）                                         |
+| 全量重写式摘要                  | 信息单调衰减（ACE 论文）                                             |
+| 打补丁式集成（OMP Studio 路线） | 见 [ADR-0001](../process/adr/0001-integrate-omp-via-official-rpc.md) |
+| 无上限的并行子代理              | 上下文碎片化，收益不确定（Anthropic vs Cognition 分歧）              |
+
+## 5. 变更记录
+
+- 2026-12-06：初版。基于 OMP / 三 GUI 参考项目之外的 8 家 harness 调研与用户插件底稿。

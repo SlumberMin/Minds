@@ -7,7 +7,7 @@
 	},
 	"files": {
 		"ignoreUnknown": true,
-		"includes": ["**", "!**/dist", "!**/target", "!**/gen", "!.research"]
+		"includes": ["**", "!**/dist", "!**/target", "!**/gen", "!.research", "!scripts/design-lint"]
 	},
 	"formatter": {
 		"enabled": true,

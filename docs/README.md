@@ -26,6 +26,20 @@
 | [04 三项目对照](research/04-comparison-and-reuse.md)        | 技术栈对照、功能对照表、复用决策、迁移成本           |
 | [05 技术债务与风险](research/05-tech-debt-and-risks.md)     | 继承债务、平台风险、目标栈风险、规范                 |
 
+### `research/06-harness-mechanics/` 主流 Harness 机制
+
+| 文档                                                                           | 内容                                               |
+| ------------------------------------------------------------------------------ | -------------------------------------------------- |
+| [总览](research/06-harness-mechanics/README.md)                                | 调研范围、证据分级、六个吸收方向                   |
+| [Claude Code](research/06-harness-mechanics/claude-code.md)                    | Skills 渐进披露、Subagent、Hooks、checkpoint       |
+| [Codex CLI](research/06-harness-mechanics/codex.md)                            | app-server 协议、apply_patch、TurnContext、sandbox |
+| [ZCode](research/06-harness-mechanics/zcode.md)                                | 插件 manifest、node_repl 共享宿主、design 质量守门 |
+| [Hermes](research/06-harness-mechanics/hermes.md)                              | SQLite+FTS5 检索、人设分层、懒加载工具             |
+| [WorkBuddy](research/06-harness-mechanics/workbuddy.md)                        | 逐路径沙箱、四层人设、插件市场                     |
+| [Qwen Code · Kimi Code · DSH](research/06-harness-mechanics/qwen-kimi-dsh.md)  | 多端会话、Arena、ACP、一切皆插件                   |
+| [dsh-workflow-boost 案例](research/06-harness-mechanics/dsh-workflow-boost.md) | 15 个模块与跨 harness 机制清单                     |
+| [**07 可吸收机制总表**](research/07-mechanisms-to-adopt.md)                    | **汇总 + Minds 落点 + 优先级**                     |
+
 ### `architecture/` 架构
 
 | 文档                                                    | 内容                                             |
@@ -35,9 +49,12 @@
 
 ### `design/` 设计
 
-| 文档                             | 内容                                                       |
-| -------------------------------- | ---------------------------------------------------------- |
-| [设计语言总纲](design/README.md) | 原则、色彩、排版、Glass 分层与降级、动效、主题、token 模型 |
+| 文档                                          | 内容                                                                    |
+| --------------------------------------------- | ----------------------------------------------------------------------- |
+| [设计语言总纲](design/README.md)              | 原则、色彩、排版、Glass 分层与降级、动效、主题、token 模型              |
+| [工艺规则](design/craft/anti-ai-slop.md)      | AI 味反模式、五种必做状态、动效纪律、无障碍基线等（第三方，Apache-2.0） |
+| [设计系统清单](design/design-system/minds.md) | token 平铺清单，供 design-lint 比对                                     |
+| [第三方声明](design/ATTRIBUTION.md)           | 设计工具与 craft 规则的来源与许可                                       |
 
 ### `process/` 过程记录
 

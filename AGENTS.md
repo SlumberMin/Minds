@@ -15,22 +15,24 @@ Minds 是以 Oh My Pi（OMP）为底层 Runtime 的 AI Agent 桌面工作台（T
 5. **依赖方向。** `apps/desktop/src` → `packages/*`；`src-tauri` → `crates/*`；`crates/*` 不依赖 `tauri`；应用内只有 `apps/desktop/src/bridge/` 可以 import `@tauri-apps/api`。
 6. **不写 `any`。** 来自 IPC、文件、网络的输入在边界处必须校验。
 7. **复用第三方代码要登记。** 保留原版权声明，写入 `THIRD-PARTY-NOTICES.md`。
-8. **不要从零重写已有的成熟逻辑。** 先查 `docs/research/04-comparison-and-reuse.md` §5 的复用清单。
+8. **不要从零重写已有的成熟逻辑。** 先查 `docs/research/04-comparison-and-reuse.md` §5 的复用清单，再看 `docs/research/07-mechanisms-to-adopt.md` 有没有现成机制可吸收。
+9. **设计验收有三条硬标准**：五种状态全覆盖、零 AI 味、无裸色值。见 `docs/design/README.md` §2.1；交付 HTML 前跑 `bun run design:lint`。
 
 ## 目录
 
-| 放什么                  | 放哪                                                            |
-| ----------------------- | --------------------------------------------------------------- |
-| 渲染层功能域            | `apps/desktop/src/features/<域>/`（自含 `ui/` `model/` `api/`） |
-| 应用装配、布局          | `apps/desktop/src/app/`、`components/`                          |
-| Tauri IPC 封装          | `apps/desktop/src/bridge/`                                      |
-| 设计系统                | `packages/ui/`                                                  |
-| Rust 领域逻辑           | `crates/<name>/`                                                |
-| 第三方 Rust 原样副本    | `crates/vendor/`（不改一行）                                    |
-| 外部项目研究结论        | `docs/research/`                                                |
-| 架构设计                | `docs/architecture/`                                            |
-| 设计语言                | `docs/design/`                                                  |
-| 迁移计划、ADR、工作日志 | `docs/process/`                                                 |
+| 放什么                      | 放哪                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| 渲染层功能域                | `apps/desktop/src/features/<域>/`（自含 `ui/` `model/` `api/`）                  |
+| 应用装配、布局              | `apps/desktop/src/app/`、`components/`                                           |
+| Tauri IPC 封装              | `apps/desktop/src/bridge/`                                                       |
+| 设计系统                    | `packages/ui/`                                                                   |
+| Rust 领域逻辑               | `crates/<name>/`                                                                 |
+| 第三方 Rust 原样副本        | `crates/vendor/`（不改一行）                                                     |
+| 外部项目研究结论            | `docs/research/`                                                                 |
+| 各家 harness 机制与吸收清单 | `docs/research/06-harness-mechanics/`、`docs/research/07-mechanisms-to-adopt.md` |
+| 架构设计                    | `docs/architecture/`                                                             |
+| 设计语言                    | `docs/design/`                                                                   |
+| 迁移计划、ADR、工作日志     | `docs/process/`                                                                  |
 
 规范全文：[`docs/architecture/README.md`](docs/architecture/README.md) §3。
 

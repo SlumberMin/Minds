@@ -20,7 +20,8 @@
 		"check": "bun run typecheck && bun run lint && bun run test",
 		"check:rust": "cargo fmt --all --check && cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings",
 		"test:rust": "cargo test --workspace --exclude minds-desktop",
-		"check:all": "bun run check && bun run check:rust && bun run test:rust"
+		"check:all": "bun run check && bun run check:rust && bun run test:rust",
+		"design:lint": "node scripts/design-lint/design-lint.mjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",

@@ -1,0 +1,80 @@
+---
+
+name: minds
+description: Minds design system — semantic tokens for the desktop workbench. Values mirror packages/ui/src/styles/theme.css.
+---
+
+# minds
+
+Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four token tables below; keep their layout.
+
+> 与 `packages/ui/src/styles/theme.css` 保持同步。theme.css 是运行时事实来源；本文件是给设计/审查用的平铺清单。
+> 颜色以 OKLCH 定义（Light 为基准值）。`design-lint` 的解析器目前只识别 hex / rgb / hsl，
+> 因此检查 OKLCH 页面时请用 `--json` 之外的方式人工比对，或先把 token 展开为 hex。
+
+## Colors
+
+| Token                      | Value                       | Use                     |
+| -------------------------- | --------------------------- | ----------------------- |
+| `--background`             | `oklch(0.985 0 0)`          | 应用底色                |
+| `--foreground`             | `oklch(0.185 0 0)`          | 主文字                  |
+| `--card`                   | `oklch(1 0 0)`              | 卡片表面                |
+| `--card-foreground`        | `oklch(0.185 0 0)`          | 卡片文字                |
+| `--popover`                | `oklch(1 0 0)`              | 浮层表面                |
+| `--popover-foreground`     | `oklch(0.185 0 0)`          | 浮层文字                |
+| `--primary`                | `oklch(0.235 0 0)`          | 主操作（近黑）          |
+| `--primary-foreground`     | `oklch(0.985 0 0)`          | 主操作文字              |
+| `--secondary`              | `oklch(0.955 0 0)`          | 次要表面                |
+| `--secondary-foreground`   | `oklch(0.235 0 0)`          | 次要文字                |
+| `--muted`                  | `oklch(0.955 0 0)`          | 弱化表面                |
+| `--muted-foreground`       | `oklch(0.48 0 0)`           | 弱化文字（不低于 AA）   |
+| `--accent`                 | `oklch(0.94 0 0)`           | 悬停/选中表面           |
+| `--accent-foreground`      | `oklch(0.235 0 0)`          | 悬停/选中文字           |
+| `--destructive`            | `oklch(0.577 0.245 27.325)` | 危险操作                |
+| `--destructive-foreground` | `oklch(0.985 0 0)`          | 危险操作文字            |
+| `--border`                 | `oklch(0.9 0 0)`            | 描边                    |
+| `--input`                  | `oklch(0.9 0 0)`            | 输入框描边              |
+| `--ring`                   | `oklch(0.55 0 0)`           | 焦点环                  |
+| `--selection`              | `oklch(0.235 0 0 / 0.12)`   | 文本选中                |
+| `--code-bg`                | `oklch(0.955 0 0)`          | 代码块底色              |
+| `--surface-nav`            | `oklch(0.985 0 0)`          | 玻璃-导航层（实色兜底） |
+| `--surface-float`          | `oklch(1 0 0)`              | 玻璃-浮层（实色兜底）   |
+| `--surface-modal`          | `oklch(0.985 0 0)`          | 玻璃-模态（实色兜底）   |
+
+## Fonts
+
+| Token         | Value                                                                                         | Use      |
+| ------------- | --------------------------------------------------------------------------------------------- | -------- |
+| `--font-sans` | `-apple-system, "Segoe UI Variable Display", "PingFang SC", "Microsoft YaHei UI", sans-serif` | 界面正文 |
+| `--font-mono` | `"JetBrains Mono", "Cascadia Code", ui-monospace, Menlo, Consolas, monospace`                 | 代码     |
+
+## Spacing
+
+| Token        | Value  | Use      |
+| ------------ | ------ | -------- |
+| `--space-1`  | `4px`  | 基础刻度 |
+| `--space-2`  | `8px`  |          |
+| `--space-3`  | `12px` |          |
+| `--space-4`  | `16px` |          |
+| `--space-5`  | `20px` |          |
+| `--space-6`  | `24px` |          |
+| `--space-8`  | `32px` |          |
+| `--space-10` | `40px` |          |
+| `--space-12` | `48px` |          |
+
+## Radii
+
+| Token          | Value  | Use       |
+| -------------- | ------ | --------- |
+| `--radius-sm`  | `4px`  | 小控件    |
+| `--radius-md`  | `6px`  | 按钮/输入 |
+| `--radius-lg`  | `8px`  | 面板      |
+| `--radius-xl`  | `12px` | 卡片      |
+| `--radius-2xl` | `16px` | 浮层      |
+| `--radius-3xl` | `20px` | 大容器    |
+
+## Usage
+
+- Use these tokens only. Where a token is a CSS custom property, define it in `:root` and reference it as `var(--name)`.
+- Dark mode overrides live in `.dark` in `theme.css`; 不要在本文件里写 Dark 值，避免双源。
+- 强调色（accent brand）尚未确定，当前为近单色方案；确定后在 theme.css 引入并通过本文件同步。

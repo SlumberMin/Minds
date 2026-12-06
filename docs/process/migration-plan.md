@@ -54,6 +54,8 @@
 | 1.9  | Streamdown 对比验证                                                                 | 目标栈                                                             | 与搬运的 `streaming-markdown.ts` 在大段代码 / 表格 / 公式下对比重解析开销与滚动稳定性，择一 |
 | 1.10 | 合成 Runtime fixture                                                                | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 无凭证、无模型即可跑通 UI 测试                                                              |
 | 1.11 | 契约测试：用真实 Runtime 复现 ready 帧、审批帧、`prompt_result` / `session_settled` | 新写                                                               | Runtime 版本升级时首先失败的地方                                                            |
+| 1.12 | 本地接口默认鉴权（若 Phase 1 引入任何回环端口）                                     | [07](../research/07-mechanisms-to-adopt.md) C8                     | 参考 Qwen daemon 的反面教训：回环也要 token                                                 |
+| 1.13 | 设计 lint 接入 CI                                                                   | [07](../research/07-mechanisms-to-adopt.md) F6                     | `bun run design:lint` 对交付的 HTML 产物跑 token 校验                                       |
 
 **退出标准**
 
@@ -66,43 +68,53 @@
 
 **任务**
 
-| #    | 任务                                                | 来源                                                              |
-| ---- | --------------------------------------------------- | ----------------------------------------------------------------- |
-| 2.1  | 会话索引（容错解析 + 文件监听 + 缓存）              | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1 |
-| 2.2  | 切换、分叉、分支导航、重命名                        | OMP RPC `switch_session` / `fork` / `navigate_tree`               |
-| 2.3  | 会话列表与分支树 UI                                 | 搬运 omp GUI `session-tree.ts`                                    |
-| 2.4  | 历史消息分页加载                                    | OMP RPC `get_messages_page`                                       |
-| 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试 | 参考 OMP Studio `InteractionDeck.tsx`                             |
-| 2.6  | 审批模式选择与常驻显示                              | 对应风险 R6                                                       |
-| 2.7  | 预热进程、`get_session_lease` 并存保护              | OMP RPC；omp GUI `sidecar.ts`                                     |
-| 2.8  | 子代理订阅与展示                                    | OMP RPC `set_subagent_subscription`                               |
-| 2.9  | 架构边界 lint、文件行数门禁                         | 债务 A3 / A4 / D1 / D3                                            |
-| 2.10 | i18n 方案确定并接入                                 | 债务 A2                                                           |
+| #    | 任务                                                       | 来源                                                               |
+| ---- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
+| 2.1  | 会话索引（容错解析 + 文件监听 + 缓存）                     | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1  |
+| 2.2  | 切换、分叉、分支导航、重命名                               | OMP RPC `switch_session` / `fork` / `navigate_tree`                |
+| 2.3  | 会话列表与分支树 UI                                        | 搬运 omp GUI `session-tree.ts`                                     |
+| 2.4  | 历史消息分页加载                                           | OMP RPC `get_messages_page`                                        |
+| 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试        | 参考 OMP Studio `InteractionDeck.tsx`                              |
+| 2.6  | 审批模式选择与常驻显示                                     | 对应风险 R6                                                        |
+| 2.7  | 预热进程、`get_session_lease` 并存保护                     | OMP RPC；omp GUI `sidecar.ts`                                      |
+| 2.8  | 子代理订阅与展示                                           | OMP RPC `set_subagent_subscription`                                |
+| 2.9  | 架构边界 lint、文件行数门禁                                | 债务 A3 / A4 / D1 / D3                                             |
+| 2.10 | i18n 方案确定并接入                                        | 债务 A2                                                            |
+| 2.11 | 用量面板：token / 成本 / 缓存 miss 归因                    | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                |
+| 2.12 | 卡死检测（相同调用、错误循环、A/B 乒乓、独白、压缩死循环） | [07](../research/07-mechanisms-to-adopt.md) C3（OpenHands 五模式） |
+| 2.13 | 会话全文检索（SQLite + FTS5 + trigram 只读索引）           | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）      |
 
 **退出标准**：可以只用键盘完成"新建会话 → 对话 → 处理审批 → 切换到旧会话 → 从中间分叉"。
 
 ## 5. Phase 3 · 工作台
 
-| #   | 任务                                      | 来源                                              |
-| --- | ----------------------------------------- | ------------------------------------------------- |
-| 3.1 | 工作区注册表（无路径 read model）         | 借鉴 OMP Studio `workspace-registry.ts`           |
-| 3.2 | 文件树与文件查看                          | 新写                                              |
-| 3.3 | Monaco Editor 与 Diff Editor              | 目标栈                                            |
-| 3.4 | 终端：xterm.js + Rust PTY                 | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
-| 3.5 | Git 与 Worktree                           | OMP `omp worktree`；参考 OMP Studio `git-service` |
-| 3.6 | Tauri 窗口效果（系统级材质）与 Glass 降级 | 目标栈；对应风险 C3                               |
+| #    | 任务                                              | 来源                                              |
+| ---- | ------------------------------------------------- | ------------------------------------------------- |
+| 3.1  | 工作区注册表（无路径 read model）                 | 借鉴 OMP Studio `workspace-registry.ts`           |
+| 3.2  | 文件树与文件查看                                  | 新写                                              |
+| 3.3  | Monaco Editor 与 Diff Editor                      | 目标栈                                            |
+| 3.4  | 终端：xterm.js + Rust PTY                         | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
+| 3.5  | Git 与 Worktree                                   | OMP `omp worktree`；参考 OMP Studio `git-service` |
+| 3.6  | Tauri 窗口效果（系统级材质）与 Glass 降级         | 目标栈；对应风险 C3                               |
+| 3.7  | 文件级 checkpoint / undo（按被改路径回滚）        | [07](../research/07-mechanisms-to-adopt.md) D1    |
+| 3.8  | 人设与记忆分层（SOUL / IDENTITY / USER / MEMORY） | [07](../research/07-mechanisms-to-adopt.md) F4    |
+| 3.9  | 场景入口（按场景切换人设与工具集）                | [07](../research/07-mechanisms-to-adopt.md) F5    |
+| 3.10 | 工具共享宿主（JS/命令执行面 + 领域 bridge）       | [07](../research/07-mechanisms-to-adopt.md) F2    |
 
 ## 6. Phase 4 · 管理面
 
-| #   | 任务                                                       | 来源                                                           |
-| --- | ---------------------------------------------------------- | -------------------------------------------------------------- |
-| 4.1 | 设置：读写走 `omp config`                                  | OMP CLI                                                        |
-| 4.2 | Provider 与模型：列表、切换、登录；`models.yml` 合并式写入 | OMP RPC + 移植 omp GUI `models-config.ts`                      |
-| 4.3 | MCP 服务器管理                                             | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8 |
-| 4.4 | Skills 管理                                                | OMP `omp skills`                                               |
-| 4.5 | Agent / Harness 管理（文件即定义）                         | 参考 OMP Studio `omp-agent-definitions-adapter.ts`             |
-| 4.6 | 工具权限策略可视化                                         | OMP `approval-mode.md`                                         |
-| 4.7 | 用量图表                                                   | OMP RPC `get_session_stats` + ECharts                          |
+| #    | 任务                                                       | 来源                                                             |
+| ---- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
+| 4.1  | 设置：读写走 `omp config`                                  | OMP CLI                                                          |
+| 4.2  | Provider 与模型：列表、切换、登录；`models.yml` 合并式写入 | OMP RPC + 移植 omp GUI `models-config.ts`                        |
+| 4.3  | MCP 服务器管理                                             | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8   |
+| 4.4  | Skills 管理                                                | OMP `omp skills`                                                 |
+| 4.5  | Agent / Harness 管理（文件即定义）                         | 参考 OMP Studio `omp-agent-definitions-adapter.ts`               |
+| 4.6  | 工具权限策略可视化                                         | OMP `approval-mode.md`                                           |
+| 4.7  | 用量图表                                                   | OMP RPC `get_session_stats` + ECharts                            |
+| 4.8  | 路径级 read/write/delete 三态规则表                        | [07](../research/07-mechanisms-to-adopt.md) C1（WorkBuddy 做法） |
+| 4.9  | 生命周期 hooks（事件 → 脚本 → JSON 裁决）                  | [07](../research/07-mechanisms-to-adopt.md) C4                   |
+| 4.10 | 技能渐进披露与技能自生产                                   | [07](../research/07-mechanisms-to-adopt.md) A1 / A4 / F3         |
 
 ## 7. Phase 5 · 自动化与多 Runtime
 
