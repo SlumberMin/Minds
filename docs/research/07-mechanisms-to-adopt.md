@@ -133,6 +133,9 @@
 | F22 | **审批挂起应是持久化等待**                  | 【本机】DBOS `recv(timeout)`：等待通知 + 超时；Mastra 的 suspend/resume 用 storage 记状态                                           | 内存 Promise 一崩就没了                                          | 审批与工作流（Phase 2、5）                               | P1     |
 | F23 | **产出标准 OTel span，不绑定可观测性后端**  | 【本机】OpenLLMetry 是 OTel 的 LLM 语义约定；Langfuse / Phoenix 都基于 OTel 消费                                                    | 用户自选后端；本地数据不被 SaaS 锁定                             | `crates/telemetry`（Phase 2）                            | P1     |
 | F24 | **代码执行区分可信与不可信**                | 【本机】E2B（云端隔离沙箱 SDK）；OMP 的 `eval` 是本机进程                                                                           | 高风险代码不应直接跑在本机工作区                                 | 工具执行层（Phase 3）                                    | P2     |
+| F25 | **搜索工具要三层能力 + keyless 默认**       | 【本机】local-search-mcp（search / fetch / browser-backed / research）；agent-web-search 默认 keyless（ddgs / exa / parallel）      | 只有 `search` 不够；无 key 也要能用                              | `web_search` 工具（Phase 4）                             | P2     |
+| F26 | **文档三件套：索引 / 操作 / 全量参考**      | 【本机】agent-web-search：`llms.txt`（索引）+ `SKILL.md`（操作）+ `llms-full.txt`（全量）                                           | 文档本身就是接口                                                 | 所有内置能力的文档规范                                   | P1     |
+| F27 | **没有 LICENSE 的仓库不复用代码**           | 【本机】local-search-mcp 未声明许可证                                                                                               | 法律上不可用                                                     | 依赖评审                                                 | P1     |
 
 ## 2. 与 Minds 现有架构的对应
 

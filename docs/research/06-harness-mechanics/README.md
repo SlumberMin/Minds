@@ -12,24 +12,25 @@
 
 ## 文档索引
 
-| 文档                                                             | 内容                                                                                                                                         |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| [claude-code.md](claude-code.md)                                 | Claude Code：`file-history` 路径哈希寻址、`compact_boundary`、33 个 hook 事件与逐事件 exit 语义、Skill frontmatter 预算、20/3 并发与嵌套上限 |
-| [codex.md](codex.md)                                             | Codex CLI：app-server 实测握手、`--experimental` 前后两套协议规模、Thread 分页历史、TurnContext、沙箱实测、审批决策枚举                      |
-| [zcode.md](zcode.md)                                             | ZCode：插件 manifest 全字段、`ui.surfaces` 规范落后于实现、Skill 五键白名单与 1024 截断、两种 `js` 生命周期、四层设计守门                    |
-| [hermes.md](hermes.md)                                           | Hermes：SQLite+FTS5 会话检索、SOUL/USER/MEMORY 分层人设、懒加载工具                                                                          |
-| [workbuddy.md](workbuddy.md)                                     | WorkBuddy：逐路径沙箱规则表、五段式人设文件、插件 marketplace、file-history                                                                  |
-| [qwen-kimi-dsh.md](qwen-kimi-dsh.md)                             | Qwen Code、Kimi Code、DeepSeek Harness 的机制与架构                                                                                          |
-| [dsh-workflow-boost.md](dsh-workflow-boost.md)                   | 用户自研 DSH 插件的 15 个模块与背后吸收的机制（含优先级）                                                                                    |
-| [dsh-pilot.md](dsh-pilot.md)                                     | 桌面操作插件：DPI 一致、交付尺寸契约、常驻 worker、风险分级、UIA 控件树、semver 双评估器陷阱                                                 |
-| [context-engineering-toolbox.md](context-engineering-toolbox.md) | Aider Repo Map 排名算法、LLMLingua 两代、codebase-memory-mcp 图谱、context7 文档时效                                                         |
-| [agent-ui-protocols.md](agent-ui-protocols.md)                   | AG-UI 31 事件 / A2UI 白名单组件 / CopilotKit 三档生成式 UI / assistant-ui 协议适配                                                           |
-| [code-intel-and-tooling.md](code-intel-and-tooling.md)           | Serena 的 LSP 符号编辑、Composio 会话化工具、ast-grep / tree-sitter / esbuild                                                                |
-| [ecosystem-and-multi-runtime.md](ecosystem-and-multi-runtime.md) | Ouroboros 规格优先、ego-lite 并行浏览器、Mastra 暂停恢复、DS-Bot、Taskboard 三消费方、已停维护项目                                           |
-| [memory-and-protocols.md](memory-and-protocols.md)               | OpenViking 文件系统记忆、claude-mem 三级检索、TencentDB L0–L3、A2A / MCP Apps / Agent Skills 标准                                            |
-| [durable-execution.md](durable-execution.md)                     | Temporal 确定性重放 vs DBOS 检查点 vs LangGraph 图式编排                                                                                     |
-| [sandbox-and-observability.md](sandbox-and-observability.md)     | E2B 隔离沙箱、Daytona（已停维护）、Langfuse / Phoenix / OpenLLMetry 的 OTel 路线                                                             |
-| [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md) | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
+| 文档                                                                 | 内容                                                                                                                                         |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| [claude-code.md](claude-code.md)                                     | Claude Code：`file-history` 路径哈希寻址、`compact_boundary`、33 个 hook 事件与逐事件 exit 语义、Skill frontmatter 预算、20/3 并发与嵌套上限 |
+| [codex.md](codex.md)                                                 | Codex CLI：app-server 实测握手、`--experimental` 前后两套协议规模、Thread 分页历史、TurnContext、沙箱实测、审批决策枚举                      |
+| [zcode.md](zcode.md)                                                 | ZCode：插件 manifest 全字段、`ui.surfaces` 规范落后于实现、Skill 五键白名单与 1024 截断、两种 `js` 生命周期、四层设计守门                    |
+| [hermes.md](hermes.md)                                               | Hermes：SQLite+FTS5 会话检索、SOUL/USER/MEMORY 分层人设、懒加载工具                                                                          |
+| [workbuddy.md](workbuddy.md)                                         | WorkBuddy：逐路径沙箱规则表、五段式人设文件、插件 marketplace、file-history                                                                  |
+| [qwen-kimi-dsh.md](qwen-kimi-dsh.md)                                 | Qwen Code、Kimi Code、DeepSeek Harness 的机制与架构                                                                                          |
+| [dsh-workflow-boost.md](dsh-workflow-boost.md)                       | 用户自研 DSH 插件的 15 个模块与背后吸收的机制（含优先级）                                                                                    |
+| [dsh-pilot.md](dsh-pilot.md)                                         | 桌面操作插件：DPI 一致、交付尺寸契约、常驻 worker、风险分级、UIA 控件树、semver 双评估器陷阱                                                 |
+| [context-engineering-toolbox.md](context-engineering-toolbox.md)     | Aider Repo Map 排名算法、LLMLingua 两代、codebase-memory-mcp 图谱、context7 文档时效                                                         |
+| [agent-ui-protocols.md](agent-ui-protocols.md)                       | AG-UI 31 事件 / A2UI 白名单组件 / CopilotKit 三档生成式 UI / assistant-ui 协议适配                                                           |
+| [code-intel-and-tooling.md](code-intel-and-tooling.md)               | Serena 的 LSP 符号编辑、Composio 会话化工具、ast-grep / tree-sitter / esbuild                                                                |
+| [ecosystem-and-multi-runtime.md](ecosystem-and-multi-runtime.md)     | Ouroboros 规格优先、ego-lite 并行浏览器、Mastra 暂停恢复、DS-Bot、Taskboard 三消费方、已停维护项目                                           |
+| [memory-and-protocols.md](memory-and-protocols.md)                   | OpenViking 文件系统记忆、claude-mem 三级检索、TencentDB L0–L3、A2A / MCP Apps / Agent Skills 标准                                            |
+| [durable-execution.md](durable-execution.md)                         | Temporal 确定性重放 vs DBOS 检查点 vs LangGraph 图式编排                                                                                     |
+| [sandbox-and-observability.md](sandbox-and-observability.md)         | E2B 隔离沙箱、Daytona（已停维护）、Langfuse / Phoenix / OpenLLMetry 的 OTel 路线                                                             |
+| [small-tools-search-and-export.md](small-tools-search-and-export.md) | 一个核心多种形态、keyless 搜索、浏览器复用登录态、会话导出                                                                                   |
+| [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md)     | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
 
 ## 一句话结论
 
