@@ -31,6 +31,7 @@
 | [sandbox-and-observability.md](sandbox-and-observability.md)         | E2B 隔离沙箱、Daytona（已停维护）、Langfuse / Phoenix / OpenLLMetry 的 OTel 路线                                                             |
 | [small-tools-search-and-export.md](small-tools-search-and-export.md) | 一个核心多种形态、keyless 搜索、浏览器复用登录态、会话导出                                                                                   |
 | [platform-sdks.md](platform-sdks.md)                                 | DeerFlow / OpenAI Agents / Google ADK / MAF / AWS AgentCore / Cloudflare；BrowserSkill、MobileAgent、FlowGram、托管 Agent                    |
+| [control-planes.md](control-planes.md)                               | T3 Code（控制平面 / ACP 接入 / 四档权限）、ORCA（Bot 舰队 / Chat⇄Terminal）、PASEO（自组织编排）                                             |
 | [**../07-mechanisms-to-adopt.md**](../07-mechanisms-to-adopt.md)     | **汇总：可吸收机制总表 + Minds 落点 + 优先级**                                                                                               |
 
 ## 一句话结论
