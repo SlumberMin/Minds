@@ -10,10 +10,13 @@
 
 **本机实测（只读）**
 
-| 对象      | 位置           | 结论                                                                                                                                                                                                                                                              |
-| --------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Hermes    | `~/.hermes`    | config 分组（toolset 为启用单位、终端后端可插拔）；`state.db` 用 SQLite + FTS5 + trigram 双索引，messages 表 reasoning 与 content 分列、token_count 落库；SOUL.md 独立于人设；日志显示工具依赖懒安装与导入降级                                                    |
-| WorkBuddy | `~/.workbuddy` | 17 类状态目录；SOUL/IDENTITY/USER/MEMORY 四层人设（带 `read_when`）；`sandbox.orderedRules` 逐路径 read/write/delete 三态（preset 与自定义分离）；插件 marketplace + manifest；SKILL.md 触发词 + 不适用场景 + 双语；`plans/*.md` 可审计计划；`file-history/` 快照 |
+| 对象        | 位置                  | 结论                                                                                                                                                                                                                                                              |
+| ----------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hermes      | `~/.hermes`           | config 分组（toolset 为启用单位、终端后端可插拔）；`state.db` 用 SQLite + FTS5 + trigram 双索引，messages 表 reasoning 与 content 分列、token_count 落库；SOUL.md 独立于人设；日志显示工具依赖懒安装与导入降级                                                    |
+| WorkBuddy   | `~/.workbuddy`        | 17 类状态目录；SOUL/IDENTITY/USER/MEMORY 四层人设（带 `read_when`）；`sandbox.orderedRules` 逐路径 read/write/delete 三态（preset 与自定义分离）；插件 marketplace + manifest；SKILL.md 触发词 + 不适用场景 + 双语；`plans/*.md` 可审计计划；`file-history/` 快照 |
+| Claude Code | `~/.claude`           | 会话 JSONL 按关注点分记录（`cost-state` / `api-request-shape` / `file-history-snapshot` / `permission-mode`）；`parentUuid` 树形；命令级 `allowed-tools`（精确到子命令与路径）；hook 带 `statusMessage` 与 `timeout`                                              |
+| Codex CLI   | `~/.codex`            | **`app-server` 是完整 GUI 协议**：可导出 JSON Schema（v2 有 293 个类型、100 个方法、86 个通知）、JSON-RPC 2.0、审批携带 read/write 路径清单；`Thread*` 覆盖 list/fork/revert/compact                                                                              |
+| ZCode       | `Program Files/ZCode` | 插件规范兼容 `.claude-plugin` 与 `${CLAUDE_PLUGIN_ROOT}`；`node_repl` 共享 JS 宿主；`validate-plugin.mjs` 三道安全线；design 插件 74 骨架 + 23 设计系统 + design-lint                                                                                             |
 
 **公开源**
 
@@ -37,11 +40,16 @@
 
 **发现**
 
-| 发现                                                                     | 处置                                                                         |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| ZCode 的 `design-lint` 不解析 `oklch()`                                  | 在 `design-system/minds.md` 中注明；后续可补 OKLCH 解析或把 token 展开为 hex |
-| Qwen daemon 默认无鉴权                                                   | 记为反面案例；Minds 若开本地端口必须带 token（已进 07 的 C8）                |
-| Hermes 的 `sessions.db` / `memories.db` 为 0 字节，实际数据在 `state.db` | 文档按实际表结构写                                                           |
+| 发现                                                                                                        | 处置                                                                                    |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **Codex 的 app-server 可直接导出 JSON Schema**（v2：293 类型 / 100 方法 / 86 通知），审批携带结构化路径清单 | 这是"GUI 驱动 Agent"的官方范式；写入 `06/codex.md`，并把"结构化审批"提为 07 的 E6（P0） |
+| Codex `Thread*` 有 list / fork / revert / compact，而 OMP 缺 list 与 revert                                 | 写入 07 的 E8：领域能力位按 Codex 定义对齐，OMP 缺的部分由索引层补                      |
+| Claude 会话用 `api-request-shape` 哈希记录请求结构                                                          | 缓存归因的底层依据，补强 07 的 D3                                                       |
+| ZCode 插件规范同时支持 `.claude-plugin/` 与 `${CLAUDE_PLUGIN_ROOT}`                                         | 跨产品插件格式已趋同；Minds 不发明新格式（07 的 F1）                                    |
+| ZCode 与 Codex 都有 `node_repl` 同名组件                                                                    | "共享 JS 执行宿主"是跨产品标准件，纳入 07 的 F2                                         |
+| ZCode 的 `design-lint` 不解析 `oklch()`                                                                     | 在 `design-system/minds.md` 中注明；后续可补 OKLCH 解析或把 token 展开为 hex            |
+| Qwen daemon 默认无鉴权                                                                                      | 记为反面案例；Minds 若开本地端口必须带 token（已进 07 的 C8）                           |
+| Hermes 的 `sessions.db` / `memories.db` 为 0 字节，实际数据在 `state.db`                                    | 文档按实际表结构写                                                                      |
 
 ### 下一步
 

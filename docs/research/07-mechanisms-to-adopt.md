@@ -6,14 +6,15 @@
 
 ## 0. 总览：六个必吸收的方向
 
-| #   | 方向               | 一句话                                       | 代表机制                                | 优先级 |
-| --- | ------------------ | -------------------------------------------- | --------------------------------------- | ------ |
-| 1   | **上下文分层**     | 稳定前缀 + 尾部注入 + 按需加载，三者缺一不可 | Skills 渐进披露、提示词分区、运行时快照 | P0     |
-| 2   | **可回退**         | 文件级 checkpoint 是长任务的刚需             | shadow-git / file-history / rewind      | P1     |
-| 3   | **成本可观测**     | 缓存命中率与 miss 归因是生产 Agent 第一指标  | expected vs unexpected rebuild          | P1     |
-| 4   | **权限显式化**     | 逐路径三态规则比单一 yolo/ask 可控           | WorkBuddy `orderedRules`                | P2     |
-| 5   | **插件边界清晰**   | 声明式 manifest + 能力共享宿主 + 单一入口    | ZCode plugin.json + node_repl           | P2     |
-| 6   | **人设与记忆分层** | SOUL / IDENTITY / USER / MEMORY 各占一个文件 | Hermes、WorkBuddy                       | P1     |
+| #   | 方向               | 一句话                                           | 代表机制                                                | 优先级 |
+| --- | ------------------ | ------------------------------------------------ | ------------------------------------------------------- | ------ |
+| 1   | **上下文分层**     | 稳定前缀 + 尾部注入 + 按需加载，三者缺一不可     | Skills 渐进披露、提示词分区、运行时快照                 | P0     |
+| 2   | **可回退**         | 文件级 checkpoint 是长任务的刚需                 | shadow-git / file-history / rewind                      | P1     |
+| 3   | **成本可观测**     | 缓存命中率与 miss 归因是生产 Agent 第一指标      | expected vs unexpected rebuild                          | P1     |
+| 4   | **权限显式化**     | 逐路径三态规则比单一 yolo/ask 可控               | WorkBuddy `orderedRules`                                | P2     |
+| 5   | **插件边界清晰**   | 声明式 manifest + 能力共享宿主 + 单一入口        | ZCode plugin.json + node_repl                           | P2     |
+| 6   | **人设与记忆分层** | SOUL / IDENTITY / USER / MEMORY 各占一个文件     | Hermes、WorkBuddy                                       | P1     |
+| 7   | **结构化边界**     | 审批带上路径清单、命令声明所需工具、插件校验越界 | Codex 审批 schema、Claude `allowed-tools`、ZCode 校验器 | P0     |
 
 ## 1. 按机制逐条
 
@@ -66,24 +67,30 @@
 
 ### E. 多 Agent / 多 Runtime
 
-| ID  | 机制                            | 证据                                        | 摘要                                    | Minds 落点                    | 优先级 |
-| --- | ------------------------------- | ------------------------------------------- | --------------------------------------- | ----------------------------- | ------ |
-| E1  | **子代理独立上下文 + 摘要回传** | 【底稿】Claude subagents、DSH               | 深度探索不进主上下文，只回 1–2k token   | OMP 已有 `task`，Adapter 展示 | P1     |
-| E2  | **跨 harness 子代理**           | 【底稿】DSH 可把 Codex / Claude 当子代理    | 子代理可以是另一个 Runtime              | Phase 5 验证适配器抽象        | P3     |
-| E3  | **多模型隔离 worktree 对比**    | 【公开】Qwen Agent Arena                    | 同任务多模型并排跑、选优                | Phase 5                       | P3     |
-| E4  | **目标 + 独立 verifier + 预算** | 【公开】Qwen Goals；【底稿】ZCode Goal Mode | 完成由独立验证器判定，不靠主 Agent 自评 | 自动化工作流（Phase 5）       | P3     |
-| E5  | **多端接入同一会话**            | 【公开】Qwen daemon + SSE                   | 会话在服务端，客户端只是视图            | 已符合（Rust 侧会话槽位）     | P1     |
+| ID  | 机制                                                     | 证据                                                                                               | 摘要                                       | Minds 落点                                                | 优先级 |
+| --- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------ | --------------------------------------------------------- | ------ |
+| E1  | **子代理独立上下文 + 摘要回传**                          | 【底稿】Claude subagents、DSH                                                                      | 深度探索不进主上下文，只回 1–2k token      | OMP 已有 `task`，Adapter 展示                             | P1     |
+| E2  | **跨 harness 子代理**                                    | 【底稿】DSH 可把 Codex / Claude 当子代理                                                           | 子代理可以是另一个 Runtime                 | Phase 5 验证适配器抽象                                    | P3     |
+| E3  | **多模型隔离 worktree 对比**                             | 【公开】Qwen Agent Arena                                                                           | 同任务多模型并排跑、选优                   | Phase 5                                                   | P3     |
+| E4  | **目标 + 独立 verifier + 预算**                          | 【公开】Qwen Goals；【底稿】ZCode Goal Mode                                                        | 完成由独立验证器判定，不靠主 Agent 自评    | 自动化工作流（Phase 5）                                   | P3     |
+| E5  | **多端接入同一会话**                                     | 【公开】Qwen daemon + SSE                                                                          | 会话在服务端，客户端只是视图               | 已符合（Rust 侧会话槽位）                                 | P1     |
+| E6  | **结构化审批清单**                                       | 【本机】Codex `CommandExecutionRequestApprovalParams`（read/write 路径 + globScanMaxDepth + 网络） | 审批携带"将读写哪些路径"，UI 可精确呈现    | `packages/runtime-contract` 的 `Approval`（Phase 1 定对） | P0     |
+| E7  | **协议自检 + 诊断命令**                                  | 【本机】Codex `doctor`（安装/配置/认证/运行时四合一）                                              | 一键输出可复制的问题报告                   | 诊断页（Phase 2）                                         | P1     |
+| E8  | **会话能力对齐 list / fork / revert / compact / inject** | 【本机】Codex `Thread*` 方法；OMP 缺 list/revert                                                   | 领域能力位按此定义，Runtime 缺的由索引层补 | Runtime Adapter 能力位（Phase 1–2）                       | P1     |
 
 ### F. 插件与人设
 
-| ID  | 机制                    | 证据                                                                              | 摘要                                                             | Minds 落点                                               | 优先级 |
-| --- | ----------------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- | ------ |
-| F1  | **声明式插件 manifest** | 【本机】ZCode `plugin.json`、WorkBuddy `marketplace.json`                         | name/version/description/i18n/skills/license；marketplace 列插件 | 插件体系（Phase 4）                                      | P3     |
-| F2  | **能力共享宿主**        | 【本机】ZCode `node-repl-host`（一个 `js` 工具 + 领域 bridge）                    | 浏览器与电脑控制共用一个 JS 执行宿主，避免重复实现               | 工具宿主设计（Phase 3）                                  | P2     |
-| F3  | **技能自生产 / 自整理** | 【本机】WorkBuddy `agent_created: true`；【公开】Qwen `/learn` `/curator`         | Agent 把踩坑固化成技能，并定期整理                               | 技能管理（Phase 4–5）                                    | P3     |
-| F4  | **四层人设文件**        | 【本机】WorkBuddy SOUL/IDENTITY/USER/MEMORY；Hermes SOUL                          | 身份、画像、长期记忆分开，可读可改可迁移                         | 工作区设置页（Phase 3）                                  | P1     |
-| F5  | **场景入口模式**        | 【本机】WorkBuddy `welcomeMode` code/work/design                                  | 按场景切换人设与工具集，而非一个万能首页                         | 首页（Phase 3）                                          | P2     |
-| F6  | **设计质量守门**        | 【本机】ZCode design-plugin：anti-ai-slop 七宗罪、五种必做状态、`design-lint.mjs` | 用可执行 lint + 明确反模式清单守住 UI 质量                       | **已吸收**：`docs/design/craft/`、`scripts/design-lint/` | P0     |
+| ID  | 机制                      | 证据                                                                               | 摘要                                                             | Minds 落点                                               | 优先级 |
+| --- | ------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- | ------ |
+| F1  | **声明式插件 manifest**   | 【本机】ZCode `plugin.json`、WorkBuddy `marketplace.json`                          | name/version/description/i18n/skills/license；marketplace 列插件 | 插件体系（Phase 4）                                      | P3     |
+| F2  | **能力共享宿主**          | 【本机】ZCode `node-repl-host`（一个 `js` 工具 + 领域 bridge）                     | 浏览器与电脑控制共用一个 JS 执行宿主，避免重复实现               | 工具宿主设计（Phase 3）                                  | P2     |
+| F3  | **技能自生产 / 自整理**   | 【本机】WorkBuddy `agent_created: true`；【公开】Qwen `/learn` `/curator`          | Agent 把踩坑固化成技能，并定期整理                               | 技能管理（Phase 4–5）                                    | P3     |
+| F4  | **四层人设文件**          | 【本机】WorkBuddy SOUL/IDENTITY/USER/MEMORY；Hermes SOUL                           | 身份、画像、长期记忆分开，可读可改可迁移                         | 工作区设置页（Phase 3）                                  | P1     |
+| F5  | **场景入口模式**          | 【本机】WorkBuddy `welcomeMode` code/work/design                                   | 按场景切换人设与工具集，而非一个万能首页                         | 首页（Phase 3）                                          | P2     |
+| F6  | **设计质量守门**          | 【本机】ZCode design-plugin：anti-ai-slop 七宗罪、五种必做状态、`design-lint.mjs`  | 用可执行 lint + 明确反模式清单守住 UI 质量                       | **已吸收**：`docs/design/craft/`、`scripts/design-lint/` | P0     |
+| F7  | **插件安装校验三线**      | 【本机】ZCode `validate-plugin.mjs`：symlink 逃逸、占位符、资源越界                | 装插件前检查"是否真的实现、是否越界"                             | 插件安装器（Phase 4）                                    | P2     |
+| F8  | **命令级工具白名单**      | 【本机】Claude `commands/*.md` 的 `allowed-tools: Exec(git status, git diff, ...)` | 命令声明所需工具与子命令，宿主据此授权                           | 斜杠命令 / 工作流（Phase 4）                             | P1     |
+| F9  | **hook 的 statusMessage** | 【本机】Claude `settings.json` hooks 的 `statusMessage` + `timeout`                | 长任务 hook 执行时给用户明确反馈，避免"界面卡住"                 | hooks 总线 + 进度提示（Phase 4）                         | P1     |
 
 ## 2. 与 Minds 现有架构的对应
 
