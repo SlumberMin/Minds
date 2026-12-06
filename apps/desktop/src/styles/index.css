@@ -1,0 +1,24 @@
+@import "tailwindcss";
+@import "@minds/ui/styles/theme.css";
+@import "@minds/ui/styles/glass.css";
+
+@layer base {
+	html,
+	body,
+	#root {
+		height: 100%;
+	}
+
+	body {
+		margin: 0;
+		background: var(--background);
+		color: var(--foreground);
+		font-family: var(--font-sans);
+		font-size: 13px;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	::selection {
+		background: var(--selection);
+	}
+}

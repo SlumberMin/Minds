@@ -1,0 +1,75 @@
+# AGENTS.md
+
+给在本仓库工作的 AI 助手的操作手册。先读这一篇；需要细节时再去 `docs/`。
+
+## 项目是什么
+
+Minds 是以 Oh My Pi（OMP）为底层 Runtime 的 AI Agent 桌面工作台（Tauri 2 + Rust + React + TypeScript）。它不是聊天客户端，而是支持多 Harness / Agent / 模型 / MCP / Skills / 工具 / 工作流的统一工作环境。
+
+## 不可违反的规则
+
+1. **OMP 只走官方接口。** 用 `omp --mode rpc-ui` 与 `omp` CLI 子命令。不修改、不 patch OMP，不维护 fork。
+2. **不解析终端输出。** Agent 状态只能来自结构化的 RPC 帧或 `--mode json`。
+3. **UI 与 `packages/` 对 OMP 零感知。** OMP 的 wire 类型只能出现在 `crates/runtime-omp` 与 `crates/vendor/`。组件或 store 里出现 `extension_ui_request`、`prompt_result` 之类的名字即为违规。
+4. **不破坏用户的 OMP。** 不直接改写 `~/.omp` 下的文件语义；设置走 `omp config`；必须写文件时合并写入并保留未知字段；不替用户放行工具，也不偷偷收紧权限。
+5. **依赖方向。** `apps/desktop/src` → `packages/*`；`src-tauri` → `crates/*`；`crates/*` 不依赖 `tauri`；应用内只有 `apps/desktop/src/bridge/` 可以 import `@tauri-apps/api`。
+6. **不写 `any`。** 来自 IPC、文件、网络的输入在边界处必须校验。
+7. **复用第三方代码要登记。** 保留原版权声明，写入 `THIRD-PARTY-NOTICES.md`。
+8. **不要从零重写已有的成熟逻辑。** 先查 `docs/research/04-comparison-and-reuse.md` §5 的复用清单。
+
+## 目录
+
+| 放什么                  | 放哪                                                            |
+| ----------------------- | --------------------------------------------------------------- |
+| 渲染层功能域            | `apps/desktop/src/features/<域>/`（自含 `ui/` `model/` `api/`） |
+| 应用装配、布局          | `apps/desktop/src/app/`、`components/`                          |
+| Tauri IPC 封装          | `apps/desktop/src/bridge/`                                      |
+| 设计系统                | `packages/ui/`                                                  |
+| Rust 领域逻辑           | `crates/<name>/`                                                |
+| 第三方 Rust 原样副本    | `crates/vendor/`（不改一行）                                    |
+| 外部项目研究结论        | `docs/research/`                                                |
+| 架构设计                | `docs/architecture/`                                            |
+| 设计语言                | `docs/design/`                                                  |
+| 迁移计划、ADR、工作日志 | `docs/process/`                                                 |
+
+规范全文：[`docs/architecture/README.md`](docs/architecture/README.md) §3。
+
+## 常用命令
+
+```sh
+bun install
+bun run dev          # 开发模式
+bun run check        # typecheck + lint + 前端测试
+bun run check:rust   # cargo fmt --check + clippy
+bun run test:rust
+bun run check:all    # 全部门禁
+```
+
+提交前 `bun run check:all` 必须全绿。
+
+## 代码风格
+
+- TypeScript：tab 缩进、双引号、行宽 100，由 Biome 统一格式化；`strict` + `noUncheckedIndexedAccess`。
+- Rust：rustfmt 默认风格；`unsafe_code = forbid`；clippy 警告视为错误。
+- 命名：文件名按用途后缀 —— `*.store.ts`（Zustand store）、`*.tsx`（组件）、`*.test.ts`（测试）、`*.css`。
+- 单文件不超过 400 行；一个组件只做一件事。
+
+## 文档放哪
+
+| 内容                        | 位置                                     |
+| --------------------------- | ---------------------------------------- |
+| 研究了外部项目 / 技术的结论 | `docs/research/`，标注哪些结论已直接核实 |
+| 会影响全局的技术决策        | `docs/process/adr/` 新增 ADR             |
+| 架构或目录规则的变更        | 同步更新 `docs/architecture/`            |
+| 设计原则与 token            | `docs/design/`                           |
+| 当天做了什么、发现了什么    | `docs/process/work-log.md`               |
+
+写文档用中文；代码、标识符、命令保持原文。不要创建计划类、总结类的临时文档 —— 结论进对应的长期文档，过程进工作日志。
+
+## 研究环境
+
+`.research/`（已 gitignore）存放参考项目的本地克隆。**不要在该目录内运行 `cargo` / `rustup` 命令** —— 参考仓库自带的 `rust-toolchain.toml` 会触发工具链自动安装。
+
+## 当前进度
+
+Phase 0（奠基）已完成。后续按 [`docs/process/migration-plan.md`](docs/process/migration-plan.md) 推进，当前状态见 [`docs/process/work-log.md`](docs/process/work-log.md)。

@@ -1,0 +1,4 @@
+export const isTauriHost: boolean =
+	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export { detectRuntime, type RuntimeInfoDto } from "./runtime";

@@ -1,0 +1,33 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "Minds",
+	"version": "0.0.1",
+	"identifier": "app.minds.desktop",
+	"build": {
+		"beforeDevCommand": "bun run dev:web",
+		"devUrl": "http://localhost:5173",
+		"beforeBuildCommand": "bun run build:web",
+		"frontendDist": "../dist"
+	},
+	"app": {
+		"windows": [
+			{
+				"label": "main",
+				"title": "Minds",
+				"width": 1200,
+				"height": 800,
+				"minWidth": 960,
+				"minHeight": 600,
+				"center": true
+			}
+		],
+		"security": {
+			"csp": null
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": "all",
+		"icon": ["icons/icon.png"]
+	}
+}

@@ -1,0 +1,129 @@
+# 迁移计划
+
+> 状态：**待确认**。本计划是"开始大规模修改之前"的执行方案；确认后每个阶段开分支推进。
+> 依据：[三项目对照](../research/04-comparison-and-reuse.md)、[技术债务与风险](../research/05-tech-debt-and-risks.md)、[架构总览](../architecture/README.md)。
+
+## 0. 原则
+
+1. **渐进式**：每个阶段结束时，应用都可运行、可演示。
+2. **先接通，再搬运**：先用官方接口搭出纵向切片，再逐模块搬入参考项目的成熟逻辑。
+3. **测试随行**：搬一个模块，连同它的测试一起搬；行为移植时，把原测试的场景改写为目标语言的测试。
+4. **不 patch OMP**：遇到官方接口覆盖不了的需求，先评估取舍，再考虑向上游贡献，最后才讨论其他方案。
+5. **平台顺序**：Windows 优先（当前开发环境），每阶段末在 macOS 上验证，Linux 在 Phase 3 后跟进。
+
+## 1. 阶段总览
+
+| 阶段  | 名称               | 一句话目标                                         | 关键产出                                       |
+| ----- | ------------------ | -------------------------------------------------- | ---------------------------------------------- |
+| **0** | 奠基               | 仓库、规范、骨架、设计 token 落地，工具链跑通      | Tauri 应用可启动；`check:all` 全绿             |
+| **1** | Runtime 脊柱       | 一个真实会话跑通"发问 → 流式回答 → 中止"           | OMP 适配器、监督器、Runtime 契约、最小对话视图 |
+| **2** | 会话与交互         | 会话可列出、切换、分叉；审批 / 提问 / 表单可回答   | 会话索引、会话 UI、交互队列                    |
+| **3** | 工作台             | 工作区、文件、编辑器、终端、Git / Worktree         | 工作区注册表、Monaco、xterm + Rust PTY         |
+| **4** | 管理面             | 模型、Provider、MCP、Skills、Agent、权限可视化可管 | 配置模块 + 管理页面                            |
+| **5** | 自动化与多 Runtime | 工作流编排；第二个 Runtime 适配器                  | 工作流引擎、适配器扩展点验证                   |
+
+## 2. Phase 0 · 奠基（本次已完成）
+
+- [x] 三项目研究与核实，结论入库 `docs/research/`
+- [x] 目录分类规范、工程规范、Git 规范
+- [x] Tauri 2 + React + TypeScript + Vite + Bun + Tailwind 骨架
+- [x] 设计 token、Light / Dark / System 主题切换、Glass 基础样式
+- [x] Rust workspace：`crates/runtime` 的 Runtime 发现（`omp` 定位与版本识别）
+- [x] 质量门禁：typecheck / lint / test / cargo check
+
+## 3. Phase 1 · Runtime 脊柱
+
+**前置条件**
+
+- 安装 OMP Runtime：`irm https://omp.sh/install.ps1 | iex`（Windows）或 `bun install -g @oh-my-pi/pi-coding-agent`
+- 在 OMP 中配置至少一个可用的模型 Provider（`omp setup`）
+- 确认目标 OMP 版本（建议锁定 19.4.6，与 vendored 客户端成对）
+
+**任务**
+
+| #    | 任务                                                                                | 来源                                                               | 说明                                                                                        |
+| ---- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| 1.1  | vendoring `omp-rpc` 到 `crates/vendor/omp-rpc`，记录来源 commit 与许可证            | OMP `sdk/rust/omp-rpc`                                             | 原样复制，不改一行；写入 `THIRD-PARTY-NOTICES`                                              |
+| 1.2  | 创建 `packages/runtime-contract`                                                    | 新写                                                               | 领域类型 + `RuntimePort`；与 Rust 类型做契约测试                                            |
+| 1.3  | `crates/runtime-omp`：启动、握手、`set_event_filter`、`get_state`                   | OMP `docs/rpc.md`                                                  | 启动参数与拒绝名单移植自 omp GUI `sidecar.ts`                                               |
+| 1.4  | `crates/runtime`：`RuntimeAdapter` trait、监督器、事件泵                            | 移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` / `event-batcher.ts` | 每个行为配一个测试：崩溃退避、generation、槽位占用                                          |
+| 1.5  | 全部 UI 请求类型的处理器（select / confirm / input / editor / ask / form）          | OMP `docs/rpc.md` §Extension UI                                    | 未识别请求回 cancel，对应风险 R7                                                            |
+| 1.6  | 审批分类单点模块 + 二次关联                                                         | 移植 omp GUI `approval-prompt.ts`                                  | 对应风险 R2                                                                                 |
+| 1.7  | Tauri 侧：会话槽位管理、类型化命令、合批事件                                        | 新写                                                               | `bridge/` 封装                                                                              |
+| 1.8  | 最小对话视图：输入框、流式消息、工具调用占位、中止                                  | 新写设计                                                           | 验证 Motion / Zustand / shadcn 的组合方式                                                   |
+| 1.9  | Streamdown 对比验证                                                                 | 目标栈                                                             | 与搬运的 `streaming-markdown.ts` 在大段代码 / 表格 / 公式下对比重解析开销与滚动稳定性，择一 |
+| 1.10 | 合成 Runtime fixture                                                                | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 无凭证、无模型即可跑通 UI 测试                                                              |
+| 1.11 | 契约测试：用真实 Runtime 复现 ready 帧、审批帧、`prompt_result` / `session_settled` | 新写                                                               | Runtime 版本升级时首先失败的地方                                                            |
+
+**退出标准**
+
+- 真实 Provider 下完成一轮对话：流式输出、工具调用可见、可中止；
+- 关闭窗口 / 杀掉 Runtime 进程后，应用不崩溃并能恢复；
+- 运行期间 `~/.omp` 下没有被 Minds 写入任何文件（会话本身由 OMP 写入除外）；
+- `check:all` 全绿；契约测试通过。
+
+## 4. Phase 2 · 会话与交互
+
+**任务**
+
+| #    | 任务                                                | 来源                                                              |
+| ---- | --------------------------------------------------- | ----------------------------------------------------------------- |
+| 2.1  | 会话索引（容错解析 + 文件监听 + 缓存）              | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1 |
+| 2.2  | 切换、分叉、分支导航、重命名                        | OMP RPC `switch_session` / `fork` / `navigate_tree`               |
+| 2.3  | 会话列表与分支树 UI                                 | 搬运 omp GUI `session-tree.ts`                                    |
+| 2.4  | 历史消息分页加载                                    | OMP RPC `get_messages_page`                                       |
+| 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试 | 参考 OMP Studio `InteractionDeck.tsx`                             |
+| 2.6  | 审批模式选择与常驻显示                              | 对应风险 R6                                                       |
+| 2.7  | 预热进程、`get_session_lease` 并存保护              | OMP RPC；omp GUI `sidecar.ts`                                     |
+| 2.8  | 子代理订阅与展示                                    | OMP RPC `set_subagent_subscription`                               |
+| 2.9  | 架构边界 lint、文件行数门禁                         | 债务 A3 / A4 / D1 / D3                                            |
+| 2.10 | i18n 方案确定并接入                                 | 债务 A2                                                           |
+
+**退出标准**：可以只用键盘完成"新建会话 → 对话 → 处理审批 → 切换到旧会话 → 从中间分叉"。
+
+## 5. Phase 3 · 工作台
+
+| #   | 任务                                      | 来源                                              |
+| --- | ----------------------------------------- | ------------------------------------------------- |
+| 3.1 | 工作区注册表（无路径 read model）         | 借鉴 OMP Studio `workspace-registry.ts`           |
+| 3.2 | 文件树与文件查看                          | 新写                                              |
+| 3.3 | Monaco Editor 与 Diff Editor              | 目标栈                                            |
+| 3.4 | 终端：xterm.js + Rust PTY                 | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
+| 3.5 | Git 与 Worktree                           | OMP `omp worktree`；参考 OMP Studio `git-service` |
+| 3.6 | Tauri 窗口效果（系统级材质）与 Glass 降级 | 目标栈；对应风险 C3                               |
+
+## 6. Phase 4 · 管理面
+
+| #   | 任务                                                       | 来源                                                           |
+| --- | ---------------------------------------------------------- | -------------------------------------------------------------- |
+| 4.1 | 设置：读写走 `omp config`                                  | OMP CLI                                                        |
+| 4.2 | Provider 与模型：列表、切换、登录；`models.yml` 合并式写入 | OMP RPC + 移植 omp GUI `models-config.ts`                      |
+| 4.3 | MCP 服务器管理                                             | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8 |
+| 4.4 | Skills 管理                                                | OMP `omp skills`                                               |
+| 4.5 | Agent / Harness 管理（文件即定义）                         | 参考 OMP Studio `omp-agent-definitions-adapter.ts`             |
+| 4.6 | 工具权限策略可视化                                         | OMP `approval-mode.md`                                         |
+| 4.7 | 用量图表                                                   | OMP RPC `get_session_stats` + ECharts                          |
+
+## 7. Phase 5 · 自动化与多 Runtime
+
+- 工作流编排（参考 OMP Studio 画布、omp GUI scheduler）；
+- 实现第二个 Runtime 适配器，验证抽象层没有泄漏 OMP 假设；
+- 打包、签名、自动更新、Runtime 托管下载。
+
+## 8. 验证矩阵
+
+| 检查             | 命令                 | 时机                            |
+| ---------------- | -------------------- | ------------------------------- |
+| 类型             | `bun run typecheck`  | 每次提交                        |
+| Lint / Format    | `bun run lint`       | 每次提交（pre-commit 自动修复） |
+| 前端单测         | `bun run test`       | 每次提交                        |
+| Rust 格式与 lint | `bun run check:rust` | 每次提交                        |
+| Rust 单测        | `bun run test:rust`  | 每次提交                        |
+| 协议契约测试     | Phase 1 起加入       | Runtime 版本变动、每次发布前    |
+| 全量             | `bun run check:all`  | 合并前                          |
+
+## 9. 回滚策略
+
+- 每个阶段在独立分支推进，阶段内按任务小步提交；
+- vendored 客户端与 Runtime 版本成对锁定，升级失败则整对回退；
+- 适配器内部变更不影响领域类型；领域类型变更必须走 ADR。

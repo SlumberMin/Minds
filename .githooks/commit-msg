@@ -1,0 +1,19 @@
+#!/usr/bin/env sh
+# Minds commit-msg hook: enforce Conventional Commits (see CONTRIBUTING.md).
+msg_file="$1"
+subject="$(sed -n '1p' "$msg_file")"
+
+pattern='^(feat|fix|perf|refactor|docs|style|test|build|ci|chore|revert)(\([^()[:space:]]+\))?!?: .+'
+if echo "$subject" | grep -Eq "$pattern"; then
+	exit 0
+fi
+
+# Commits produced by git itself.
+if echo "$subject" | grep -Eq '^(Merge|Revert|fixup!|squash!)'; then
+	exit 0
+fi
+
+echo "commit-msg: invalid subject: $subject" >&2
+echo "  Use Conventional Commits, e.g.: feat(runtime): add omp process supervisor" >&2
+echo "  Types: feat fix perf refactor docs style test build ci chore revert" >&2
+exit 1

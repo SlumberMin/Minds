@@ -1,0 +1,25 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = tab
+
+# Rust follows rustfmt defaults (4 spaces).
+[*.rs]
+indent_style = space
+indent_size = 4
+
+# YAML is written by tools and hand-edited; keep it conventional.
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+# Markdown keeps meaningful trailing spaces (line breaks).
+[*.md]
+trim_trailing_whitespace = false
+
+[*.{cmd,bat}]
+end_of_line = crlf

@@ -1,0 +1,38 @@
+#!/usr/bin/env sh
+# Minds pre-commit hook: fast checks on staged files only.
+# A missing tool is reported but never blocks a commit.
+set -u
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root" || exit 1
+
+staged_js="$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|json|jsonc|css)$' || true)"
+staged_rs="$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.rs$' || true)"
+
+if [ -n "$staged_js" ]; then
+	if command -v bun >/dev/null 2>&1; then
+		if ! echo "$staged_js" | tr '\n' '\0' | xargs -0 bunx biome check --write --no-errors-on-unmatched; then
+			echo "pre-commit: biome found problems it could not fix. Fix them and re-stage." >&2
+			exit 1
+		fi
+		# shellcheck disable=SC2086
+		git add -- $staged_js
+	else
+		echo "pre-commit: bun not found — biome check skipped." >&2
+	fi
+fi
+
+if [ -n "$staged_rs" ]; then
+	cargo_bin="$(command -v cargo 2>/dev/null || true)"
+	if [ -z "$cargo_bin" ] && [ -x "$HOME/.cargo/bin/cargo" ]; then
+		cargo_bin="$HOME/.cargo/bin/cargo"
+	fi
+	if [ -n "$cargo_bin" ]; then
+		if ! "$cargo_bin" fmt --all -- --check; then
+			echo "pre-commit: cargo fmt found unformatted Rust. Run: cargo fmt --all" >&2
+			exit 1
+		fi
+	else
+		echo "pre-commit: cargo not found — rustfmt check skipped." >&2
+	fi
+fi

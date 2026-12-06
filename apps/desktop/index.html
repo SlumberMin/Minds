@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Minds</title>
+		<script>
+			// FOUC prevention: resolve the persisted theme before first paint.
+			// Mirrors @minds/ui theme/resolve + store (localStorage key "minds.theme").
+			(() => {
+				try {
+					const raw = localStorage.getItem("minds.theme");
+					const mode = raw ? JSON.parse(raw)?.state?.mode : "system";
+					const dark =
+						mode === "dark" ||
+						(mode !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+					document.documentElement.classList.toggle("dark", dark);
+					document.documentElement.style.colorScheme = dark ? "dark" : "light";
+				} catch {
+					// fall back to light theme defaults
+				}
+			})();
+		</script>
+	</head>
+	<body>
+		<div id="root"></div>
+		<script type="module" src="/src/app/main.tsx"></script>
+	</body>
+</html>
