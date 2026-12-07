@@ -143,7 +143,7 @@
 					"requestId": "req-form",
 					"title": "填写发布信息",
 					"fields": ["版本号", "更新说明"],
-					"html": "<form><label>版本号 <input name=\"version\" required></label></form>",
+					"html": "<form>\n  <fieldset>\n    <legend>发布渠道</legend>\n    <label><input type=\"radio\" name=\"channel\" value=\"stable\" checked> 稳定版</label>\n    <label><input type=\"radio\" name=\"channel\" value=\"beta\"> 测试版</label>\n  </fieldset>\n  <label>版本号 <input type=\"text\" name=\"version\" required></label>\n</form>",
 					"timeoutMs": null
 				}
 			}
