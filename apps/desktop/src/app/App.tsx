@@ -1,6 +1,7 @@
 import { useThemeStore, useThemeSync } from "@minds/ui";
 import { useEffect, useState } from "react";
 import { ApprovalBadge } from "../components/approval-badge";
+import { NavRail, type View } from "../components/nav-rail";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
@@ -18,6 +19,7 @@ import {
 	useWizardStore,
 } from "../features/setup/model/wizard-store";
 import { SetupWizard } from "../features/setup/ui/setup-wizard";
+import { WorkspaceView } from "../features/workspace/ui/workspace-view";
 
 /** Demo session until the session index lands (Phase 2). */
 const DEMO_SESSION = { sessionId: "demo-session", cwd: null, title: "演示会话" } as const;
@@ -83,6 +85,7 @@ export function App() {
 	const usage = useConversationStore((state) => state.usage);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const setTheme = useThemeStore((state) => state.setMode);
+	const [view, setView] = useState<View>("conversation");
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
@@ -121,63 +124,89 @@ export function App() {
 	}, [paletteOpen]);
 
 	return (
-		<div className="flex h-full flex-col bg-background text-foreground">
+		<div className="flex h-full bg-background text-foreground">
 			<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
-			<header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
-				<span className="text-sm font-medium tracking-tight">Minds</span>
-				{sessionTitle && completed && (
-					<>
-						<span aria-hidden="true" className="text-muted-foreground">
-							/
-						</span>
-						<span className="truncate text-sm text-muted-foreground">{sessionTitle}</span>
-					</>
-				)}
-				<div className="ml-auto flex items-center gap-3">
-					{completed && <ApprovalBadge mode={savedApprovalMode()} />}
-					<RuntimeStatusDot />
-					<ThemeSwitcher />
-				</div>
-			</header>
+			<NavRail active={view} onSelect={setView} />
+			<div className="flex min-w-0 flex-1 flex-col">
+				<header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
+					<span className="text-sm font-medium tracking-tight">Minds</span>
+					{sessionTitle && completed && (
+						<>
+							<span aria-hidden="true" className="text-muted-foreground">
+								/
+							</span>
+							<span className="truncate text-sm text-muted-foreground">{sessionTitle}</span>
+						</>
+					)}
+					<div className="ml-auto flex items-center gap-3">
+						{completed && <ApprovalBadge mode={savedApprovalMode()} />}
+						<RuntimeStatusDot />
+						<ThemeSwitcher />
+					</div>
+				</header>
 
-			{completed ? (
-				// Two columns as in the design doc §12.1: the session list, then the
-				// conversation. The list is read-only over the runtime's own files.
-				<div className="flex min-h-0 flex-1">
-					<aside className="flex w-60 shrink-0 flex-col border-r border-border">
-						<div className="px-3 pt-3 pb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-							会话
-						</div>
-						<div className="min-h-0 flex-1 overflow-y-auto pb-3">
-							<SessionList
-								activeId={sessionId}
-								onOpen={(session) => {
-									// The runtime needs the session's own working directory to
-									// find it; the index is the only place that knows it.
-									void close().then(() =>
-										open(
-											{ sessionId: session.id, cwd: session.cwd, title: session.title },
-											runtimeId ?? "omp",
-										),
-									);
-								}}
-							/>
-						</div>
-						<div className="border-t border-border p-2">
-							<UsagePanel usage={usage} />
-						</div>
-					</aside>
-					<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
-						<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col">
-							<ConversationView />
-						</div>
+				{!completed ? (
+					<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+						<SetupShell />
 					</main>
-				</div>
-			) : (
-				<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-					<SetupShell />
-				</main>
-			)}
+				) : view === "workspace" ? (
+					<WorkspaceView />
+				) : view === "settings" ? (
+					<main className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-3 overflow-y-auto px-6 py-6">
+						<h1 className="text-xl font-semibold tracking-tight">设置</h1>
+						<p className="text-sm leading-relaxed text-muted-foreground">
+							设置页会随 Phase 4 补齐：Provider 与模型、MCP、Skills、工具权限策略。
+							目前审批模式在顶栏可见，选择在首次启动向导里完成。
+						</p>
+						<section className="glass-float rounded-xl border border-border p-4">
+							<h2 className="text-sm font-medium">当前审批模式</h2>
+							<p className="mt-1 text-2xs text-muted-foreground">
+								<ApprovalBadge mode={savedApprovalMode()} />
+								<span className="ml-2">修改后需要重新打开会话。</span>
+							</p>
+						</section>
+						<section className="glass-float rounded-xl border border-border p-4">
+							<h2 className="text-sm font-medium">主题</h2>
+							<div className="mt-2">
+								<ThemeSwitcher />
+							</div>
+						</section>
+					</main>
+				) : (
+					// Two columns as in the design doc §12.1: the session list, then the
+					// conversation. The list is read-only over the runtime's own files.
+					<div className="flex min-h-0 flex-1">
+						<aside className="flex w-60 shrink-0 flex-col border-r border-border">
+							<div className="px-3 pt-3 pb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+								会话
+							</div>
+							<div className="min-h-0 flex-1 overflow-y-auto pb-3">
+								<SessionList
+									activeId={sessionId}
+									onOpen={(session) => {
+										// The runtime needs the session's own working directory to
+										// find it; the index is the only place that knows it.
+										void close().then(() =>
+											open(
+												{ sessionId: session.id, cwd: session.cwd, title: session.title },
+												runtimeId ?? "omp",
+											),
+										);
+									}}
+								/>
+							</div>
+							<div className="border-t border-border p-2">
+								<UsagePanel usage={usage} />
+							</div>
+						</aside>
+						<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
+							<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col">
+								<ConversationView />
+							</div>
+						</main>
+					</div>
+				)}
+			</div>
 		</div>
 	);
 }

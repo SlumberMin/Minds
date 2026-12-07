@@ -4,3 +4,12 @@ export const isTauriHost: boolean =
 export { detectRuntime, type RuntimeInfoDto } from "./runtime";
 export { TauriRuntimePort } from "./runtime-port";
 export { listSessions, type SessionSummaryDto } from "./sessions";
+export {
+	addWorkspace,
+	type DirEntryDto,
+	type DirListingDto,
+	listWorkspaceDir,
+	listWorkspaces,
+	readWorkspaceFile,
+	type WorkspaceDto,
+} from "./workspace";

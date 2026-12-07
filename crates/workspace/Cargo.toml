@@ -1,0 +1,13 @@
+[package]
+name = "minds-workspace"
+description = "Workspace registry and read-only file tree for the workbench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[lints]
+workspace = true

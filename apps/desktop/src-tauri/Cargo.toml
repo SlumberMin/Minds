@@ -17,6 +17,7 @@ tauri-build = { version = "2.8.0", features = [] }
 minds-runtime = { path = "../../../crates/runtime" }
 minds-runtime-omp = { path = "../../../crates/runtime-omp" }
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }
+minds-workspace = { path = "../../../crates/workspace" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { version = "2.13.0", features = [] }

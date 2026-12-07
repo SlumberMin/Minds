@@ -1,0 +1,112 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** Mirror of `WorkspaceDto` in src-tauri/src/commands/workspace.rs. */
+export interface WorkspaceDto {
+	id: string;
+	name: string;
+}
+
+export type EntryKind = "file" | "directory" | "symlink";
+
+export interface DirEntryDto {
+	name: string;
+	/** Workspace-relative. The renderer never sees an absolute path. */
+	path: string;
+	kind: EntryKind;
+	size: number | null;
+}
+
+export interface DirListingDto {
+	workspaceId: string;
+	path: string;
+	entries: DirEntryDto[];
+	truncated: boolean;
+}
+
+export interface WorkspaceRpcError {
+	code: string;
+	message: string;
+}
+
+function toError(error: unknown): Error {
+	if (typeof error === "object" && error !== null) {
+		const shape = error as Partial<WorkspaceRpcError>;
+		if (typeof shape.message === "string") return new Error(shape.message);
+	}
+	return new Error(String(error));
+}
+
+async function call<T>(command: string, args: Record<string, unknown>): Promise<T> {
+	try {
+		return await invoke<T>(command, args);
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+export async function addWorkspace(path: string): Promise<WorkspaceDto> {
+	const raw = await call<unknown>("add_workspace", { path });
+	return parseWorkspace(raw, "workspace");
+}
+
+export async function listWorkspaces(): Promise<WorkspaceDto[]> {
+	const raw = await call<unknown>("list_workspaces", {});
+	if (!Array.isArray(raw)) throw new Error("workspaces: expected an array");
+	return raw.map((entry, index) => parseWorkspace(entry, `workspaces[${index}]`));
+}
+
+export async function listWorkspaceDir(workspaceId: string, path: string): Promise<DirListingDto> {
+	const raw = await call<unknown>("list_workspace_dir", { workspaceId, path });
+	return parseListing(raw, "listing");
+}
+
+export async function readWorkspaceFile(workspaceId: string, path: string): Promise<string> {
+	const raw = await call<unknown>("read_workspace_file", { workspaceId, path });
+	if (typeof raw !== "string") throw new Error("file content: expected a string");
+	return raw;
+}
+
+function asObject(value: unknown, path: string): Record<string, unknown> {
+	if (typeof value !== "object" || value === null) {
+		throw new Error(`${path}: expected an object`);
+	}
+	return value as Record<string, unknown>;
+}
+
+function asString(record: Record<string, unknown>, key: string, path: string): string {
+	const field = record[key];
+	if (typeof field !== "string") throw new Error(`${path}.${key}: expected a string`);
+	return field;
+}
+
+function parseWorkspace(value: unknown, path: string): WorkspaceDto {
+	const record = asObject(value, path);
+	return { id: asString(record, "id", path), name: asString(record, "name", path) };
+}
+
+function parseEntry(value: unknown, path: string): DirEntryDto {
+	const record = asObject(value, path);
+	const kind = asString(record, "kind", path);
+	if (kind !== "file" && kind !== "directory" && kind !== "symlink") {
+		throw new Error(`${path}.kind: unknown kind ${kind}`);
+	}
+	const size = record.size;
+	return {
+		name: asString(record, "name", path),
+		path: asString(record, "path", path),
+		kind,
+		size: typeof size === "number" ? size : null,
+	};
+}
+
+function parseListing(value: unknown, path: string): DirListingDto {
+	const record = asObject(value, path);
+	const entries = record.entries;
+	if (!Array.isArray(entries)) throw new Error(`${path}.entries: expected an array`);
+	return {
+		workspaceId: asString(record, "workspaceId", path),
+		path: asString(record, "path", path),
+		entries: entries.map((entry, index) => parseEntry(entry, `${path}.entries[${index}]`)),
+		truncated: record.truncated === true,
+	};
+}
