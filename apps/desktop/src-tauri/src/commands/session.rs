@@ -236,6 +236,29 @@ mod tests {
     }
 }
 
+/// The conversation as a tree, for branch navigation.
+///
+/// A session file is a tree: rewinding and re-prompting leaves sibling branches
+/// in the same file. A flat transcript throws that away, which is why the tree is
+/// read separately and rendered with indentation.
+#[tauri::command]
+pub fn session_tree(session_id: String) -> minds_runtime_omp::branch_tree::BranchTree {
+    let empty = minds_runtime_omp::branch_tree::BranchTree::default();
+    let Some(root) = minds_runtime_omp::default_sessions_root() else {
+        return empty;
+    };
+    let mut index = minds_runtime_omp::SessionIndex::new();
+    let report = index.refresh(&root);
+    let Some(session) = report
+        .sessions
+        .iter()
+        .find(|session| session.id == session_id)
+    else {
+        return empty;
+    };
+    minds_runtime_omp::branch_tree::read_tree(&session.path).unwrap_or(empty)
+}
+
 /// A transcript read from disk, shaped for the renderer.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

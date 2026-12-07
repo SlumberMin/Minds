@@ -94,3 +94,77 @@ export async function readSessionHistory(sessionId: string): Promise<SessionHist
 		malformedLines: typeof malformed === "number" ? malformed : 0,
 	};
 }
+
+/** Mirror of `BranchNode` in crates/runtime-omp/src/branch_tree.rs. */
+export interface BranchNode {
+	id: string;
+	role: string;
+	parentId: string | null;
+	preview: string;
+	timestamp: string | null;
+	/**
+	 * True when this entry is the leaf or an ancestor of it.
+	 *
+	 * The other side of a rewind stays visible but is not on the path the runtime
+	 * would continue from, and conflating the two would suggest both are live.
+	 */
+	onActivePath: boolean;
+	isLeaf: boolean;
+	depth: number;
+}
+
+export interface BranchTree {
+	nodes: BranchNode[];
+	leafId: string | null;
+	orphans: number;
+	/** Lines that failed to parse in the session file. */
+	malformedLines: number;
+}
+
+/**
+ * The conversation as a tree.
+ *
+ * Read from the session file, so it costs a file read rather than a runtime
+ * round trip.
+ */
+export async function sessionTree(sessionId: string): Promise<BranchTree> {
+	const raw = await invoke<unknown>("session_tree", { sessionId });
+	if (typeof raw !== "object" || raw === null) {
+		throw new Error("session tree: expected an object");
+	}
+	const record = raw as Record<string, unknown>;
+	const nodes = record.nodes;
+	if (!Array.isArray(nodes)) throw new Error("session tree.nodes: expected an array");
+	return {
+		nodes: nodes.map((node, index) => parseBranchNode(node, `session tree.nodes[${index}]`)),
+		leafId: typeof record.leafId === "string" ? record.leafId : null,
+		orphans: typeof record.orphans === "number" ? record.orphans : 0,
+		malformedLines: typeof record.malformedLines === "number" ? record.malformedLines : 0,
+	};
+}
+
+function parseBranchNode(value: unknown, path: string): BranchNode {
+	if (typeof value !== "object" || value === null) {
+		throw new Error(`${path}: expected an object`);
+	}
+	const record = value as Record<string, unknown>;
+	const text = (key: string): string => {
+		const field = record[key];
+		if (typeof field !== "string") throw new Error(`${path}.${key}: expected a string`);
+		return field;
+	};
+	const depth = record.depth;
+	if (typeof depth !== "number" || !Number.isFinite(depth)) {
+		throw new Error(`${path}.depth: expected a number`);
+	}
+	return {
+		id: text("id"),
+		role: text("role"),
+		parentId: typeof record.parentId === "string" ? record.parentId : null,
+		preview: text("preview"),
+		timestamp: typeof record.timestamp === "string" ? record.timestamp : null,
+		onActivePath: record.onActivePath === true,
+		isLeaf: record.isLeaf === true,
+		depth,
+	};
+}

@@ -24,10 +24,13 @@ export const isTauriHost: boolean =
 export { detectRuntime, type RuntimeInfoDto } from "./runtime";
 export { TauriRuntimePort } from "./runtime-port";
 export {
+	type BranchNode,
+	type BranchTree,
 	listSessions,
 	readSessionHistory,
 	type SessionHistoryDto,
 	type SessionSummaryDto,
+	sessionTree,
 } from "./sessions";
 export {
 	closeTerminal,
