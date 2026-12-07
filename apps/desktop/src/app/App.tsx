@@ -5,6 +5,7 @@ import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
+import { SessionList } from "../features/sessions/ui/session-list";
 import { installCommand } from "../features/setup/model/wizard-state";
 import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
 import { SetupWizard } from "../features/setup/ui/setup-wizard";
@@ -68,6 +69,8 @@ export function App() {
 	const open = useConversationStore((state) => state.open);
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
 	const runtimeId = useRuntimeId();
+	const close = useConversationStore((state) => state.close);
+	const sessionId = useConversationStore((state) => state.sessionId);
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
@@ -88,7 +91,7 @@ export function App() {
 				)}
 				<div className="ml-auto flex items-center gap-3">
 					<span className="text-2xs text-muted-foreground">
-						{completed ? "合成 Runtime · Phase 1" : "首次设置"}
+						{completed ? "Runtime" : "首次设置"}
 					</span>
 					<RuntimeStatusDot />
 					<ThemeSwitcher />
@@ -96,9 +99,32 @@ export function App() {
 			</header>
 
 			{completed ? (
-				<main className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col px-6 py-5">
-					<ConversationView />
-				</main>
+				// Two columns as in the design doc §12.1: the session list, then the
+				// conversation. The list is read-only over the runtime's own files.
+				<div className="flex min-h-0 flex-1">
+					<aside className="flex w-60 shrink-0 flex-col border-r border-border">
+						<div className="px-3 pt-3 pb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+							会话
+						</div>
+						<div className="min-h-0 flex-1 overflow-y-auto pb-3">
+							<SessionList
+								activeId={sessionId}
+								onOpen={(id) => {
+									// Switching reloads the transcript from the runtime, so the
+									// current session is closed first.
+									void close().then(() =>
+										open({ sessionId: id, cwd: null, title: null }, runtimeId ?? "omp"),
+									);
+								}}
+							/>
+						</div>
+					</aside>
+					<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
+						<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col">
+							<ConversationView />
+						</div>
+					</main>
+				</div>
 			) : (
 				<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
 					<SetupShell />

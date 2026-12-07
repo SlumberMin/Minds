@@ -220,3 +220,47 @@ mod tests {
         assert_eq!(mode, "always-ask");
     }
 }
+
+/// One session row for the list view.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSummaryDto {
+    pub id: String,
+    pub title: String,
+    pub timestamp: String,
+    pub cwd: String,
+    pub entry_count: u32,
+    pub malformed_lines: u32,
+    /// True when the session file is unreadable enough to be worth flagging.
+    pub degraded: bool,
+}
+
+/// List the sessions the runtime has on disk.
+///
+/// OMP has no session-list command (risk R1), so this reads its session
+/// directory read-only. A missing directory yields an empty list rather than an
+/// error: a fresh install has no sessions.
+#[tauri::command]
+pub fn list_sessions() -> Vec<SessionSummaryDto> {
+    let Some(root) = minds_runtime_omp::default_sessions_root() else {
+        return Vec::new();
+    };
+    let mut index = minds_runtime_omp::SessionIndex::new();
+    let report = index.refresh(&root);
+    report
+        .sessions
+        .into_iter()
+        .map(|session| SessionSummaryDto {
+            title: session
+                .title
+                .filter(|title| !title.trim().is_empty())
+                .unwrap_or_else(|| "未命名会话".to_string()),
+            id: session.id,
+            timestamp: session.timestamp,
+            cwd: session.cwd,
+            entry_count: session.entry_count.min(u32::MAX as usize) as u32,
+            malformed_lines: session.malformed_lines.min(u32::MAX as usize) as u32,
+            degraded: session.malformed_lines > 0,
+        })
+        .collect()
+}

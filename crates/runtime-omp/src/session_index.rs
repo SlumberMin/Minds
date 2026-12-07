@@ -7,8 +7,11 @@
 //!
 //! Design rules, from `implementation-notes.md` §7:
 //!
-//! - A session is a directory containing `session.jsonl`; the first line is the
-//!   header (id, timestamp, cwd, optional title), later lines are entries.
+//! - **Real layout, verified against OMP 19.4.6:** the tree is
+//!   `<sessions>/<cwd-mangled>/<timestamp>_<uuid>.jsonl`. A file may start with a
+//!   `title` record before the `session` header, so the header is the first line
+//!   whose `type` is `session`, not necessarily line 1.
+//! - A legacy layout (`<session>/session.jsonl`) is still accepted.
 //! - Malformed lines are skipped and counted, never fatal: a half-written last
 //!   line is normal while a session is live.
 //! - Scanning is incremental: a file whose size and mtime are unchanged is not
@@ -115,15 +118,25 @@ impl SessionIndex {
         let mut live: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
 
         for entry in entries.flatten() {
-            let session_file = if entry.path().is_dir() {
-                entry.path().join("session.jsonl")
+            let path = entry.path();
+            // Real layout: one directory per cwd, one `<timestamp>_<uuid>.jsonl`
+            // per session inside it. A legacy `<dir>/session.jsonl` is accepted
+            // too, so an older tree still lists.
+            let session_file = if path.is_dir() {
+                match find_session_file(&path) {
+                    Some(found) => found,
+                    None => {
+                        report.skipped += 1;
+                        continue;
+                    }
+                }
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
+                path
             } else {
-                // Old layouts may keep `session.jsonl` directly under the root.
-                entry.path()
+                report.skipped += 1;
+                continue;
             };
-            if session_file.file_name().and_then(|name| name.to_str()) != Some("session.jsonl")
-                || !session_file.is_file()
-            {
+            if !session_file.is_file() {
                 report.skipped += 1;
                 continue;
             }
@@ -190,14 +203,24 @@ fn read_session(path: &Path) -> Option<(SessionSummary, usize)> {
     let reader = BufReader::new(file);
     let mut lines = reader.lines();
 
-    let header_line = loop {
+    // A real session file starts with a `title` record; the header is the first
+    // `session` record. Bounded scan so a foreign file cannot make us read it all.
+    let mut header = None;
+    for _ in 0..8 {
         match lines.next() {
-            Some(Ok(line)) if !line.trim().is_empty() => break line,
-            Some(Ok(_)) => continue,
-            _ => return None,
+            Some(Ok(line)) => {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                if let Some(parsed) = parse_header(&line) {
+                    header = Some(parsed);
+                    break;
+                }
+            }
+            _ => break,
         }
-    };
-    let header = parse_header(&header_line)?;
+    }
+    let header = header?;
 
     let mut entry_count = 0usize;
     let mut malformed = 0usize;
@@ -234,6 +257,32 @@ fn read_session(path: &Path) -> Option<(SessionSummary, usize)> {
         },
         malformed,
     ))
+}
+
+/// The session file inside one cwd directory.
+///
+/// Real sessions are `<timestamp>_<uuid>.jsonl`; a legacy tree uses
+/// `session.jsonl`. When a directory holds several, the newest wins.
+fn find_session_file(dir: &Path) -> Option<PathBuf> {
+    let legacy = dir.join("session.jsonl");
+    if legacy.is_file() {
+        return Some(legacy);
+    }
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
+        let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+        if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+            newest = Some((modified, path));
+        }
+    }
+    newest.map(|(_, path)| path)
 }
 
 /// The default session root: `~/.omp/agent/sessions`.

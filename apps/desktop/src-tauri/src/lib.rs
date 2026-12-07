@@ -17,7 +17,8 @@ pub fn run() {
             commands::session::submit_command,
             commands::session::ack_batch,
             commands::session::close_session,
-            commands::session::list_open_sessions
+            commands::session::list_open_sessions,
+            commands::session::list_sessions
         ])
         .run(tauri::generate_context!())
         .expect("Minds failed to start");

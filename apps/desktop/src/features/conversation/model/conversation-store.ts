@@ -26,6 +26,8 @@ import {
 import { getRuntimePort } from "./runtime-port";
 
 interface ConversationStore extends ConversationState {
+	/** Session id currently bound, or null when nothing is open. */
+	sessionId: string | null;
 	open: (session: SessionRef, runtimeId: string) => Promise<void>;
 	send: (text: string) => Promise<void>;
 	abort: () => Promise<void>;
@@ -83,7 +85,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				activeHandle = handle;
 				activeSession = session;
 				activeRuntimeId = runtimeId;
-				set({ phase: "opening", error: null, stopReason: null });
+				set({ phase: "opening", error: null, stopReason: null, sessionId: session.sessionId });
 				void consume(handle, apply, () => {
 					// The runtime finished its stream: drop the handle so the next
 					// send reopens instead of submitting into a dead channel.
@@ -110,6 +112,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 
 	return {
 		...initialConversationState,
+		sessionId: null,
 
 		open: async (session, runtimeId) => {
 			if (activeHandle) return;
@@ -172,7 +175,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			activeHandle = null;
 			activeSession = null;
 			activeRuntimeId = null;
-			set(initialConversationState);
+			set({ ...initialConversationState, sessionId: null });
 			await handle?.close();
 		},
 	};
