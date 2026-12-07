@@ -16,5 +16,7 @@ Rules (see `CONTRIBUTING.md`):
   client (`sdk/rust/omp-rpc`, MIT) — see `docs/process/adr/0005-vendor-official-rust-rpc-client.md`.
 - The design craft rules and lint tooling above are vendored under
   `docs/design/` and `scripts/design-lint/`; see `docs/design/ATTRIBUTION.md`.
+  OKLCH support is added by our own wrapper `scripts/design-lint-oklch.mjs`,
+  which imports the vendored modules without changing them.
 - Runtime dependencies (npm / cargo) are not listed here; their licenses are
   covered by their own distribution terms.

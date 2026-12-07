@@ -9,8 +9,8 @@ description: Minds design system — semantic tokens for the desktop workbench. 
 Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four token tables below; keep their layout.
 
 > 与 `packages/ui/src/styles/theme.css` 保持同步。theme.css 是运行时事实来源；本文件是给设计/审查用的平铺清单。
-> 颜色以 OKLCH 定义（Light 为基准值）。`design-lint` 的解析器目前只识别 hex / rgb / hsl，
-> 因此检查 OKLCH 页面时请用 `--json` 之外的方式人工比对，或先把 token 展开为 hex。
+> 颜色以 OKLCH 定义（Light 为基准值）。第三方 `design-lint` 只识别 hex / rgb / hsl，
+> 请用 `bun run design:lint`（`scripts/design-lint-oklch.mjs` 包装）检查，它会先把 OKLCH 展开为 hex，报告里的颜色值因此显示为 hex。
 
 ## Colors
 
@@ -40,6 +40,8 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 | `--surface-nav`            | `oklch(0.985 0 0)`          | 玻璃-导航层（实色兜底） |
 | `--surface-float`          | `oklch(1 0 0)`              | 玻璃-浮层（实色兜底）   |
 | `--surface-modal`          | `oklch(0.985 0 0)`          | 玻璃-模态（实色兜底）   |
+| `--glass-edge`             | `oklch(0% 0 0 / 0.08)`      | 玻璃边缘高光            |
+| `--glass-shadow`           | `oklch(20% 0 0 / 0.1)`      | 玻璃投影                |
 
 ## Fonts
 
@@ -77,4 +79,4 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 
 - Use these tokens only. Where a token is a CSS custom property, define it in `:root` and reference it as `var(--name)`.
 - Dark mode overrides live in `.dark` in `theme.css`; 不要在本文件里写 Dark 值，避免双源。
-- 强调色（accent brand）尚未确定，当前为近单色方案；确定后在 theme.css 引入并通过本文件同步。
+- 品牌决策（2026-12-07）：保持单色，不引入品牌强调色。强调手段见 `docs/design/README.md` §4.1；`--destructive` 是唯一常驻的有色相 token。

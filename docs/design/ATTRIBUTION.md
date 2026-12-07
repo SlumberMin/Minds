@@ -10,9 +10,11 @@
 
 作用：校验 HTML 文稿中的颜色 / 字族 /（可选）间距是否全部来自设计系统文件，输出到行号。
 
+> 上游解析器不识别 `oklch()` / `oklab()`，而 Minds 的 token 全部是 OKLCH。项目自有的包装 `scripts/design-lint-oklch.mjs` 先把 OKLCH 字面量原地换成等价 hex（行号不变），再调用上述原样模块；`bun run design:lint` 指向该包装。三个第三方文件保持原样。
+
 ```sh
 # 检查一个页面是否符合设计系统
-node scripts/design-lint/design-lint.mjs page.html design-system/minds.md --spacing
+node scripts/design-lint-oklch.mjs page.html docs/design/design-system/minds.md --spacing
 
 # 从项目的 CSS 自定义属性生成设计系统文件
 node scripts/design-lint/import-design-system.mjs
