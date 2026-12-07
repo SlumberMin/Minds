@@ -203,3 +203,22 @@ export async function listSettings(): Promise<SettingEntry[]> {
 	if (!Array.isArray(entries)) throw new Error("settings snapshot.entries: expected an array");
 	return entries.map((entry, index) => parseSetting(entry, `entries[${index}]`));
 }
+
+/**
+ * Switch the open session to another model.
+ *
+ * Scoped to the session, which is what a picker above a transcript means. A
+ * global default would be a different action (it writes `models.yml`) and is not
+ * offered here.
+ */
+export async function switchModel(
+	sessionId: string,
+	provider: string,
+	modelId: string,
+): Promise<void> {
+	try {
+		await invoke("switch_model", { sessionId, provider, modelId });
+	} catch (error) {
+		throw toError(error);
+	}
+}

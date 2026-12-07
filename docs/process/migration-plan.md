@@ -107,13 +107,13 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | #    | 任务                                                | 来源                                                                                  |
 | ---- | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | 2.1  | 会话索引完整版（在 B8 只读版上加文件监听与缓存）    | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1                     |
-| 2.2  | 切换、分叉、分支导航、重命名                        | OMP RPC `switch_session` / `fork` / `navigate_tree`                                   |
-| 2.3  | 会话列表与分支树 UI                                 | 搬运 omp GUI `session-tree.ts`                                                        |
+| 2.2  | ✅ 切换、分叉、分支导航、重命名（UI 已验证）        | OMP RPC `switch_session` / `fork` / `navigate_tree`                                   |
+| 2.3  | ✅ 会话列表与分支树 UI                              | 搬运 omp GUI `session-tree.ts`                                                        |
 | 2.4  | 历史消息分页加载                                    | OMP RPC `get_messages_page`                                                           |
 | 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试 | 参考 OMP Studio `InteractionDeck.tsx`                                                 |
 | 2.6  | 审批模式选择与常驻显示                              | 对应风险 R6                                                                           |
 | 2.7  | 预热进程、`get_session_lease` 并存保护              | OMP RPC；omp GUI `sidecar.ts`                                                         |
-| 2.8  | 子代理订阅与展示                                    | OMP RPC `set_subagent_subscription`                                                   |
+| 2.8  | ✅ 子代理订阅与展示                                 | OMP RPC `set_subagent_subscription`                                                   |
 | 2.9  | ✅ 架构边界 lint、文件行数门禁                      | 债务 A3 / A4 / D1 / D3                                                                |
 | 2.10 | i18n 方案确定并接入                                 | 债务 A2                                                                               |
 | 2.11 | ✅ 用量面板：token / 成本 / 缓存命中                | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
@@ -132,8 +132,8 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | 3.3  | ✅ Monaco Editor（可编辑 + 保存；Diff Editor 待做） | 目标栈                                            |
 | 3.4  | ✅ 终端：xterm.js + Rust PTY                        | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
 | 3.5  | ◐ Git 只读状态与 Worktree 列表（写操作待做）        | OMP `omp worktree`；参考 OMP Studio `git-service` |
-| 3.6  | Tauri 窗口效果（系统级材质）与 Glass 降级           | 目标栈；对应风险 C3                               |
-| 3.7  | 文件级 checkpoint / undo（按被改路径回滚）          | [07](../research/07-mechanisms-to-adopt.md) D1    |
+| 3.6  | ✅ Tauri 窗口材质（Mica 实测）+ Glass 降级          | 目标栈；对应风险 C3                               |
+| 3.7  | ✅ 文件级 checkpoint / undo                         | [07](../research/07-mechanisms-to-adopt.md) D1    |
 | 3.8  | 人设与记忆分层（SOUL / IDENTITY / USER / MEMORY）   | [07](../research/07-mechanisms-to-adopt.md) F4    |
 | 3.9  | 场景入口（按场景切换人设与工具集）                  | [07](../research/07-mechanisms-to-adopt.md) F5    |
 | 3.10 | 工具共享宿主（JS/命令执行面 + 领域 bridge）         | [07](../research/07-mechanisms-to-adopt.md) F2    |

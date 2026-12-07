@@ -314,3 +314,27 @@ pub async fn warm_settings(app: tauri::AppHandle) -> Result<(), SettingsRpcError
     }
     Ok(())
 }
+
+/// Switch the open session to another model.
+///
+/// Per session, not global: the runtime's `set_model` changes what this session
+/// uses, which is the scope the user expects from a picker above a transcript.
+/// A global default belongs in settings, and writing it means `models.yml`.
+#[tauri::command]
+pub fn switch_model(
+    app: tauri::AppHandle,
+    session_id: String,
+    provider: String,
+    model_id: String,
+) -> Result<(), SettingsRpcError> {
+    let sessions = app.state::<crate::session::SessionManager>();
+    sessions
+        .submit(
+            &session_id,
+            minds_runtime::domain::HostCommand::SwitchModel { provider, model_id },
+        )
+        .map_err(|error| SettingsRpcError {
+            code: "session".into(),
+            message: error.to_string(),
+        })
+}

@@ -17,6 +17,7 @@ export {
 	type SettingEntry,
 	setSetting,
 	settingsSnapshot,
+	switchModel,
 } from "./settings";
 export const isTauriHost: boolean =
 	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
