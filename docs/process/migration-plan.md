@@ -112,10 +112,10 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | 2.8  | 子代理订阅与展示                                           | OMP RPC `set_subagent_subscription`                                                   |
 | 2.9  | 架构边界 lint、文件行数门禁                                | 债务 A3 / A4 / D1 / D3                                                                |
 | 2.10 | i18n 方案确定并接入                                        | 债务 A2                                                                               |
-| 2.11 | 用量面板：token / 成本 / 缓存 miss 归因                    | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
+| 2.11 | ✅ 用量面板：token / 成本 / 缓存命中                       | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
 | 2.12 | 卡死检测（相同调用、错误循环、A/B 乒乓、独白、压缩死循环） | [07](../research/07-mechanisms-to-adopt.md) C3（OpenHands 五模式）                    |
 | 2.13 | 会话全文检索（SQLite + FTS5 + trigram 只读索引）           | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）                         |
-| 2.14 | 命令面板（Ctrl/Cmd+K）作为主入口，导航轨收窄为图标轨       | [设计总纲](../design/README.md) §12；搬运 omp GUI `command-registry.ts` / `keymap.ts` |
+| 2.14 | ✅ 命令面板（Ctrl/Cmd+K）作为主入口                        | [设计总纲](../design/README.md) §12；搬运 omp GUI `command-registry.ts` / `keymap.ts` |
 
 **退出标准**：可以只用键盘完成"新建会话 → 对话 → 处理审批 → 切换到旧会话 → 从中间分叉"。
 
