@@ -1204,3 +1204,24 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 - 会话 rebind 设计：webview reload 后 take over 已持有会话（换 sink、重绑事件转发），
   `list_open_sessions` 的价值在那之后才兑现。
 - 桌面真机：设置页首开延迟对比；OAuth 全流程；git 提交摘要核对。
+
+## 2026-12-08（凌晨）：文案说人话 + 术语对照表落地
+
+### 完成（commit 18bbbf3，已推送）
+
+产品定位明确为「普通人会用的 harness」。规范先行，再按对照表批量改文案：
+
+- **规范**：design README §2 加第 9 条原则「说人话」，§2.1 验收标准加第四条「术语不过界」，
+  新增 §13 对照表：Runtime→AI 引擎、Provider→模型服务商、MCP 服务器→工具扩展、Agent→自定义助手、
+  审批模式→AI 的操作权限、OAuth→网页登录、checkpoint→快照、token→用量。
+  例外：等宽代码元素（命令、路径、配置键）不受限。
+- **落地范围**：向导全部步骤、设置页（审批面板/MCP/登录/技能/助手/curated 设置）、
+  用量面板（token 字样全清，tooltip 改 formatTokens）、对话视图（连接/停止/交互卡/表单）、
+  状态点、命令面板、会话列表与分支树。相关 render 测试同步断言。
+- **工具教训**：`Path.write_text` 在 Windows 会把 `\n` 转成 CRLF（昨晚事故的真正根源）——
+  之后所有 Python 写文件一律 `write_bytes` + 显式 `.encode()`。
+
+### 半成品
+
+- `RuntimePort.reattach?` 契约已加（纯增量、全门禁过）；TauriRuntimePort 实现与
+  conversation-store 的 recoverExisting/AlreadyOpen 降级未写完，下批收尾。
