@@ -90,9 +90,6 @@ impl OmpLaunch {
         command.args(["--approval-mode", self.approval_mode.as_str()]);
         // Title generation costs an extra model call and the host shows its own.
         command.arg("--no-title");
-        // The host renders its own MCP/skill management; the runtime must not
-        // shell out to a terminal UI.
-        command.arg("--no-ui-context");
         command.args(&self.extra_args);
         if let Some(cwd) = &self.cwd {
             command.current_dir(cwd);
@@ -538,15 +535,15 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
             if !images.is_empty() {
                 return Err("暂不支持带图片的消息（图像通道尚未接线）".into());
             }
+            // `call`, not `prompt_and_wait`: the latter blocks until the whole
+            // turn finishes, which would stall the event loop that has to
+            // deliver the turn's frames — including approval requests.
             client
-                .prompt_and_wait(
-                    &omp_rpc::PromptCommand {
-                        message: text.clone(),
-                        images: None,
-                        streaming_behavior: None,
-                    },
-                    std::time::Duration::from_secs(600),
-                )
+                .call(&omp_rpc::PromptCommand {
+                    message: text.clone(),
+                    images: None,
+                    streaming_behavior: None,
+                })
                 .map(|_| ())
                 .map_err(|error| error.to_string())
         }
