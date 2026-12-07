@@ -151,6 +151,32 @@ pub struct ApprovalChoice {
     pub label: String,
 }
 
+/// One structured question from an `ask` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskQuestion {
+    /// Question id the answer must echo back.
+    pub id: String,
+    pub question: String,
+    /// Exact option labels; may be empty for a free-text question.
+    pub options: Vec<String>,
+    /// Whether more than one option may be selected.
+    pub multi: bool,
+    /// Index into `options` of the runtime's recommendation, when it has one.
+    pub recommended: Option<i64>,
+    /// Short heading the runtime suggests for this question.
+    pub header: Option<String>,
+}
+
+/// One `ask` answer: exact option labels plus optional free text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskAnswer {
+    pub id: String,
+    pub selected_options: Vec<String>,
+    pub custom_input: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -171,32 +197,43 @@ pub enum UiRequest {
         request_id: UiRequestId,
         title: String,
         choices: Vec<String>,
+        timeout_ms: Option<i64>,
     },
     Confirm {
         request_id: UiRequestId,
         title: String,
         message: Option<String>,
+        /// The runtime's own deadline; the host should show it and answer in time.
+        timeout_ms: Option<i64>,
     },
     Input {
         request_id: UiRequestId,
         title: String,
         placeholder: Option<String>,
         default_value: Option<String>,
+        /// Mask the typed value: the runtime asked for a secret.
+        secret: bool,
+        timeout_ms: Option<i64>,
     },
     Editor {
         request_id: UiRequestId,
         title: String,
         initial_text: Option<String>,
+        timeout_ms: Option<i64>,
     },
+    /// One question per entry; `options` are exact labels the runtime accepts.
     Ask {
         request_id: UiRequestId,
         title: String,
-        questions: Vec<String>,
+        questions: Vec<AskQuestion>,
+        timeout_ms: Option<i64>,
     },
+    /// A complete HTML form; a host without a renderer must cancel (ADR-0008).
     Form {
         request_id: UiRequestId,
         title: String,
-        fields: Vec<String>,
+        html: String,
+        timeout_ms: Option<i64>,
     },
 }
 
@@ -233,13 +270,15 @@ pub enum UiAnswer {
         request_id: UiRequestId,
         value: String,
     },
+    /// One answer per question, in request order.
     Ask {
         request_id: UiRequestId,
-        answers: Vec<String>,
+        answers: Vec<AskAnswer>,
     },
+    /// Form data keyed by control name, shaped as an HTML form submits it.
     Form {
         request_id: UiRequestId,
-        values: std::collections::BTreeMap<String, String>,
+        data: serde_json::Map<String, Value>,
     },
     Cancel {
         request_id: UiRequestId,

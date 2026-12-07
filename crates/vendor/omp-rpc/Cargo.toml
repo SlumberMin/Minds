@@ -1,0 +1,51 @@
+[package]
+name = "omp-rpc"
+version = "0.1.0"
+edition = "2024"
+description = "Rust client for the omp RPC protocol (`omp --mode rpc`)"
+license = "MIT"
+publish = false
+
+[lib]
+name = "omp_rpc"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# Vendored copy. Changes from upstream are limited to this manifest:
+#   - the trailing `[workspace]` stanza was removed, because it made the crate
+#     its own workspace root and so refused to join ours;
+#   - the `[lints]` table below restates the defaults so our `unsafe_code =
+#     "forbid"` / `-D warnings` policy does not apply to an unmodified copy.
+#     (Cargo has no `workspace = false`; an explicit table replaces inheritance.)
+#   - the three integration tests that spawn a real `omp` binary are gated
+#     behind the `integration` feature. They reference `libc` in test code
+#     without declaring it, so they do not even compile upstream; they are also
+#     meaningless without an installed OMP.
+# `src/` is byte-identical to upstream. See THIRD-PARTY-NOTICES.md.
+[lints.rust]
+dead_code = "allow"
+unsafe_code = "allow"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[features]
+# Opt in to the tests that require an installed `omp`.
+integration = []
+
+[[test]]
+name = "launch"
+required-features = ["integration"]
+
+[[test]]
+name = "smoke"
+required-features = ["integration"]
+
+[[test]]
+name = "transport"
+required-features = ["integration"]

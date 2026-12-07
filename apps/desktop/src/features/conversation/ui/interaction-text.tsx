@@ -66,7 +66,8 @@ export function TextInteraction({ request, busy, onAnswer }: TextInteractionProp
 					<input
 						id={`input-${request.requestId}`}
 						ref={inputRef}
-						type="text"
+						// A runtime `secret` request must not echo on screen.
+						type={request.kind === "input" && request.secret ? "password" : "text"}
 						value={text}
 						disabled={busy}
 						placeholder={request.placeholder ?? "输入回答"}

@@ -4,6 +4,68 @@
 
 ---
 
+## 2026-12-07 · 线 B 第一批：vendoring、版本锁、真实适配器、会话索引
+
+### 完成
+
+**B1 vendoring**
+
+- `crates/vendor/omp-rpc`（MIT，`can1357/oh-my-pi` @ `ade4d525`），`src/` 与上游逐字节一致，`LICENSE` 原样复制，登记进 `THIRD-PARTY-NOTICES.md`。
+- manifest 有四处必要改动并已注明：删掉 `[workspace]`（否则它自成一个 workspace，拒绝加入我们）、显式 `[lints]`（避免我们的 `unsafe_code = forbid` 与 `-D warnings` 落到未修改的上游代码上）、三个要真实 `omp` 的集成测试挂到 `integration` feature 后面（它们在上游自身也编译不过：用了 `libc` 却没声明）。
+- `crates/*` 通配会把 `crates/vendor` 目录当成包，workspace members 改为显式列表。
+
+**B2 版本锁**
+
+- `runtime.lock` 固定 OMP 19.4.6 / omp-rpc commit / 协议 v1（可协商 v2）/ `src/` 的 sha256。
+- `scripts/check-runtime-lock.mjs` 进 `check` 与 CI。**证明过它会失败**：往 `src/lib.rs` 追加一行，立即报 drift 并退出 1。
+- 这个门禁很快抓到真问题：`cargo fmt --all` 会重排整个 vendored 源码（3512 行差异）。`check:rust` 与 CI 因此改为按包格式化，`biome.json` 排除 `crates/vendor`。
+
+**ADR-0008 领域模型修正**
+
+- 读 `wire.rs` 与 `docs/rpc.md` 时发现线 A 的 `UiRequest` 是按"看起来合理"猜的：`form` 实际是**整段 HTML**（`ask` 工具只发这个），`ask` 带选项、多选与推荐项。
+- 按真实协议修正 TS 与 Rust 两侧，并补齐 `confirm` / `input` / `editor` / `select` 的超时与 `secret` 字段。理由与边界写进 ADR-0008。
+- 由此**表单渲染器尚未实现**，卡片如实说明并回 cancel（协议要求无渲染器必须取消），没有伪造成字段编辑。
+
+**B3/B4/B5 适配器**
+
+- `OmpLaunch` 用 `--mode rpc-ui`：`rpc` 模式下不发审批帧，所有写操作都会 fail-closed。参数拒绝名单（`--mode` / `--print` / `--acp` 等）有测试覆盖。
+- `approval.rs`：`select` 首行 `Allow tool: <name>` 识别为审批；在"已宣布但未开始"的调用里按工具名匹配最早的；匹配不到标 `Partial` 并保留原文。15 个测试，含"前缀被改时不崩、降级为普通 select"。
+- `ui.rs`：13 个测试覆盖 select/confirm/input/editor/ask/form 与所有展示类帧；取消类帧会回上 cancel。
+- `translate.rs`：18 个测试覆盖流式文本、工具三阶段、turn 状态映射、未知帧保留。
+- `session_index.rs`：11 个测试覆盖增量扫描（不变的文件不重读）、坏行计数、缺 header 跳过、根目录不存在返回空索引。
+
+**B7 录制帧契约测试**
+
+- `crates/runtime-omp/tests/recorded_frames.rs`：13 个测试用真实协议形状的 JSONL 驱动翻译层，断言领域事件序列。测试数据最初缺 `agentInvoked` 字段直接编译失败——这正是严格解析该有的表现。
+
+**B8 → Tauri**
+
+- `list_runtimes` 现在先报真实的 OMP（若找到），再报合成 Runtime；`open_session` 按 `runtime` 参数选择适配器，两条路径共用同一套监督器、事件泵与 IPC。
+
+### 验证
+
+| 检查                                             | 结果                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| `cargo test --workspace --exclude minds-desktop` | 120 个测试（runtime 39+4、omp 53+13、synthetic 3+7、omp-rpc 1+14） |
+| `cargo clippy … -D warnings`                     | 通过                                                               |
+| `bun run typecheck` / `lint` / `test`            | 3 workspace / 142 文件 / 100 测试                                  |
+| `bun run check:design`                           | 0 违规、0 漂移                                                     |
+| `bun run check:runtime-lock`                     | 通过（含源码哈希）                                                 |
+| vendored 源码                                    | 与 `.research` 副本 `diff -r` 完全一致                             |
+
+### 发现
+
+- **`rpc` 与 `rpc-ui` 的区别是决定性的**：官方 `LaunchOptions` 默认 `--mode rpc`，该模式除登录外不发任何 UI 请求。照抄它会让审批全部 fail-closed，且症状是"工具悄悄失败"，很难查。
+- **`cargo fmt --all` 会格式化 vendor 目录**：这是"原样副本"规则在工具链层面的漏洞。版本锁的源码哈希把它变成了即时可见的失败。
+- **线 A 猜的协议形状错了两处**（form / ask）。因为只有两个 fixture 和一个卡片受影响，现在是修正的最佳时机；等到线 A 的 UI 建立在错误形状上再改，代价会大得多。
+- 三个 vendored 集成测试在上游自身就编译不过（用了未声明的 `libc`）。**不要假设"上游的测试一定能跑"**。
+
+### 下一步
+
+1. OMP 安装后跑通一轮真实对话，把真实帧补进 `recorded_frames.rs`。
+2. 表单渲染器 + 约束校验（ADR-0008 明确排除的部分），完成后 `ask` 工具才可用。
+3. 把监督器接进 `SessionManager`（runtime-adapter §4.3 列的三步），让真实进程崩溃可恢复。
+
 ## 2026-12-07 · A8 流式 Markdown
 
 ### 完成

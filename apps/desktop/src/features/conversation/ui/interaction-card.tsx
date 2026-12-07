@@ -8,7 +8,8 @@ import {
 	retryMessage,
 	type SubmissionState,
 } from "../model/submission-state";
-import { MultiFieldInteraction } from "./interaction-multi-field";
+import { AskInteraction } from "./interaction-ask";
+import { FormInteraction } from "./interaction-form";
 import { TextInteraction } from "./interaction-text";
 
 interface InteractionCardProps {
@@ -24,6 +25,16 @@ interface InteractionCardProps {
  * `submission-state` so a double click cannot answer twice, and a rejected
  * answer unlocks the card with a retry hint instead of leaving it spinning.
  */
+/** The runtime's deadline, shown so a timeout is never a surprise. */
+function TimeoutHint({ timeoutMs }: { timeoutMs: number }) {
+	const seconds = Math.round(timeoutMs / 1000);
+	return (
+		<p className="mt-1 text-2xs text-muted-foreground">
+			超时后 Runtime 会自行放行默认选项（{seconds} 秒）
+		</p>
+	);
+}
+
 export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	// Keyed by requestId at the call site, so a new request starts fresh.
 	const [submission, setSubmission] = useState<SubmissionState>({ status: "idle" });
@@ -56,6 +67,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 
 			{request.kind === "select" && (
 				<>
+					{request.timeoutMs !== null && <TimeoutHint timeoutMs={request.timeoutMs} />}
 					<ul className="mt-2 space-y-1">
 						{request.choices.map((choice) => (
 							<li key={choice}>
@@ -91,6 +103,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 
 			{request.kind === "confirm" && (
 				<>
+					{request.timeoutMs !== null && <TimeoutHint timeoutMs={request.timeoutMs} />}
 					{request.message && (
 						<p className="mt-1 text-2xs leading-relaxed text-muted-foreground">{request.message}</p>
 					)}
@@ -123,12 +136,12 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 				<TextInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
 			)}
 
-			{(request.kind === "ask" || request.kind === "form") && (
-				<MultiFieldInteraction
-					request={request}
-					busy={busy}
-					onAnswer={(value) => void answer(value)}
-				/>
+			{request.kind === "ask" && (
+				<AskInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
+			)}
+
+			{request.kind === "form" && (
+				<FormInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
 			)}
 
 			{failure && (

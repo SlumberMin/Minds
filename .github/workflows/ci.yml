@@ -26,6 +26,9 @@ jobs:
       # Design gates: no bare colour values in the shell page, and theme.css must
       # stay in sync with the reviewable token list in docs/design/design-system.
       - run: bun run check:design
+      # The vendored RPC client and the OMP runtime are a matched pair; this
+      # checks the pinned versions and that the vendored source is untouched.
+      - run: bun run check:runtime-lock
 
   # Only the domain crates (crates/*) run here. The Tauri app crate needs the
   # built frontend and platform libraries; it is verified with `bun run tauri build`.
@@ -42,6 +45,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
+      # `--all` would reformat the vendored client, which must stay byte-identical
+      # to upstream; list our own packages instead.
+      - run: cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --check
       - run: cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings
       - run: cargo test --workspace --exclude minds-desktop

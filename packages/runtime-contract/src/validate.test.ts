@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import crash from "../fixtures/crash-recovery.json";
 import demo from "../fixtures/demo-conversation.json";
 import interactions from "../fixtures/interactions.json";
-import { ContractViolation, parseEventScript, parseHostCommand, parseRuntimeEvent } from "./index";
+import {
+	ContractViolation,
+	parseEventScript,
+	parseHostCommand,
+	parseRuntimeEvent,
+	parseUiAnswer,
+} from "./index";
 
 describe("parseEventScript", () => {
 	it("accepts the committed demo fixture", () => {
@@ -117,13 +123,23 @@ describe("parseHostCommand", () => {
 		).toThrow(/answer\.value/);
 	});
 
-	it("rejects a form answer whose values are not strings", () => {
-		expect(() =>
-			parseHostCommand({
-				kind: "answer-ui",
-				answer: { kind: "form", requestId: "r1", values: { name: 42 } },
-			}),
-		).toThrow(/values\.name/);
+	it("accepts form data shaped as HTML submits it", () => {
+		const answer = parseUiAnswer({
+			kind: "form",
+			requestId: "r1",
+			data: { version: "0.1.0", count: 3, tags: ["a", "b"] },
+		});
+		expect(answer).toEqual({
+			kind: "form",
+			requestId: "r1",
+			data: { version: "0.1.0", count: 3, tags: ["a", "b"] },
+		});
+	});
+
+	it("rejects a form value that is not a string, number or string list", () => {
+		expect(() => parseUiAnswer({ kind: "form", requestId: "r1", data: { name: true } })).toThrow(
+			/data\.name/,
+		);
 	});
 });
 

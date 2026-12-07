@@ -1,0 +1,22 @@
+{
+	"$comment": "Pins the OMP runtime and the vendored RPC client to each other. Checked by `bun run check:runtime-lock` in CI. See docs/process/adr/0005-vendor-official-rust-rpc-client.md.",
+	"omp": {
+		"version": "19.4.6",
+		"testedOn": "2026-12-07",
+		"notes": "The line-B target. `crates/runtime-omp` refuses to talk to a runtime outside `minimum`..`maximum` and reports it as a capability problem instead of failing at the first frame."
+	},
+	"ompRpc": {
+		"source": "can1357/oh-my-pi",
+		"commit": "ade4d525ea08cf45e10d54e2f77f85c54e8b79cc",
+		"path": "sdk/rust/omp-rpc",
+		"version": "0.1.0",
+		"sourceHash": "6b9969ae596c2ebcabcdd2f6f4d0f51bd3b05003e3d98ed65ae50fe6c3f275b3"
+	},
+	"protocol": {
+		"version": 1,
+		"negotiates": 2,
+		"notes": "The client starts on v1 and upgrades to v2 when the ready frame advertises it. `negotiates` records the highest version the vendored client understands."
+	},
+	"minimum": "19.4.6",
+	"maximum": "19.4.6"
+}

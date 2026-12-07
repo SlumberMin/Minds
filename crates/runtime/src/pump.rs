@@ -247,6 +247,7 @@ mod tests {
                 request_id: request_id.into(),
                 title: "Continue?".into(),
                 message: None,
+                timeout_ms: None,
             },
         }
     }

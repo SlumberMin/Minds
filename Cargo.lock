@@ -1807,6 +1807,7 @@ name = "minds-desktop"
 version = "0.0.1"
 dependencies = [
  "minds-runtime",
+ "minds-runtime-omp",
  "minds-runtime-synthetic",
  "serde",
  "serde_json",
@@ -1818,6 +1819,16 @@ dependencies = [
 name = "minds-runtime"
 version = "0.0.1"
 dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "minds-runtime-omp"
+version = "0.0.1"
+dependencies = [
+ "minds-runtime",
+ "omp-rpc",
  "serde",
  "serde_json",
 ]
@@ -2152,6 +2163,15 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+]
+
+[[package]]
+name = "omp-rpc"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

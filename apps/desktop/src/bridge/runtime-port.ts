@@ -149,13 +149,15 @@ export class TauriRuntimePort implements RuntimePort {
 		return parseRuntimeDescriptorList(raw);
 	}
 
-	async open(session: SessionRef, _runtimeId: string): Promise<RuntimeHandle> {
-		// Phase 1 line A: the bundled synthetic runtime ignores the runtime id
-		// and replays the demo script. Line B passes the id through to select
-		// an adapter.
+	async open(session: SessionRef, runtimeId: string): Promise<RuntimeHandle> {
+		// `omp` is the real runtime; anything else replays a bundled script.
+		const isOmp = runtimeId === "omp";
 		const raw = await call<unknown>("open_session", {
 			sessionId: session.sessionId,
-			script: this.#script,
+			runtime: isOmp ? "omp" : "synthetic",
+			// The synthetic branch replays a script; the OMP branch ignores it.
+			script: isOmp ? null : this.#script,
+			cwd: session.cwd,
 		});
 		return new TauriRuntimeHandle(parseRuntimeDescriptor(raw), session.sessionId);
 	}

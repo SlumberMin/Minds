@@ -23,18 +23,36 @@
 			"kind": "emit",
 			"event": {
 				"type": "bound",
-				"session": { "sessionId": "interactions-session", "cwd": null, "title": "交互卡片演示" }
+				"session": {
+					"sessionId": "interactions-session",
+					"cwd": null,
+					"title": "交互卡片演示"
+				}
 			}
 		},
-		{ "kind": "expect", "match": { "kind": "prompt", "textContains": null } },
-		{ "kind": "emit", "event": { "type": "turn-started", "turnId": "t1" } },
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "prompt",
+				"textContains": null
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "turn-started",
+				"turnId": "t1"
+			}
+		},
 		{
 			"kind": "emit",
 			"event": {
 				"type": "message-updated",
 				"messageId": "m1",
 				"role": "assistant",
-				"patch": { "appendText": "我先问你几个问题。" }
+				"patch": {
+					"appendText": "我先问你几个问题。"
+				}
 			}
 		},
 		{
@@ -46,11 +64,19 @@
 					"requestId": "req-input",
 					"title": "请输入项目名",
 					"placeholder": "my-project",
-					"defaultValue": null
+					"defaultValue": null,
+					"secret": false,
+					"timeoutMs": null
 				}
 			}
 		},
-		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-input" } },
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "answer-ui",
+				"requestId": "req-input"
+			}
+		},
 		{
 			"kind": "emit",
 			"event": {
@@ -59,11 +85,18 @@
 					"kind": "editor",
 					"requestId": "req-editor",
 					"title": "编辑配置片段",
-					"initialText": "{\n  \"name\": \"demo\"\n}\n"
+					"initialText": "{\n  \"name\": \"demo\"\n}\n",
+					"timeoutMs": null
 				}
 			}
 		},
-		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-editor" } },
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "answer-ui",
+				"requestId": "req-editor"
+			}
+		},
 		{
 			"kind": "emit",
 			"event": {
@@ -72,11 +105,35 @@
 					"kind": "ask",
 					"requestId": "req-ask",
 					"title": "需要你确认两个问题",
-					"questions": ["目标平台是什么？", "是否需要 TypeScript？"]
+					"questions": [
+						{
+							"id": "q1",
+							"question": "目标平台是什么？",
+							"options": ["Windows", "macOS", "Linux"],
+							"multi": false,
+							"recommended": 0,
+							"header": null
+						},
+						{
+							"id": "q2",
+							"question": "是否需要 TypeScript？",
+							"options": ["需要", "不需要"],
+							"multi": false,
+							"recommended": 0,
+							"header": null
+						}
+					],
+					"timeoutMs": null
 				}
 			}
 		},
-		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-ask" } },
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "answer-ui",
+				"requestId": "req-ask"
+			}
+		},
 		{
 			"kind": "emit",
 			"event": {
@@ -85,11 +142,19 @@
 					"kind": "form",
 					"requestId": "req-form",
 					"title": "填写发布信息",
-					"fields": ["版本号", "更新说明"]
+					"fields": ["版本号", "更新说明"],
+					"html": "<form><label>版本号 <input name=\"version\" required></label></form>",
+					"timeoutMs": null
 				}
 			}
 		},
-		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-form" } },
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "answer-ui",
+				"requestId": "req-form"
+			}
+		},
 		{
 			"kind": "emit",
 			"event": {
@@ -98,21 +163,43 @@
 					"kind": "confirm",
 					"requestId": "req-confirm",
 					"title": "确认写入？",
-					"message": "将覆盖 2 个文件。"
+					"message": "将覆盖 2 个文件。",
+					"timeoutMs": null
 				}
 			}
 		},
-		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-confirm" } },
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "answer-ui",
+				"requestId": "req-confirm"
+			}
+		},
 		{
 			"kind": "emit",
 			"event": {
 				"type": "message-updated",
 				"messageId": "m1",
 				"role": "assistant",
-				"patch": { "appendText": "收到，全部处理完毕。", "status": "complete" }
+				"patch": {
+					"appendText": "收到，全部处理完毕。",
+					"status": "complete"
+				}
 			}
 		},
-		{ "kind": "emit", "event": { "type": "turn-yielded", "turnId": "t1", "status": "completed" } },
-		{ "kind": "emit", "event": { "type": "session-settled" } }
+		{
+			"kind": "emit",
+			"event": {
+				"type": "turn-yielded",
+				"turnId": "t1",
+				"status": "completed"
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "session-settled"
+			}
+		}
 	]
 }

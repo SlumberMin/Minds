@@ -47,33 +47,75 @@ impl From<String> for RpcError {
 }
 
 /// Report the runtimes this build can start.
+///
+/// Detection is real: when `omp` is installed it is listed first, so the UI
+/// prefers it; the synthetic runtime is always available and is what the
+/// browser preview and the demo scripts use.
 #[tauri::command]
 pub fn list_runtimes() -> Vec<RuntimeDescriptor> {
-    vec![crate::session::demo_descriptor()]
+    let mut runtimes = Vec::new();
+    if let Some(info) = minds_runtime::locate() {
+        runtimes.push(minds_runtime_omp::OmpLaunch::descriptor(
+            info.version.map(|version| version.raw),
+        ));
+    }
+    runtimes.push(crate::session::demo_descriptor());
+    runtimes
 }
 
-/// Open a session backed by the bundled synthetic script.
+/// Which runtime a session should use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuntimeChoice {
+    /// The installed Oh My Pi runtime.
+    Omp,
+    /// The bundled script-backed runtime.
+    Synthetic,
+}
+
+/// Open a session on the chosen runtime.
 ///
-/// Phase 1, line A: no OMP required. Line B replaces the adapter construction
-/// here with the OMP adapter; nothing else in this file changes.
+/// The synthetic branch takes the script from the renderer; the OMP branch
+/// resolves the binary and takes an optional working directory. Constructing
+/// the adapter is all that differs — the session manager, pump and IPC are
+/// identical for both, which is the point of the adapter boundary.
 #[tauri::command]
 pub fn open_session(
     app: AppHandle,
     sessions: State<'_, SessionManager>,
     session_id: String,
-    script: EventScript,
+    runtime: RuntimeChoice,
+    script: Option<EventScript>,
+    cwd: Option<String>,
 ) -> Result<RuntimeDescriptor, RpcError> {
     let sink: BatchSink = std::sync::Arc::new(move |batch: EventBatch| {
         let _ = app.emit(RUNTIME_BATCH_EVENT, batch);
     });
 
+    let adapter: Box<dyn minds_runtime::RuntimeAdapter> = match runtime {
+        RuntimeChoice::Synthetic => {
+            let script = script.ok_or_else(|| RpcError::from("合成 Runtime 需要一份剧本".to_string()))?;
+            Box::new(SyntheticAdapter::new(script, Clock::Real))
+        }
+        RuntimeChoice::Omp => {
+            let info = minds_runtime::locate()
+                .ok_or_else(|| RpcError::from("没有找到 OMP Runtime".to_string()))?;
+            let launch = minds_runtime_omp::OmpLaunch {
+                executable: info.path,
+                cwd: cwd.map(std::path::PathBuf::from),
+                provider: None,
+                model: None,
+                session_id: Some(session_id.clone()),
+                extra_args: Vec::new(),
+            };
+            let adapter = minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
+                .map_err(|error| RpcError::from(error.to_string()))?;
+            Box::new(adapter)
+        }
+    };
+
     sessions
-        .open(
-            session_id,
-            Box::new(SyntheticAdapter::new(script, Clock::Real)),
-            sink,
-            PumpConfig::default(),
-        )
+        .open(session_id, adapter, sink, PumpConfig::default())
         .map_err(RpcError::from)
 }
 

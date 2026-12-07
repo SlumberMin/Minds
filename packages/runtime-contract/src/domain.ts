@@ -88,6 +88,20 @@ export interface ApprovalChoice {
 	label: string;
 }
 
+export interface AskQuestion {
+	/** Question id the answer must echo back. */
+	id: string;
+	question: string;
+	/** Exact option labels; may be empty for a free-text question. */
+	options: string[];
+	/** Whether more than one option may be selected. */
+	multi: boolean;
+	/** Index into `options` of the runtime's recommendation, when it has one. */
+	recommended: number | null;
+	/** Short heading the runtime suggests for this question. */
+	header: string | null;
+}
+
 export type UiRequest =
 	| {
 			kind: "approval";
@@ -99,25 +113,85 @@ export type UiRequest =
 			paths: PathAccess[];
 			confidence: Confidence;
 	  }
-	| { kind: "select"; requestId: UiRequestId; title: string; choices: string[] }
-	| { kind: "confirm"; requestId: UiRequestId; title: string; message: string | null }
+	| {
+			kind: "select";
+			requestId: UiRequestId;
+			title: string;
+			choices: string[];
+			timeoutMs: number | null;
+	  }
+	| {
+			kind: "confirm";
+			requestId: UiRequestId;
+			title: string;
+			message: string | null;
+			/** The runtime's own deadline; the host should show it and answer in time. */
+			timeoutMs: number | null;
+	  }
 	| {
 			kind: "input";
 			requestId: UiRequestId;
 			title: string;
 			placeholder: string | null;
 			defaultValue: string | null;
+			/** Mask the typed value: the runtime asked for a secret. */
+			secret: boolean;
+			timeoutMs: number | null;
 	  }
-	| { kind: "editor"; requestId: UiRequestId; title: string; initialText: string | null }
-	| { kind: "ask"; requestId: UiRequestId; title: string; questions: string[] }
-	| { kind: "form"; requestId: UiRequestId; title: string; fields: string[] };
+	| {
+			kind: "editor";
+			requestId: UiRequestId;
+			title: string;
+			initialText: string | null;
+			timeoutMs: number | null;
+	  }
+	/**
+	 * One question per entry. `options` are exact labels the runtime accepts;
+	 * `recommended` is an index into them, used when the host times out.
+	 * See ADR-0008.
+	 */
+	| {
+			kind: "ask";
+			requestId: UiRequestId;
+			title: string;
+			questions: AskQuestion[];
+			timeoutMs: number | null;
+	  }
+	/**
+	 * A complete HTML `<form>`, sent whole by the runtime's `ask` tool and by
+	 * extension form dialogs. Answering it requires submitting values that
+	 * satisfy the form's own constraints, so a host without a form renderer
+	 * must cancel rather than guess (ADR-0008).
+	 */
+	| {
+			kind: "form";
+			requestId: UiRequestId;
+			title: string;
+			html: string;
+			timeoutMs: number | null;
+	  };
+
+/** One `ask` answer: exact option labels plus optional free text. */
+export interface AskAnswer {
+	id: string;
+	selectedOptions: string[];
+	customInput: string | null;
+}
+
+/** A submitted form control value, as an HTML form would send it. */
+export type FormValue = string | number | string[];
 
 export type UiAnswer =
 	| { kind: "choice"; requestId: UiRequestId; value: string }
 	| { kind: "confirm"; requestId: UiRequestId; value: boolean }
 	| { kind: "text"; requestId: UiRequestId; value: string }
-	| { kind: "ask"; requestId: UiRequestId; answers: string[] }
-	| { kind: "form"; requestId: UiRequestId; values: Record<string, string> }
+	/** One answer per question, in request order. */
+	| { kind: "ask"; requestId: UiRequestId; answers: AskAnswer[] }
+	/**
+	 * Form data keyed by control `name`, shaped as an HTML form submits it: a
+	 * string, a number, or a list of strings.
+	 */
+	| { kind: "form"; requestId: UiRequestId; data: Record<string, FormValue> }
 	| { kind: "cancel"; requestId: UiRequestId };
 
 export interface ImageRef {

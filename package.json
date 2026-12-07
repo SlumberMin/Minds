@@ -18,13 +18,15 @@
 		"lint:fix": "biome check --write .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"check": "bun run typecheck && bun run lint && bun run test && bun run check:design",
-		"check:rust": "cargo fmt --all --check && cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings",
+		"check": "bun run typecheck && bun run lint && bun run test && bun run check:design && bun run check:runtime-lock",
+		"check:rust": "cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --check && cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings",
 		"test:rust": "cargo test --workspace --exclude minds-desktop",
 		"check:all": "bun run check && bun run check:rust && bun run test:rust",
 		"design:lint": "node scripts/design-lint-oklch.mjs",
 		"design:tokens": "node scripts/check-token-drift.mjs",
-		"check:design": "node scripts/design-lint-app.mjs && node scripts/check-token-drift.mjs"
+		"check:design": "node scripts/design-lint-app.mjs && node scripts/check-token-drift.mjs",
+		"check:runtime-lock": "node scripts/check-runtime-lock.mjs",
+		"fmt:rust": "cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",

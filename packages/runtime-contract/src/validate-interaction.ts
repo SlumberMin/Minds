@@ -4,7 +4,10 @@
  */
 import type {
 	ApprovalChoice,
+	AskAnswer,
+	AskQuestion,
 	Confidence,
+	FormValue,
 	HostCommand,
 	ImageRef,
 	PathAccess,
@@ -16,11 +19,55 @@ import {
 	asBoolean,
 	asEnum,
 	asNullableString,
+	asNumber,
 	asObject,
 	asString,
 	asStringArray,
+	fail,
 	required,
 } from "./validate-primitives";
+
+function parseAskQuestion(value: unknown, path: string): AskQuestion {
+	const object = asObject(value, path);
+	return {
+		id: asString(required(object, "id", path), `${path}.id`),
+		question: asString(required(object, "question", path), `${path}.question`),
+		options: asStringArray(required(object, "options", path), `${path}.options`),
+		multi: asBoolean(required(object, "multi", path), `${path}.multi`),
+		recommended:
+			object.recommended === null || object.recommended === undefined
+				? null
+				: asNumber(object.recommended, `${path}.recommended`),
+		header: asNullableString(required(object, "header", path), `${path}.header`),
+	};
+}
+
+function parseAskAnswer(value: unknown, path: string): AskAnswer {
+	const object = asObject(value, path);
+	return {
+		id: asString(required(object, "id", path), `${path}.id`),
+		selectedOptions: asStringArray(
+			required(object, "selectedOptions", path),
+			`${path}.selectedOptions`,
+		),
+		customInput: asNullableString(required(object, "customInput", path), `${path}.customInput`),
+	};
+}
+
+/** Form values are string | number | string[], exactly as HTML submits them. */
+function asFormValue(value: unknown, path: string): FormValue {
+	if (typeof value === "number") {
+		if (!Number.isFinite(value)) fail(path, "expected a finite number");
+		return value;
+	}
+	if (Array.isArray(value)) return asStringArray(value, path);
+	return asString(value, path);
+}
+
+function asNullableNumber(value: unknown, path: string): number | null {
+	if (value === null || value === undefined) return null;
+	return asNumber(value, path);
+}
 
 const CONFIDENCES = ["exact", "partial"] as const;
 const UI_KINDS = ["approval", "select", "confirm", "input", "editor", "ask", "form"] as const;
@@ -75,6 +122,7 @@ export function parseUiRequest(value: unknown, path = "request"): UiRequest {
 				requestId,
 				title,
 				choices: asStringArray(required(object, "choices", path), `${path}.choices`),
+				timeoutMs: asNullableNumber(required(object, "timeoutMs", path), `${path}.timeoutMs`),
 			};
 		case "confirm":
 			return {
@@ -82,6 +130,7 @@ export function parseUiRequest(value: unknown, path = "request"): UiRequest {
 				requestId,
 				title,
 				message: asNullableString(required(object, "message", path), `${path}.message`),
+				timeoutMs: asNullableNumber(required(object, "timeoutMs", path), `${path}.timeoutMs`),
 			};
 		case "input":
 			return {
@@ -93,6 +142,8 @@ export function parseUiRequest(value: unknown, path = "request"): UiRequest {
 					required(object, "defaultValue", path),
 					`${path}.defaultValue`,
 				),
+				secret: asBoolean(required(object, "secret", path), `${path}.secret`),
+				timeoutMs: asNullableNumber(required(object, "timeoutMs", path), `${path}.timeoutMs`),
 			};
 		case "editor":
 			return {
@@ -100,20 +151,25 @@ export function parseUiRequest(value: unknown, path = "request"): UiRequest {
 				requestId,
 				title,
 				initialText: asNullableString(required(object, "initialText", path), `${path}.initialText`),
+				timeoutMs: asNullableNumber(required(object, "timeoutMs", path), `${path}.timeoutMs`),
 			};
 		case "ask":
 			return {
 				kind,
 				requestId,
 				title,
-				questions: asStringArray(required(object, "questions", path), `${path}.questions`),
+				questions: asArray(required(object, "questions", path), `${path}.questions`).map(
+					(question, index) => parseAskQuestion(question, `${path}.questions[${index}]`),
+				),
+				timeoutMs: asNullableNumber(required(object, "timeoutMs", path), `${path}.timeoutMs`),
 			};
 		case "form":
 			return {
 				kind,
 				requestId,
 				title,
-				fields: asStringArray(required(object, "fields", path), `${path}.fields`),
+				html: asString(required(object, "html", path), `${path}.html`),
+				timeoutMs: asNullableNumber(required(object, "timeoutMs", path), `${path}.timeoutMs`),
 			};
 	}
 }
@@ -137,17 +193,19 @@ export function parseUiAnswer(value: unknown, path = "answer"): UiAnswer {
 			return {
 				kind,
 				requestId,
-				answers: asStringArray(required(object, "answers", path), `${path}.answers`),
+				answers: asArray(required(object, "answers", path), `${path}.answers`).map(
+					(answer, index) => parseAskAnswer(answer, `${path}.answers[${index}]`),
+				),
 			};
 		case "form": {
-			const values = asObject(required(object, "values", path), `${path}.values`);
+			const data = asObject(required(object, "data", path), `${path}.data`);
 			return {
 				kind,
 				requestId,
-				values: Object.fromEntries(
-					Object.entries(values).map(([key, entry]) => [
+				data: Object.fromEntries(
+					Object.entries(data).map(([key, entry]) => [
 						key,
-						asString(entry, `${path}.values.${key}`),
+						asFormValue(entry, `${path}.data.${key}`),
 					]),
 				),
 			};

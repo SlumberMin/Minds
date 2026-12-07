@@ -75,17 +75,17 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 - 在 OMP 中配置至少一个可用的模型 Provider（`omp setup`）
 - 确认目标 OMP 版本（建议锁定 19.4.6，与 vendored 客户端成对）
 
-| #   | 任务                                                                               | 来源                                           | 说明                                                      |
-| --- | ---------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------- |
-| B1  | vendoring `omp-rpc` 到 `crates/vendor/omp-rpc`，记录来源 commit 与许可证           | OMP `sdk/rust/omp-rpc`                         | 原样复制，不改一行；写入 `THIRD-PARTY-NOTICES`            |
-| B2  | 版本锁文件 `runtime.lock`（OMP 版本 + omp-rpc commit + 协议版本），CI 校验三者一致 | 风险 R3 / R4                                   | 把"成对锁定"从文档约定变成机器门禁                        |
-| B3  | `crates/runtime-omp`：启动、握手、`set_event_filter`、`get_state`                  | OMP `docs/rpc.md`                              | 启动参数与拒绝名单移植自 omp GUI `sidecar.ts`             |
-| B4  | 全部 UI 请求类型的处理器（select / confirm / input / editor / ask / form）         | OMP `docs/rpc.md` §Extension UI                | 未识别请求回 cancel，对应风险 R7                          |
-| B5  | 审批分类单点模块 + 二次关联 + 置信度                                               | 移植 omp GUI `approval-prompt.ts`；07 E6       | 对应风险 R2；输出结构化审批，见 runtime-adapter §3.3      |
-| B6  | 录制器：把真实会话经适配器归一后的领域事件存成剧本                                 | 新写                                           | 真实行为反哺线 A 的剧本库                                 |
-| B7  | 契约测试：同一剧本在合成与真实适配器上产出一致的领域事件序列                       | 新写                                           | Runtime 版本升级时首先失败的地方                          |
-| B8  | 会话索引只读版：列会话、读元数据（标题、时间、cwd）                                | 移植 omp GUI `session-index.ts`；风险 R1       | 会话列表依赖它，从 Phase 2 提前；容错解析，坏行跳过并计数 |
-| B9  | 本地接口默认鉴权（若 Phase 1 引入任何回环端口）                                    | [07](../research/07-mechanisms-to-adopt.md) C8 | 参考 Qwen daemon 的反面教训：回环也要 token               |
+| #   | 任务                                                | 来源                                           | 说明                                                                |
+| --- | --------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
+| B1  | ✅ vendoring `omp-rpc`                              | OMP `sdk/rust/omp-rpc`                         | `src/` 与上游逐字节一致；仅 manifest 改动（见 THIRD-PARTY-NOTICES） |
+| B2  | ✅ 版本锁文件 `runtime.lock` + `check:runtime-lock` | 风险 R3 / R4                                   | 校验版本、许可证与 `src/` 哈希；已实测会因一个字节的改动而失败      |
+| B3  | ✅ `crates/runtime-omp`：启动、事件流、命令         | OMP `docs/rpc.md`                              | 用 `--mode rpc-ui`（`rpc` 不发审批帧）；参数拒绝名单有测试          |
+| B4  | ✅ 全部 UI 请求类型处理器                           | OMP `docs/rpc.md` §Extension UI                | 13 个测试；未识别/取消类请求回 cancel 并上报（风险 R7）             |
+| B5  | ✅ 审批分类单点模块 + 二次关联 + 置信度             | 移植 omp GUI `approval-prompt.ts`；07 E6       | 15 个测试；前缀改变即降级为普通 select，不崩（风险 R2）             |
+| B6  | 录制器：把真实会话经适配器归一后的领域事件存成剧本  | 新写                                           | 真实行为反哺线 A 的剧本库                                           |
+| B7  | ✅ 录制帧契约测试                                   | 新写                                           | 13 个测试用真实协议形状驱动翻译层；OMP 改帧时首先失败               |
+| B8  | ✅ 会话索引只读版                                   | 移植 omp GUI `session-index.ts`；风险 R1       | 11 个测试；增量扫描、坏行计数、根目录缺失不报错（风险 R1）          |
+| B9  | 本地接口默认鉴权（若 Phase 1 引入任何回环端口）     | [07](../research/07-mechanisms-to-adopt.md) C8 | 参考 Qwen daemon 的反面教训：回环也要 token                         |
 
 **退出标准**
 
