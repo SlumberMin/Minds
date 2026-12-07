@@ -41,6 +41,15 @@ export interface ToolCallEntry {
 	error: string | null;
 }
 
+/** One subagent's progress, as far as the host is told. */
+export interface SubagentEntry {
+	id: string;
+	title: string | null;
+	status: string | null;
+	/** Finished agents stay visible: their result may still be referenced. */
+	finished: boolean;
+}
+
 export interface NoticeEntry {
 	id: number;
 	level: "info" | "warning" | "error";
@@ -53,6 +62,14 @@ export interface ConversationState {
 	sessionTitle: string | null;
 	messages: ConversationMessage[];
 	toolCalls: ToolCallEntry[];
+	/**
+	 * Subagents the runtime has spawned, keyed by id.
+	 *
+	 * A subagent runs in its own conversation, so it cannot be folded into the
+	 * message list: the user needs to see that work is happening elsewhere
+	 * without its messages appearing as if the main agent had said them.
+	 */
+	subagents: SubagentEntry[];
 	pendingRequests: UiRequest[];
 	notices: NoticeEntry[];
 	lastTurnStatus: TurnStatus | null;
@@ -98,11 +115,37 @@ export function addUsage(totals: UsageTotals, report: UsageReport): UsageTotals 
 	};
 }
 
+/**
+ * Fold one subagent event into the list.
+ *
+ * `updated` and `finished` may arrive for an agent the host never saw start (a
+ * reconnect, or an event dropped under backpressure), so a missing entry is
+ * created rather than ignored.
+ */
+function upsertSubagent(
+	current: SubagentEntry[],
+	event: Extract<RuntimeEvent, { type: "subagent" }>["event"],
+): SubagentEntry[] {
+	const index = current.findIndex((entry) => entry.id === event.subagentId);
+	const existing = index === -1 ? undefined : current[index];
+	const merged: SubagentEntry = {
+		id: event.subagentId,
+		title: event.title ?? existing?.title ?? null,
+		status: event.status ?? existing?.status ?? null,
+		finished: event.phase === "finished" || existing?.finished === true,
+	};
+	if (index === -1) return [...current, merged];
+	const next = [...current];
+	next[index] = merged;
+	return next;
+}
+
 export const initialConversationState: ConversationState = {
 	phase: "idle",
 	sessionTitle: null,
 	messages: [],
 	toolCalls: [],
+	subagents: [],
 	pendingRequests: [],
 	notices: [],
 	lastTurnStatus: null,
@@ -246,8 +289,7 @@ export function reduceConversation(
 		case "stopped":
 			return { ...state, phase: "failed", stopReason: event.reason };
 		case "subagent":
-			// Subagent cards arrive in Phase 2; the event is accepted, not shown.
-			return state;
+			return { ...state, subagents: upsertSubagent(state.subagents, event.event) };
 		case "unknown":
 			return {
 				...state,

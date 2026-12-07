@@ -5,6 +5,7 @@ import { FollowScroll } from "./follow-scroll";
 import { InteractionCard } from "./interaction-card";
 import { MessageItem, ToolCallItem } from "./message-item";
 import { QueueIndicator } from "./queue-indicator";
+import { SubagentPanel } from "./subagent-panel";
 
 function Composer({ connecting = false }: { connecting?: boolean }) {
 	const [draft, setDraft] = useState("");
@@ -130,6 +131,7 @@ export function ConversationView() {
 	const error = useConversationStore((state) => state.error);
 	const stopReason = useConversationStore((state) => state.stopReason);
 	const pendingRequests = useConversationStore((state) => state.pendingRequests);
+	const subagents = useConversationStore((state) => state.subagents);
 	const request = useConversationStore(currentRequest);
 	const answer = useConversationStore((state) => state.answer);
 	const retry = useConversationStore((state) => state.retry);
@@ -178,6 +180,8 @@ export function ConversationView() {
 					))}
 				</ul>
 			)}
+
+			<SubagentPanel subagents={subagents} />
 
 			<FollowScroll revision={revision}>
 				{messages.length === 0 && toolCalls.length === 0 ? (

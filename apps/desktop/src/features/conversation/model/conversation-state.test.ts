@@ -181,3 +181,57 @@ describe("request queue", () => {
 		expect(state.phase).toBe("streaming");
 	});
 });
+
+describe("subagents", () => {
+	const started: RuntimeEvent = {
+		type: "subagent",
+		event: {
+			subagentId: "s1",
+			phase: "started",
+			title: "审核改动",
+			status: "running",
+		},
+	};
+
+	it("adds a subagent when it starts", () => {
+		const state = reduceConversation(initialConversationState, started);
+		expect(state.subagents).toHaveLength(1);
+		expect(state.subagents[0]).toMatchObject({ id: "s1", title: "审核改动", finished: false });
+	});
+
+	// Updated and finished events can arrive after a reconnect that dropped the
+	// start, so a missing entry must be created rather than ignored.
+	it("creates an entry for an update it never saw start", () => {
+		const state = reduceConversation(initialConversationState, {
+			type: "subagent",
+			event: { subagentId: "s2", phase: "updated", title: null, status: "thinking" },
+		});
+		expect(state.subagents).toHaveLength(1);
+		expect(state.subagents[0]?.status).toBe("thinking");
+	});
+
+	it("keeps the title when a later event omits it", () => {
+		let state = reduceConversation(initialConversationState, started);
+		state = reduceConversation(state, {
+			type: "subagent",
+			event: { subagentId: "s1", phase: "updated", title: null, status: "writing" },
+		});
+		expect(state.subagents).toHaveLength(1);
+		expect(state.subagents[0]?.title).toBe("审核改动");
+		expect(state.subagents[0]?.status).toBe("writing");
+	});
+
+	// Finishing is one-way: a late update must not resurrect a done agent.
+	it("does not un-finish a finished subagent", () => {
+		let state = reduceConversation(initialConversationState, started);
+		state = reduceConversation(state, {
+			type: "subagent",
+			event: { subagentId: "s1", phase: "finished", title: null, status: "done" },
+		});
+		state = reduceConversation(state, {
+			type: "subagent",
+			event: { subagentId: "s1", phase: "updated", title: null, status: "running" },
+		});
+		expect(state.subagents[0]?.finished).toBe(true);
+	});
+});
