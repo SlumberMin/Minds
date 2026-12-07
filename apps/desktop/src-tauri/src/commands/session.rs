@@ -251,9 +251,12 @@ pub fn list_sessions() -> Vec<SessionSummaryDto> {
         .sessions
         .into_iter()
         .map(|session| SessionSummaryDto {
+            // RPC mode forces title generation off, so prefer a derived title
+            // from the first user message over a placeholder.
             title: session
                 .title
                 .filter(|title| !title.trim().is_empty())
+                .or(session.first_user_text)
                 .unwrap_or_else(|| "未命名会话".to_string()),
             id: session.id,
             timestamp: session.timestamp,

@@ -37,6 +37,13 @@ pub struct SessionSummary {
     pub path: PathBuf,
     /// Number of entries after the header, when known.
     pub entry_count: usize,
+    /// First user message, used as a title when the runtime wrote none.
+    ///
+    /// RPC mode forces `PI_NO_TITLE=1` (verified in `main.ts`), so the runtime
+    /// never generates a title for a session it hosts over RPC. Deriving one
+    /// from the transcript avoids a model call and still gives the list
+    /// something readable.
+    pub first_user_text: Option<String>,
     /// Lines that failed to parse; surfaced so a corrupt session is visible.
     pub malformed_lines: usize,
 }
@@ -224,16 +231,21 @@ fn read_session(path: &Path) -> Option<(SessionSummary, usize)> {
 
     let mut entry_count = 0usize;
     let mut malformed = 0usize;
+    let mut first_user_text: Option<String> = None;
     for line in lines {
         match line {
             Ok(line) => {
                 if line.trim().is_empty() {
                     continue;
                 }
-                if serde_json::from_str::<serde_json::Value>(&line).is_ok() {
-                    entry_count += 1;
-                } else {
-                    malformed += 1;
+                match serde_json::from_str::<serde_json::Value>(&line) {
+                    Ok(value) => {
+                        entry_count += 1;
+                        if first_user_text.is_none() {
+                            first_user_text = first_user_message(&value);
+                        }
+                    }
+                    Err(_) => malformed += 1,
                 }
             }
             // An unreadable tail (a live session still being written) is not a
@@ -253,10 +265,48 @@ fn read_session(path: &Path) -> Option<(SessionSummary, usize)> {
             cwd: header.cwd,
             path: path.to_path_buf(),
             entry_count,
+            first_user_text,
             malformed_lines: 0,
         },
         malformed,
     ))
+}
+
+/// Text of a `message` record whose role is `user`, if this is one.
+///
+/// Bounded and shape-tolerant: a message whose content is not the expected array
+/// yields `None` rather than a guess.
+fn first_user_message(value: &serde_json::Value) -> Option<String> {
+    if value.get("type").and_then(serde_json::Value::as_str) != Some("message") {
+        return None;
+    }
+    let message = value.get("message").unwrap_or(value);
+    if message.get("role").and_then(serde_json::Value::as_str) != Some("user") {
+        return None;
+    }
+    let content = message.get("content")?.as_array()?;
+    let mut text = String::new();
+    for block in content {
+        if block.get("type").and_then(serde_json::Value::as_str) == Some("text")
+            && let Some(chunk) = block.get("text").and_then(serde_json::Value::as_str)
+        {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(chunk);
+        }
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Titles are a glance, not a transcript: cut on a char boundary.
+    const MAX: usize = 80;
+    let end = trimmed
+        .char_indices()
+        .nth(MAX)
+        .map_or(trimmed.len(), |(at, _)| at);
+    Some(trimmed[..end].to_string())
 }
 
 /// The session file inside one cwd directory.
@@ -461,6 +511,53 @@ mod tests {
         let report = index.refresh(&root);
         assert!(report.sessions.is_empty());
         assert_eq!(report.skipped, 1);
+    }
+
+    #[test]
+    fn derives_a_title_from_the_first_user_message() {
+        let root = temp_root("derive");
+        write_session(
+            &root,
+            "a",
+            HEADER,
+            &[
+                r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"Explain the build"}]}}"#,
+                r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Sure"}]}}"#,
+            ],
+        );
+        let mut index = SessionIndex::new();
+        let report = index.refresh(&root);
+        assert_eq!(
+            report.sessions[0].first_user_text.as_deref(),
+            Some("Explain the build")
+        );
+    }
+
+    #[test]
+    fn a_session_without_a_user_message_has_no_derived_title() {
+        let root = temp_root("noltitle");
+        write_session(&root, "a", HEADER, &[r#"{"type":"model_change"}"#]);
+        let mut index = SessionIndex::new();
+        let report = index.refresh(&root);
+        assert!(report.sessions[0].first_user_text.is_none());
+    }
+
+    #[test]
+    fn a_long_first_message_is_cut_on_a_char_boundary() {
+        let root = temp_root("longtitle");
+        let long = "很".repeat(200);
+        write_session(
+            &root,
+            "a",
+            HEADER,
+            &[&format!(
+                r#"{{"type":"message","message":{{"role":"user","content":[{{"type":"text","text":"{long}"}}]}}}}"#
+            )],
+        );
+        let mut index = SessionIndex::new();
+        let report = index.refresh(&root);
+        let title = report.sessions[0].first_user_text.as_deref().unwrap();
+        assert_eq!(title.chars().count(), 80);
     }
 
     #[test]

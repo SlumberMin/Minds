@@ -30,12 +30,13 @@ fn the_real_session_directory_parses() {
 
     for session in report.sessions.iter().take(5) {
         eprintln!(
-            "  {} | {} | {} | {} entries | {} malformed",
+            "  {} | {} | {} | {} entries | {} malformed | title={:?}",
             session.id,
             session.timestamp,
             session.cwd,
             session.entry_count,
-            session.malformed_lines
+            session.malformed_lines,
+            session.first_user_text
         );
         assert!(!session.id.is_empty(), "a parsed session must have an id");
         assert!(!session.cwd.is_empty(), "a parsed session must have a cwd");
