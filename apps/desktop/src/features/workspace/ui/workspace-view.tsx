@@ -6,6 +6,7 @@ import {
 	listWorkspaces,
 	type WorkspaceDto,
 } from "../../../bridge";
+import { DiffView } from "./diff-view";
 import { FileTree } from "./file-tree";
 import { GitPanel } from "./git-panel";
 import { MonacoViewer } from "./monaco-viewer";
@@ -40,7 +41,7 @@ export function WorkspaceView() {
 	const [error, setError] = useState<string | null>(null);
 	// The right pane shows either a file or a shell; a shell needs a pty, which
 	// only the desktop shell has.
-	const [pane, setPane] = useState<"file" | "terminal">("file");
+	const [pane, setPane] = useState<"file" | "diff" | "terminal">("file");
 	/** Left sidebar: the file tree or the repository view. */
 	const [sidebar, setSidebar] = useState<"files" | "git">("files");
 
@@ -205,9 +206,25 @@ export function WorkspaceView() {
 					>
 						终端
 					</button>
+					<button
+						type="button"
+						aria-pressed={pane === "diff"}
+						disabled={!openFile}
+						title={openFile ? "查看这个文件的改动" : "先选择一个文件"}
+						className={
+							pane === "diff"
+								? "rounded-md bg-accent px-2 py-0.5 text-2xs"
+								: "rounded-md px-2 py-0.5 text-2xs text-muted-foreground hover:bg-accent disabled:opacity-40"
+						}
+						onClick={() => setPane("diff")}
+					>
+						差异
+					</button>
 				</div>
 				{pane === "terminal" ? (
 					<TerminalPane workspaceId={active?.id ?? null} />
+				) : pane === "diff" && active && openFile ? (
+					<DiffView workspaceId={active.id} path={openFile} />
 				) : active ? (
 					<MonacoViewer workspaceId={active.id} path={openFile} />
 				) : (

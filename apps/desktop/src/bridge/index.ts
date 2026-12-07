@@ -1,6 +1,7 @@
 export {
 	type GitFileChange,
 	type GitWorktree,
+	gitDiff,
 	gitStatus,
 	gitWorktrees,
 	type RepositoryState,

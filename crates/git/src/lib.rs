@@ -94,7 +94,7 @@ impl std::fmt::Display for GitError {
 fn run(directory: &Path, args: &[&str]) -> Result<String, GitError> {
     let output = Command::new("git")
         .arg("-C")
-        .arg(directory)
+        .arg(strip_verbatim(directory))
         .args(args)
         // A repository can print a prompt for credentials; never hang on one.
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -115,6 +115,19 @@ fn run(directory: &Path, args: &[&str]) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// A path `git` and the filesystem will accept as-is.
+///
+/// Workspace roots come from `canonicalize`, which on Windows returns a verbatim
+/// path (`\\?\D:\work`). Git and `std::fs` both mishandle it when a relative
+/// path is appended, so the prefix is removed at the boundary.
+fn strip_verbatim(path: &Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => std::path::PathBuf::from(rest),
+        None => path.to_path_buf(),
+    }
+}
+
 /// Whether `directory` is inside a work tree.
 pub fn is_repository(directory: &Path) -> bool {
     matches!(
@@ -124,6 +137,11 @@ pub fn is_repository(directory: &Path) -> bool {
 }
 
 /// Read the repository state behind `directory`.
+///
+/// Status paths are relative to the *repository* root, so when the workspace is
+/// a subdirectory they are rebased onto it: the renderer addresses files by
+/// workspace-relative path, and a pathspec in repository space silently matches
+/// nothing.
 pub fn status(directory: &Path) -> Result<RepositoryState, GitError> {
     let raw = run(
         directory,
@@ -136,7 +154,42 @@ pub fn status(directory: &Path) -> Result<RepositoryState, GitError> {
             "-z",
         ],
     )?;
-    Ok(parse_status(&raw))
+    let mut state = parse_status(&raw);
+    let prefix = workspace_prefix(directory);
+    if !prefix.is_empty() {
+        state.changes = state
+            .changes
+            .into_iter()
+            .filter_map(|change| rebase(change, &prefix))
+            .collect();
+    }
+    Ok(state)
+}
+
+/// Path from the repository root to `directory`, with a trailing slash.
+///
+/// Empty when the workspace *is* the repository root.
+fn workspace_prefix(directory: &Path) -> String {
+    run(directory, &["rev-parse", "--show-prefix"])
+        .map(|text| text.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// Express a repository-relative change as workspace-relative.
+///
+/// `None` when the change is outside the workspace: those files are not part of
+/// what the user opened, so showing them would offer edits they cannot make.
+fn rebase(change: FileChange, prefix: &str) -> Option<FileChange> {
+    let path = change.path.strip_prefix(prefix)?;
+    let original_path = match change.original_path {
+        Some(path) => Some(path.strip_prefix(prefix)?.to_string()),
+        None => None,
+    };
+    Some(FileChange {
+        path: path.to_string(),
+        original_path,
+        ..change
+    })
 }
 
 /// Parse `status --porcelain=v2 -z` output.
@@ -364,6 +417,77 @@ fn display_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
+/// A file's diff against HEAD, or against the index when nothing is staged.
+///
+/// `--no-color` and a fixed unified context keep the output stable enough to
+/// render; `--` ends option parsing so a path beginning with `-` is still a
+/// path.
+pub fn diff(directory: &Path, path: &str) -> Result<String, GitError> {
+    // Git's pathspecs are repository-relative, while callers address files the
+    // way the file tree does: relative to the workspace.
+    let prefix = workspace_prefix(directory);
+    let pathspec = format!("{prefix}{path}");
+    // A staged-only change has no worktree diff, so try the index first: that
+    // is the version the user will commit.
+    let staged = run(directory, &["diff", "--cached", "--no-color", "--", &pathspec])?;
+    if !staged.trim().is_empty() {
+        return Ok(staged);
+    }
+    let worktree = run(directory, &["diff", "--no-color", "--", &pathspec])?;
+    if !worktree.trim().is_empty() {
+        return Ok(worktree);
+    }
+    // An untracked file has nothing to diff against — `git diff` reports no
+    // change at all, which reads as "this file is unchanged" and is wrong. The
+    // whole file is the change, so it is presented as pure additions.
+    untracked_diff(directory, path)
+}
+
+/// Present an untracked file as one hunk of added lines.
+///
+/// `git diff --no-index /dev/null <path>` would do this, but it exits non-zero
+/// by design and its output names the absolute path. Building the hunk here is
+/// both portable and takes the size limit into account.
+fn untracked_diff(directory: &Path, path: &str) -> Result<String, GitError> {
+    /// A file larger than this is not worth rendering line by line.
+    const MAX_BYTES: u64 = 512 * 1024;
+
+    let full = strip_verbatim(directory).join(path);
+    let metadata = std::fs::metadata(&full).map_err(|error| GitError::Io(error.to_string()))?;
+    if !metadata.is_file() {
+        return Ok(String::new());
+    }
+    if metadata.len() > MAX_BYTES {
+        return Ok(format!(
+            "未跟踪文件，{0} 字节，超过 {MAX_BYTES} 字节的显示上限。\n",
+            metadata.len()
+        ));
+    }
+    let bytes = match std::fs::read(&full) {
+        Ok(bytes) => bytes,
+        Err(_) => return Ok(String::new()),
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok("未跟踪文件，非 UTF-8（二进制），无法按行显示。\n".to_string());
+    };
+    if text.is_empty() {
+        return Ok("未跟踪的空文件。\n".to_string());
+    }
+
+    let lines = text.lines().count();
+    let mut out = String::new();
+    out.push_str(&format!("diff --git a/{path} b/{path}\n"));
+    out.push_str("new file\n");
+    out.push_str(&format!("--- /dev/null\n+++ b/{path}\n"));
+    out.push_str(&format!("@@ -0,0 +1,{lines} @@\n"));
+    for line in text.lines() {
+        out.push('+');
+        out.push_str(line);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,6 +563,38 @@ mod tests {
         assert!(state.unborn);
         assert!(state.head.is_none());
         assert_eq!(state.branch.as_deref(), Some("main"));
+    }
+
+    /// A workspace can be a subdirectory of the repository. Status paths are
+    /// repository-relative, so they must be rebased or the file tree addresses
+    /// a path that does not exist.
+    #[test]
+    fn a_subdirectory_workspace_rebases_status_paths() {
+        let change = FileChange {
+            path: "packages/pkg/src/a.rs".into(),
+            index: 'M',
+            worktree: '.',
+            staged: true,
+            untracked: false,
+            original_path: Some("packages/pkg/old.rs".into()),
+        };
+        let rebased = rebase(change, "packages/pkg/").expect("inside the workspace");
+        assert_eq!(rebased.path, "src/a.rs");
+        assert_eq!(rebased.original_path.as_deref(), Some("old.rs"));
+    }
+
+    /// Changes outside the opened folder are not the user's to act on.
+    #[test]
+    fn a_change_outside_the_workspace_is_dropped() {
+        let change = FileChange {
+            path: "other/file.rs".into(),
+            index: 'M',
+            worktree: '.',
+            staged: true,
+            untracked: false,
+            original_path: None,
+        };
+        assert!(rebase(change, "packages/pkg/").is_none());
     }
 
     #[test]

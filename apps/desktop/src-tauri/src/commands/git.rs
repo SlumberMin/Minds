@@ -74,3 +74,24 @@ pub fn git_worktrees(
     }
     Ok(minds_git::worktrees(&root)?)
 }
+
+/// A file's diff against HEAD (or the index when it is staged).
+///
+/// Returned as unified diff text: it is what `git` itself prints, it renders
+/// correctly at any width, and it does not need the original file to still be
+/// readable — a deleted file has no contents to diff against.
+#[tauri::command]
+pub fn git_diff(
+    workspaces: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    path: String,
+) -> Result<String, GitRpcError> {
+    let root = workspace_root(&workspaces, &workspace_id)?;
+    if !minds_git::is_repository(&root) {
+        return Err(GitRpcError {
+            code: "not-a-repository".into(),
+            message: "not a git repository".into(),
+        });
+    }
+    minds_git::diff(&root, &path).map_err(GitRpcError::from)
+}

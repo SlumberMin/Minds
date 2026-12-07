@@ -1,5 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 
+/** Codes the shell uses for the two normal answers. */
+function toError(error: unknown): Error {
+	if (typeof error === "object" && error !== null) {
+		const shape = error as { message?: unknown };
+		if (typeof shape.message === "string") return new Error(shape.message);
+	}
+	return new Error(String(error));
+}
+
 /** Mirror of `FileChange` in crates/git/src/lib.rs. */
 export interface GitFileChange {
 	path: string;
@@ -95,13 +104,23 @@ function parseRepository(value: unknown, path: string): RepositoryState {
  * `null` means the folder is not a repository — a normal answer, not an error.
  */
 export async function gitStatus(workspaceId: string): Promise<RepositoryState | null> {
-	const raw = await invoke<unknown>("git_status", { workspaceId });
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("git_status", { workspaceId });
+	} catch (error) {
+		throw toError(error);
+	}
 	if (raw === null) return null;
 	return parseRepository(raw, "repository");
 }
 
 export async function gitWorktrees(workspaceId: string): Promise<GitWorktree[]> {
-	const raw = await invoke<unknown>("git_worktrees", { workspaceId });
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("git_worktrees", { workspaceId });
+	} catch (error) {
+		throw toError(error);
+	}
 	if (!Array.isArray(raw)) throw new Error("worktrees: expected an array");
 	return raw.map((entry, index) => {
 		const record = asObject(entry, `worktrees[${index}]`);
@@ -115,4 +134,21 @@ export async function gitWorktrees(workspaceId: string): Promise<GitWorktree[]> 
 			main: record.main === true,
 		};
 	});
+}
+
+/**
+ * A file's unified diff against HEAD.
+ *
+ * Unified text rather than two buffers: a deleted file has no contents to diff
+ * against, and the text renders at any width without a second editor instance.
+ */
+export async function gitDiff(workspaceId: string, path: string): Promise<string> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("git_diff", { workspaceId, path });
+	} catch (error) {
+		throw toError(error);
+	}
+	if (typeof raw !== "string") throw new Error("git diff: expected text");
+	return raw;
 }
