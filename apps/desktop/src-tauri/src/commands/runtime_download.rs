@@ -90,3 +90,24 @@ pub fn downloaded_runtime_path(app: AppHandle, version: String) -> Option<String
     let path = directory.join(manifest_name);
     path.is_file().then(|| path.display().to_string())
 }
+
+/// The version Minds pins, from `runtime.lock` at build time.
+///
+/// Compiled in rather than read at runtime: the lock file sits beside the source,
+/// not beside the installed binary, and the two must agree or the client and the
+/// runtime can drift apart without anyone noticing.
+#[tauri::command]
+pub fn pinned_runtime_version() -> String {
+    // The lock file is included so an out-of-date binary cannot silently download
+    // a version its RPC client was not matched against.
+    const LOCK: &str = include_str!("../../../../../runtime.lock");
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(LOCK) else {
+        return String::new();
+    };
+    value
+        .get("omp")
+        .and_then(|omp| omp.get("version"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}

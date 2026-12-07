@@ -111,6 +111,7 @@ pub fn run() {
             commands::runtime::save_diagnostics,
             commands::runtime_download::download_runtime,
             commands::runtime_download::downloaded_runtime_path,
+            commands::runtime_download::pinned_runtime_version,
             commands::session::list_runtimes,
             commands::session::open_session,
             commands::session::submit_command,

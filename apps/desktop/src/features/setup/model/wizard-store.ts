@@ -7,6 +7,7 @@
  * work. The provider and approval-mode steps are UI-only until the OMP adapter
  * lands in line B, where `omp config` writes become possible.
  */
+import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import {
 	type ApprovalMode,
@@ -140,19 +141,26 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 
 	beginDownload: () => {
 		set((state) => beginObtaining(state));
-		// The managed download is release-checklist R2 and not built yet. Failing
-		// loudly keeps "obtaining" from looking successful.
-		const state = get();
-		if (effectFor(state)?.kind === "download-runtime") {
-			set((current) =>
-				fail(current, "托管下载尚未实现。请先运行页面上的官方安装命令，再点“重新检测”。"),
-			);
-			// Set up the retry path so "retry" re-detects rather than re-downloads.
-			set((current) => ({
-				...current,
-				failedStep: "missing",
-			}));
-		}
+		if (effectFor(get())?.kind !== "download-runtime") return;
+
+		void (async () => {
+			try {
+				// The pinned version, not "latest": the RPC client is matched to a
+				// range and the service's latest has already moved past it.
+				const version = await pinnedRuntimeVersion();
+				await downloadRuntime(version);
+				// Detection re-runs so the wizard shows the runtime it just got,
+				// rather than trusting the download's word for it: the download
+				// verified the bytes, not that they run.
+				await get().runDetection();
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				set((current) => fail(current, message));
+				// A failed download retries from detection: the file may be partly
+				// there, and re-detecting is what tells the truth about it.
+				set((current) => ({ ...current, failedStep: "missing" }));
+			}
+		})();
 	},
 
 	resolveProvider: (configured) => {
@@ -189,3 +197,22 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 
 /** Re-exported so views can render progress without importing the machine. */
 export { beginVerifying, reportProgress, verificationPassed };
+
+/**
+ * The runtime version Minds pins.
+ *
+ * Read from the shell rather than hard-coded here: `runtime.lock` is the single
+ * source of truth, and a second copy in the renderer would drift silently.
+ */
+async function pinnedRuntimeVersion(): Promise<string> {
+	const raw = await invoke<unknown>("pinned_runtime_version");
+	if (typeof raw !== "string" || raw.length === 0) {
+		throw new Error("无法确定要下载的 Runtime 版本");
+	}
+	return raw;
+}
+
+/** Download and verify the pinned runtime. */
+async function downloadRuntime(version: string): Promise<void> {
+	await invoke("download_runtime", { version });
+}
