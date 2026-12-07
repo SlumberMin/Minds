@@ -10,6 +10,7 @@
 | [0004](0004-runtime-acquisition.md)             | Runtime 获取策略                                 | 提议   | 2026-12-06 |
 | [0005](0005-vendor-official-rust-rpc-client.md) | Vendoring OMP 官方 Rust RPC 客户端               | 提议   | 2026-12-06 |
 | [0006](0006-engineering-standards.md)           | 工程规范基线                                     | 已采纳 | 2026-12-06 |
+| [0007](0007-public-release-scope.md)            | 公开发布的范围与单色视觉                         | 提议   | 2026-12-07 |
 
 ## 模板
 

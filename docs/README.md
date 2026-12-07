@@ -57,15 +57,16 @@
 | ------------------------------------------------------- | ------------------------------------------------ |
 | [架构总览](architecture/README.md)                      | 分层、依赖方向、目录分类规范、进程模型、IPC 约定 |
 | [Runtime Adapter 设计](architecture/runtime-adapter.md) | 抽象层、OMP 适配器、审批分类、能力协商           |
+| [关键实现要点](architecture/implementation-notes.md)    | 液态玻璃、事件泵背压、流式 Markdown 等难点思路   |
 
 ### `design/` 设计
 
-| 文档                                          | 内容                                                                    |
-| --------------------------------------------- | ----------------------------------------------------------------------- |
-| [设计语言总纲](design/README.md)              | 原则、色彩、排版、Glass 分层与降级、动效、主题、token 模型              |
-| [工艺规则](design/craft/anti-ai-slop.md)      | AI 味反模式、五种必做状态、动效纪律、无障碍基线等（第三方，Apache-2.0） |
-| [设计系统清单](design/design-system/minds.md) | token 平铺清单，供 design-lint 比对                                     |
-| [第三方声明](design/ATTRIBUTION.md)           | 设计工具与 craft 规则的来源与许可                                       |
+| 文档                                          | 内容                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------- |
+| [设计语言总纲](design/README.md)              | 原则、单色强调手段、排版、Glass 分层与降级、动效、主题、token、布局与导航 |
+| [工艺规则](design/craft/anti-ai-slop.md)      | AI 味反模式、五种必做状态、动效纪律、无障碍基线等（第三方，Apache-2.0）   |
+| [设计系统清单](design/design-system/minds.md) | token 平铺清单，供 design-lint 比对                                       |
+| [第三方声明](design/ATTRIBUTION.md)           | 设计工具与 craft 规则的来源与许可                                         |
 
 ### `process/` 过程记录
 

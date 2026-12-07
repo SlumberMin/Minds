@@ -4,6 +4,34 @@
 
 ---
 
+## 2026-12-07 · 方案修订：公开发布、单色视觉、Phase 1 双线
+
+### 决定
+
+- 项目目标定为公开发布；视觉保持单色，不引入品牌强调色；开发机暂未安装 OMP。三者记入 [ADR-0007](adr/0007-public-release-scope.md)。
+
+### 完成
+
+- 迁移计划：Phase 1 拆为线 A（契约 + 合成 Runtime + UI，不依赖 OMP）与线 B（真实 OMP）；新增版本锁门禁（B2）、录制器（B6）、会话索引只读版前移（B8）、首次启动向导（A9）；Phase 4 裁剪为首发只做设置 / Provider / 权限；新增 §7.1 首个公开版本发布清单（签名、托管下载、自动更新、隐私声明、诊断导出）。
+- Runtime Adapter：审批分类输出带置信度的结构化结果；新增事件泵背压（§3.5）与合成适配器 / 事件剧本（§3.6）。
+- 设计总纲：§4 单色决策与强调手段强度表；§7.1 单色下的液态玻璃（层数上限、折射、性能档位）；§12 布局与导航（52 px 图标轨 + 命令面板主入口、窗口断点、首页、向导、对话视图）。
+- ADR-0004 修订：托管下载前移到发布清单，不做内嵌。
+- 新增 [关键实现要点](../architecture/implementation-notes.md)：液态玻璃四层、事件泵、流式 Markdown、审批分类、监督器、事件剧本、会话索引、命令面板、卡死检测、checkpoint、向导状态机、托管下载。
+- design lint 支持 OKLCH：新增自有包装 `scripts/design-lint-oklch.mjs`，第三方 `scripts/design-lint/` 保持原样；`bun run design:lint` 改指向包装。`minds.md` 补齐 `--glass-edge` / `--glass-shadow`。
+
+### 发现
+
+- 原 design-lint 对 OKLCH 字面量完全不识别：一个含裸 `oklch(0.42 0.2 300)` 的页面报 0 违规。token 体系全是 OKLCH，等于此前该门禁对自家页面是空转的。
+- 一度直接修改了第三方 `design-tokens.mjs`，与 THIRD-PARTY-NOTICES"不原地修改"的规则冲突，已还原并改为包装方式。
+- Tauri 2 `setEffects` 支持 Windows 11 `mica`、macOS 26 `liquidGlassRegular`，Linux 不支持；需单独授予 `core:window:allow-set-effects`。`acrylic` 在拖动窗口时有已知卡顿。
+- 暗色 `--destructive` 已是 `oklch(0.65 0.2 25)`，对比度足够，无需调整。
+
+### 下一步
+
+- 确认迁移计划与 ADR-0007 后，从线 A 的 A1（`packages/runtime-contract`）开始。
+
+---
+
 ## 2026-12-06 · Harness 机制调研（第二轮）
 
 ### 完成

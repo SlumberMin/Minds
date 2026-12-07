@@ -104,6 +104,20 @@ extension_ui_request
 
 **二次关联**：被识别为 Approval 的请求，其工具名要与当前挂起的工具调用（助手消息里尚未开始的 tool call）匹配。匹配成功则把工具参数一并带上，供 UI 渲染命令、路径、diff 预览；匹配失败按"未知询问"兜底展示。
 
+**结构化输出与置信度**（2026-12-07 补充，吸收 [07](../research/07-mechanisms-to-adopt.md) E6）：分类结果不是一个裸枚举，而是带证据的结构：
+
+```rust
+pub struct ApprovalRequest {
+    pub tool: String,
+    pub call: Option<ToolCallRef>,       // 二次关联成功时有值
+    pub paths: Vec<PathAccess>,          // 从参数里抽出的读 / 写路径清单（Codex 做法）
+    pub choices: Vec<ApprovalChoice>,    // 原样保留 Runtime 给的选项
+    pub confidence: Confidence,          // Exact（前缀 + 关联都命中）| Partial（只命中前缀）
+}
+```
+
+`Partial` 时 UI 不隐藏任何原文：标题、选项按 Runtime 原文完整展示，并标注"未能确认是哪个工具调用"。这让上游改字时的退化是可见的，而不是静默失效。
+
 ### 3.4 监督器 `crates/runtime`
 
 与具体 Runtime 无关，移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` 中经实战验证的行为：
@@ -112,7 +126,24 @@ extension_ui_request
 - generation 计数：丢弃上一代进程迟到的 `ready`；
 - 会话槽位表：同一会话只允许一个持有者；
 - 预热进程：备用进程通过切换会话直接接管（Phase 2 起）；
-- 事件泵：16 ms 合批后发给前端。
+- 事件泵：16 ms 合批后发给前端，带背压（§3.5）。
+
+### 3.5 事件泵背压
+
+前端渲染跟不上时（主线程卡顿、窗口最小化），事件不能无限堆积，也不能随意丢弃：
+
+1. **可合并事件**（`MessageUpdated` 的文本增量、工具输出增量）：同一 `message_id` 在队列里的多个增量就地拼接成一个，队列长度不随 token 数增长；
+2. **不可合并事件**（`UiRequested`、`TurnYielded`、`SessionSettled`、`Stopped`）：永不丢弃、永不合并，保持相对顺序；
+3. 前端每处理完一批回一个 ack；未 ack 的批次超过 2 个时，泵把合批间隔从 16 ms 逐步放宽到 100 ms，ack 恢复后再收紧；
+4. 窗口隐藏时只合并不发送，显示时一次性补发。
+
+### 3.6 合成适配器与事件剧本
+
+`crates/runtime-synthetic` 实现同一个 `RuntimeAdapter` trait，数据来自**事件剧本**：一个 JSON 文件，按时间顺序列出"等待宿主命令 / 延迟 N ms / 发出领域事件 / 注入故障"四类步骤。
+
+- 剧本只包含 Minds 领域事件，不含任何 OMP wire 格式，因此可以放在 `packages/runtime-contract/fixtures/` 供 TS 测试共用；
+- 线 B 的录制器把真实会话归一后的事件写成剧本，真实行为由此进入回归测试；
+- 契约测试：同一组宿主命令分别喂给合成适配器（回放剧本）与真实适配器，比较领域事件序列（忽略时间戳与 id 的具体取值）。
 
 ## 4. TS 侧
 
@@ -137,7 +168,7 @@ export interface RuntimeHandle {
 ### 4.2 渲染层的使用方式
 
 - store 只依赖 `RuntimePort`，不依赖 Tauri API；
-- 测试与设计稿用内存版 `RuntimePort` 替代，等价于 omp GUI 的合成 sidecar fixture；
+- 测试与设计稿用内存版 `RuntimePort` 替代，回放与 Rust 合成适配器同一份事件剧本（§3.6）；
 - 任何组件出现 OMP 专有名词（如 `extension_ui_request`、`prompt_result`）即为违规。
 
 ## 5. 能力协商
@@ -157,7 +188,7 @@ export interface RuntimeHandle {
 
 ## 7. 待决问题
 
-| 问题                  | 选项                        | 倾向                                   |
-| --------------------- | --------------------------- | -------------------------------------- |
-| Runtime 获取          | 系统检测 / 托管下载 / 内嵌  | 见 ADR-0004                            |
-| 第二个 Runtime 的时机 | 先做抽象不实现 / 等需求出现 | 先按抽象写，但不预先实现任何第二适配器 |
+| 问题                  | 选项                        | 倾向                                          |
+| --------------------- | --------------------------- | --------------------------------------------- |
+| Runtime 获取          | 系统检测 / 托管下载 / 内嵌  | 系统检测 + 托管下载，不内嵌；见 ADR-0004 修订 |
+| 第二个 Runtime 的时机 | 先做抽象不实现 / 等需求出现 | 先按抽象写，但不预先实现任何第二适配器        |

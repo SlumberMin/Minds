@@ -81,5 +81,6 @@ Minds 是一个 Tauri 桌面应用：**Rust 领域 crate 负责 Runtime 的发�
 ## 6. 相关文档
 
 - [Runtime Adapter 设计](runtime-adapter.md)
+- [关键实现要点](implementation-notes.md)
 - [迁移计划](../process/migration-plan.md)
 - [ADR 索引](../process/adr/README.md)
