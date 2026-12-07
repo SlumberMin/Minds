@@ -224,7 +224,10 @@ export function App() {
 							</div>
 							{sidebarMode === "branches" && sessionId ? (
 								<div className="flex min-h-0 flex-1 flex-col">
-									<BranchTreeView sessionId={sessionId} />
+									<BranchTreeView
+										sessionId={sessionId}
+										onChanged={() => void useSessionListStore.getState().load()}
+									/>
 								</div>
 							) : (
 								<div className="min-h-0 flex-1 overflow-y-auto pb-3">

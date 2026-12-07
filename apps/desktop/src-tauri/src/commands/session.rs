@@ -203,6 +203,55 @@ pub fn open_session(
     }
 }
 
+/// Move an open session's leaf to an earlier entry.
+///
+/// This is what lets the user go back and try a different prompt: the runtime
+/// keeps the abandoned side in the file, so nothing is lost.
+#[tauri::command]
+pub fn navigate_tree(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    entry_id: String,
+    summarize: bool,
+) -> Result<(), RpcError> {
+    sessions
+        .submit(
+            &session_id,
+            HostCommand::NavigateTree {
+                entry_id,
+                summarize,
+            },
+        )
+        .map_err(RpcError::from)
+}
+
+/// Copy the conversation through `entry_id` into a new session file.
+///
+/// The runtime answers whether it forked but not which id it chose, so the
+/// caller re-reads the session list afterwards.
+#[tauri::command]
+pub fn fork_session(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    entry_id: Option<String>,
+) -> Result<(), RpcError> {
+    sessions
+        .submit(&session_id, HostCommand::Fork { entry_id })
+        .map_err(RpcError::from)
+}
+
+/// Rename a session. The runtime stores the name in the session file.
+#[tauri::command]
+pub fn rename_session(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    name: String,
+) -> Result<(), RpcError> {
+    sessions
+        .submit(&session_id, HostCommand::Rename { name })
+        .map_err(RpcError::from)
+}
+
 /// Submit one host command to an open session.
 #[tauri::command]
 pub fn submit_command(

@@ -26,8 +26,11 @@ export { TauriRuntimePort } from "./runtime-port";
 export {
 	type BranchNode,
 	type BranchTree,
+	forkSession,
 	listSessions,
+	navigateTree,
 	readSessionHistory,
+	renameSession,
 	type SessionHistoryDto,
 	type SessionSummaryDto,
 	sessionTree,

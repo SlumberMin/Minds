@@ -6,6 +6,14 @@ import {
 } from "@minds/runtime-contract";
 import { invoke } from "@tauri-apps/api/core";
 
+function toError(error: unknown): Error {
+	if (typeof error === "object" && error !== null) {
+		const shape = error as { message?: unknown };
+		if (typeof shape.message === "string") return new Error(shape.message);
+	}
+	return new Error(String(error));
+}
+
 /** Mirror of `SessionSummaryDto` in src-tauri/src/commands/session.rs. */
 export interface SessionSummaryDto {
 	id: string;
@@ -167,4 +175,46 @@ function parseBranchNode(value: unknown, path: string): BranchNode {
 		isLeaf: record.isLeaf === true,
 		depth,
 	};
+}
+
+/**
+ * Move the conversation's leaf to an earlier entry.
+ *
+ * The abandoned side stays in the file, so this is a rewind rather than a
+ * delete — which is what makes it safe to offer without a confirmation dialog
+ * per step.
+ */
+export async function navigateTree(
+	sessionId: string,
+	entryId: string,
+	summarize: boolean,
+): Promise<void> {
+	try {
+		await invoke("navigate_tree", { sessionId, entryId, summarize });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/**
+ * Copy the conversation through `entryId` into a new session file.
+ *
+ * The runtime reports whether it forked but not which id it chose, so callers
+ * re-read the session list afterwards.
+ */
+export async function forkSession(sessionId: string, entryId: string | null): Promise<void> {
+	try {
+		await invoke("fork_session", { sessionId, entryId });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/** Rename a session; the runtime stores the name in its own file. */
+export async function renameSession(sessionId: string, name: string): Promise<void> {
+	try {
+		await invoke("rename_session", { sessionId, name });
+	} catch (error) {
+		throw toError(error);
+	}
 }

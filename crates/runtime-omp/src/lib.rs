@@ -803,6 +803,27 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
             .call(&omp_rpc::AbortCommand {})
             .map(|_| ())
             .map_err(|error| error.to_string()),
+        HostCommand::NavigateTree {
+            entry_id,
+            summarize,
+        } => client
+            .call(&omp_rpc::NavigateTreeCommand {
+                entry_id: entry_id.clone(),
+                summarize: Some(*summarize),
+                custom_instructions: None,
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        HostCommand::Fork { entry_id } => client
+            .call(&omp_rpc::ForkCommand {
+                entry_id: entry_id.clone(),
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        HostCommand::Rename { name } => client
+            .call(&omp_rpc::SetSessionNameCommand { name: name.clone() })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
         HostCommand::SwitchSession { session_id } => client
             .call(&omp_rpc::SwitchSessionCommand {
                 session_path: None,

@@ -337,6 +337,20 @@ pub enum HostCommand {
     SwitchSession {
         session_id: String,
     },
+    /// Move the conversation's leaf to an earlier entry, keeping the abandoned
+    /// side in the file.
+    NavigateTree {
+        entry_id: String,
+        summarize: bool,
+    },
+    /// Copy the conversation through `entry_id` into a new session file.
+    Fork {
+        entry_id: Option<String>,
+    },
+    /// Rename the session; the runtime stores the name in its file.
+    Rename {
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
