@@ -579,7 +579,23 @@ pub fn handle_frame(
             // yet (that is the composer's command menu, Phase 3); it is a known
             // frame, not protocol drift, so it produces no event rather than an
             // "unrecognised" warning on every launch.
-            RpcNotification::AvailableCommandsUpdate(_) => Vec::new(),
+            RpcNotification::AvailableCommandsUpdate(update) => {
+                // 122 commands arrive here at startup. Dropping the frame kept
+                // every one of them invisible; the event is what a command menu
+                // is built from.
+                let commands = update
+                    .commands
+                    .iter()
+                    .map(|command| minds_runtime::domain::SlashCommand {
+                        name: command.name.clone(),
+                        description: command.description.clone(),
+                        argument_hint: command.input.as_ref().and_then(|input| input.hint.clone()),
+                        aliases: command.aliases.clone().unwrap_or_default(),
+                        source: format!("{:?}", command.source).to_lowercase(),
+                    })
+                    .collect();
+                vec![RuntimeEvent::CommandsAvailable { commands }]
+            }
             RpcNotification::ExtensionError(error) => {
                 translator
                     .notice(

@@ -3,6 +3,7 @@ name = "minds-runtime-synthetic"
 description = "Synthetic runtime adapter: replays Minds event scripts without OMP or credentials"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

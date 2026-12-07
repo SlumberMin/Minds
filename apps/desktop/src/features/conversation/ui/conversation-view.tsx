@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { currentRequest } from "../model/conversation-state";
 import { canAbort, useConversationStore } from "../model/conversation-store";
+import {
+	commandLabel,
+	isCompleteCommand,
+	isSlashQuery,
+	rankSlashCommands,
+	slashQuery,
+} from "../model/slash-commands";
 import { FollowScroll } from "./follow-scroll";
 import { InteractionCard } from "./interaction-card";
 import { MessageItem, ToolCallItem } from "./message-item";
@@ -9,9 +16,21 @@ import { SubagentPanel } from "./subagent-panel";
 
 function Composer({ connecting = false }: { connecting?: boolean }) {
 	const [draft, setDraft] = useState("");
+	const [highlighted, setHighlighted] = useState(0);
 	const send = useConversationStore((state) => state.send);
 	const abort = useConversationStore((state) => state.abort);
 	const busy = useConversationStore((state) => canAbort(state)) || connecting;
+	const slashCommands = useConversationStore((state) => state.slashCommands);
+
+	// The menu is open exactly while the draft is an unfinished slash command.
+	const menuOpen = isSlashQuery(draft) && slashCommands.length > 0;
+	const matches = menuOpen ? rankSlashCommands(slashCommands, slashQuery(draft)) : [];
+
+	/** Replace the typed name with a chosen command, keeping the cursor ready for arguments. */
+	const choose = (name: string): void => {
+		setDraft(`/${name} `);
+		setHighlighted(0);
+	};
 
 	const submit = (): void => {
 		const text = draft.trim();
@@ -28,6 +47,39 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 				submit();
 			}}
 		>
+			{menuOpen && matches.length > 0 && (
+				<div
+					role="listbox"
+					aria-label="可用命令"
+					tabIndex={-1}
+					className="mb-1.5 max-h-56 overflow-y-auto rounded-lg border border-border"
+				>
+					{matches.map((match, index) => (
+						<div key={match.command.name}>
+							<button
+								type="button"
+								role="option"
+								aria-selected={index === highlighted}
+								className={
+									index === highlighted
+										? "flex w-full items-baseline gap-2 bg-accent px-2.5 py-1 text-left"
+										: "flex w-full items-baseline gap-2 px-2.5 py-1 text-left hover:bg-accent/60"
+								}
+								onMouseEnter={() => setHighlighted(index)}
+								onClick={() => choose(match.command.name)}
+							>
+								<span className="shrink-0 font-mono text-2xs">{commandLabel(match.command)}</span>
+								{match.command.description && (
+									<span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
+										{match.command.description}
+									</span>
+								)}
+							</button>
+						</div>
+					))}
+				</div>
+			)}
+
 			<label className="sr-only" htmlFor="conversation-input">
 				输入消息
 			</label>
@@ -43,8 +95,42 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 							: "输入消息，Enter 发送，Shift+Enter 换行"
 				}
 				className="w-full resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground"
-				onChange={(event) => setDraft(event.target.value)}
+				onChange={(event) => {
+					setDraft(event.target.value);
+					setHighlighted(0);
+				}}
 				onKeyDown={(event) => {
+					// The menu owns the arrows and Enter while it is open, so a
+					// highlighted row is what Enter picks rather than sending a
+					// half-typed command.
+					if (menuOpen && matches.length > 0) {
+						if (event.key === "ArrowDown") {
+							event.preventDefault();
+							setHighlighted((current) => (current + 1) % matches.length);
+							return;
+						}
+						if (event.key === "ArrowUp") {
+							event.preventDefault();
+							setHighlighted((current) => (current - 1 + matches.length) % matches.length);
+							return;
+						}
+						if (event.key === "Tab") {
+							event.preventDefault();
+							const picked = matches[highlighted];
+							if (picked) choose(picked.command.name);
+							return;
+						}
+						if (
+							event.key === "Enter" &&
+							!event.shiftKey &&
+							!isCompleteCommand(draft, slashCommands)
+						) {
+							event.preventDefault();
+							const picked = matches[highlighted];
+							if (picked) choose(picked.command.name);
+							return;
+						}
+					}
 					if (event.key === "Enter" && !event.shiftKey) {
 						event.preventDefault();
 						submit();

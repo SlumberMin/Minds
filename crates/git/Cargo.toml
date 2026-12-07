@@ -3,6 +3,7 @@ name = "minds-git"
 description = "Read-only Git inspection for the workbench"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

@@ -8,6 +8,7 @@
  */
 import type {
 	RuntimeEvent,
+	SlashCommand,
 	ToolCallEvent,
 	TurnStatus,
 	UiRequest,
@@ -79,6 +80,8 @@ export interface ConversationState {
 	nextNoticeId: number;
 	/** Usage accumulated over the session, one entry per finished turn. */
 	usage: UsageTotals;
+	/** Slash commands the runtime offers, as last reported. */
+	slashCommands: SlashCommand[];
 }
 
 /** Session totals, kept separate from any single turn's report. */
@@ -153,6 +156,7 @@ export const initialConversationState: ConversationState = {
 	error: null,
 	nextNoticeId: 1,
 	usage: NO_USAGE,
+	slashCommands: [],
 };
 
 function updateMessage(
@@ -240,6 +244,10 @@ export function reduceConversation(
 	switch (event.type) {
 		case "bound":
 			return { ...state, phase: "ready", sessionTitle: event.session.title };
+		case "commands-available":
+			// The catalog changes rarely; keeping it in state means the menu can
+			// open without another runtime round trip.
+			return { ...state, slashCommands: event.commands };
 		case "turn-started":
 			return { ...state, phase: "streaming", lastTurnStatus: null };
 		case "message-updated":

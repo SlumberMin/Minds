@@ -86,11 +86,16 @@ fn prompt_is_required_before_the_demo_script_advances() {
     let mut adapter = adapter("demo-conversation.json");
     let events = adapter.take_events().expect("events");
 
-    // Nothing but the pre-expect `bound` event arrives without a prompt.
+    // Only the pre-expect events arrive without a prompt: the bind and the
+    // command catalog. Anything past that means the script advanced on its own.
     let first = events
         .recv_timeout(std::time::Duration::from_millis(100))
         .expect("bound arrives immediately");
     assert!(matches!(first, RuntimeEvent::Bound { .. }));
+    let second = events
+        .recv_timeout(std::time::Duration::from_millis(100))
+        .expect("the command catalog arrives immediately");
+    assert!(matches!(second, RuntimeEvent::CommandsAvailable { .. }));
     assert!(
         events
             .recv_timeout(std::time::Duration::from_millis(100))
@@ -196,6 +201,7 @@ fn non_matching_commands_are_deferred_not_dropped() {
 fn event_name(event: &RuntimeEvent) -> &'static str {
     match event {
         RuntimeEvent::Bound { .. } => "bound",
+        RuntimeEvent::CommandsAvailable { .. } => "commands-available",
         RuntimeEvent::TurnStarted { .. } => "turn-started",
         RuntimeEvent::MessageUpdated { .. } => "message-updated",
         RuntimeEvent::ToolCall { .. } => "tool-call",

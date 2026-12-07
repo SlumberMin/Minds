@@ -7,12 +7,14 @@ import type {
 	MessageRole,
 	Notice,
 	RuntimeEvent,
+	SlashCommand,
 	SubagentEvent,
 	ToolCallEvent,
 	UsageReport,
 } from "./domain";
 import { parseUiRequest } from "./validate-interaction";
 import {
+	asArray,
 	asEnum,
 	asJson,
 	asNullableString,
@@ -32,6 +34,7 @@ const SUBAGENT_PHASES = ["started", "updated", "finished"] as const;
 const MESSAGE_STATUSES = ["streaming", "complete", "error"] as const;
 const EVENT_TYPES = [
 	"bound",
+	"commands-available",
 	"turn-started",
 	"message-updated",
 	"tool-call",
@@ -140,6 +143,13 @@ export function parseRuntimeEvent(value: unknown, path = "event"): RuntimeEvent 
 				type,
 				session: parseSessionRef(required(object, "session", path), `${path}.session`),
 			};
+		case "commands-available":
+			return {
+				type,
+				commands: asArray(required(object, "commands", path), `${path}.commands`).map(
+					(command, index) => parseSlashCommand(command, `${path}.commands[${index}]`),
+				),
+			};
 		case "turn-started":
 			return {
 				type,
@@ -205,4 +215,19 @@ export function parseRuntimeEvent(value: unknown, path = "event"): RuntimeEvent 
 				payload: asJson(required(object, "payload", path), `${path}.payload`),
 			};
 	}
+}
+
+/** One slash command from the runtime's catalog. */
+function parseSlashCommand(value: unknown, path: string): SlashCommand {
+	const object = asObject(value, path);
+	const aliases = object.aliases;
+	return {
+		name: asString(required(object, "name", path), `${path}.name`),
+		description: asNullableString(required(object, "description", path), `${path}.description`),
+		argumentHint: asNullableString(required(object, "argumentHint", path), `${path}.argumentHint`),
+		aliases: Array.isArray(aliases)
+			? aliases.filter((alias): alias is string => typeof alias === "string")
+			: [],
+		source: asString(required(object, "source", path), `${path}.source`),
+	};
 }

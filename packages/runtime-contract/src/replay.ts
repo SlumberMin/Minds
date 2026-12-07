@@ -187,6 +187,10 @@ class ReplayHandle implements RuntimeHandle {
 		switch (event.type) {
 			case "bound":
 				return { ...event, session: { ...event.session, sessionId: id(event.session.sessionId) } };
+			case "commands-available":
+				// Command names are not ids: they are what the user types, so
+				// namespacing them would make every command unusable.
+				return event;
 			case "turn-started":
 				return { ...event, turnId: id(event.turnId) };
 			case "turn-yielded":

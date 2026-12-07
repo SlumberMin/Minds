@@ -454,6 +454,19 @@ pub struct UsageCost {
     pub total: f64,
 }
 
+/// One slash command the runtime offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: Option<String>,
+    /// Argument hint shown beside the name, e.g. `[model]`.
+    pub argument_hint: Option<String>,
+    pub aliases: Vec<String>,
+    /// `builtin`, `skill`, `mcp`, … — where it comes from.
+    pub source: String,
+}
+
 /// Normalised runtime event. This is the only event shape the UI ever sees.
 ///
 /// Note: the fixture files in `packages/runtime-contract/fixtures/` are the
@@ -468,6 +481,13 @@ pub struct UsageCost {
 pub enum RuntimeEvent {
     Bound {
         session: SessionRef,
+    },
+    /// The runtime's slash-command catalog changed.
+    ///
+    /// Sent at startup and whenever the set changes. A host that shows a command
+    /// menu needs it; one that drops the frame leaves 122 commands invisible.
+    CommandsAvailable {
+        commands: Vec<SlashCommand>,
     },
     TurnStarted {
         turn_id: TurnId,

@@ -31,6 +31,42 @@
 			}
 		},
 		{
+			"kind": "emit",
+			"event": {
+				"type": "commands-available",
+				"commands": [
+					{
+						"name": "model",
+						"description": "查看或切换当前模型",
+						"argumentHint": "[model]",
+						"aliases": ["models"],
+						"source": "builtin"
+					},
+					{
+						"name": "compact",
+						"description": "压缩当前上下文",
+						"argumentHint": null,
+						"aliases": [],
+						"source": "builtin"
+					},
+					{
+						"name": "clear",
+						"description": "清空对话历史",
+						"argumentHint": null,
+						"aliases": ["reset"],
+						"source": "builtin"
+					},
+					{
+						"name": "help",
+						"description": "列出可用命令",
+						"argumentHint": null,
+						"aliases": [],
+						"source": "builtin"
+					}
+				]
+			}
+		},
+		{
 			"kind": "expect",
 			"match": {
 				"kind": "prompt",

@@ -3,6 +3,7 @@ name = "minds-runtime"
 description = "Runtime-agnostic discovery and supervision for agent runtimes"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 

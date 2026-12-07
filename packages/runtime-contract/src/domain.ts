@@ -268,9 +268,21 @@ export interface UsageReport {
 	};
 }
 
+/** One slash command the runtime offers. */
+export interface SlashCommand {
+	name: string;
+	description: string | null;
+	/** Argument hint shown beside the name, e.g. `[model]`. */
+	argumentHint: string | null;
+	aliases: string[];
+	/** `builtin`, `skill`, `mcp`, … — where it comes from. */
+	source: string;
+}
+
 /** Normalised runtime event. This is the only event shape the UI ever sees. */
 export type RuntimeEvent =
 	| { type: "bound"; session: SessionRef }
+	| { type: "commands-available"; commands: SlashCommand[] }
 	| { type: "turn-started"; turnId: TurnId }
 	| {
 			type: "message-updated";

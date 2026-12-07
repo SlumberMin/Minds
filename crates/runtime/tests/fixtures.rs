@@ -62,6 +62,9 @@ fn demo_fixture_contains_the_expected_shape() {
         event_types,
         vec![
             "bound",
+            // The demo script carries the runtime's command catalog, which is
+            // what the composer's slash menu renders.
+            "commands-available",
             "turn-started",
             "message-updated",
             "message-updated",
@@ -122,6 +125,7 @@ fn host_commands_round_trip_between_languages() {
 fn event_name(event: &RuntimeEvent) -> &'static str {
     match event {
         RuntimeEvent::Bound { .. } => "bound",
+        RuntimeEvent::CommandsAvailable { .. } => "commands-available",
         RuntimeEvent::TurnStarted { .. } => "turn-started",
         RuntimeEvent::MessageUpdated { .. } => "message-updated",
         RuntimeEvent::ToolCall { .. } => "tool-call",
