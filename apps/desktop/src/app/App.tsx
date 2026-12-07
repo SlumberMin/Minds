@@ -1,10 +1,13 @@
-import { useThemeSync } from "@minds/ui";
+import { useThemeStore, useThemeSync } from "@minds/ui";
 import { useEffect, useState } from "react";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
+import { registerDefaultCommands } from "../features/palette/model/default-commands";
+import { CommandPalette } from "../features/palette/ui/command-palette";
+import { useSessionListStore } from "../features/sessions/model/session-list-store";
 import { SessionList } from "../features/sessions/ui/session-list";
 import { installCommand } from "../features/setup/model/wizard-state";
 import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
@@ -71,14 +74,48 @@ export function App() {
 	const runtimeId = useRuntimeId();
 	const close = useConversationStore((state) => state.close);
 	const sessionId = useConversationStore((state) => state.sessionId);
+	const [paletteOpen, setPaletteOpen] = useState(false);
+	const setTheme = useThemeStore((state) => state.setMode);
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
 		void open(DEMO_SESSION, runtimeId);
 	}, [completed, open, runtimeId]);
 
+	// Commands are registered once; the palette reads the registry at open time.
+	useEffect(() => {
+		registerDefaultCommands({
+			openPalette: () => setPaletteOpen(true),
+			reloadSessions: () => void useSessionListStore.getState().load(),
+			toggleTheme: () => {
+				const mode = useThemeStore.getState().mode;
+				const next = mode === "dark" ? "light" : mode === "light" ? "system" : "dark";
+				setTheme(next);
+			},
+		});
+	}, [setTheme]);
+
+	// Ctrl/Cmd+K opens the palette; Escape closes it.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent): void => {
+			const meta = event.ctrlKey || event.metaKey;
+			if (meta && event.key.toLowerCase() === "k") {
+				event.preventDefault();
+				setPaletteOpen((current) => !current);
+				return;
+			}
+			if (event.key === "Escape" && paletteOpen) {
+				event.preventDefault();
+				setPaletteOpen(false);
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [paletteOpen]);
+
 	return (
 		<div className="flex h-full flex-col bg-background text-foreground">
+			<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 			<header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
 				<span className="text-sm font-medium tracking-tight">Minds</span>
 				{sessionTitle && completed && (
