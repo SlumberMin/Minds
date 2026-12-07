@@ -8,6 +8,7 @@ mod commands;
 mod logging;
 mod session;
 mod settings;
+mod warm_runtime;
 
 use tauri::Manager;
 
@@ -46,6 +47,11 @@ pub fn run() {
                         .unwrap_or_else(|| "not found".to_string())
                 ),
             );
+
+            // Start a runtime now, so the first session opens without waiting for
+            // Node to boot. The process is launched session-less and moved onto
+            // whichever session the user opens first.
+            app.manage(commands::session::warm_omp());
 
             // Fetch the settings schema in the background: it costs ~750 ms
             // (it boots Node), and the settings page must open instantly.

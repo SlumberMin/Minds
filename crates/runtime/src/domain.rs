@@ -314,11 +314,29 @@ pub struct ImageRef {
     rename_all_fields = "camelCase"
 )]
 pub enum HostCommand {
-    Prompt { text: String, images: Vec<ImageRef> },
-    Steer { text: String },
+    Prompt {
+        text: String,
+        images: Vec<ImageRef>,
+    },
+    Steer {
+        text: String,
+    },
     Abort,
-    AnswerUi { answer: UiAnswer },
-    SwitchModel { provider: String, model_id: String },
+    AnswerUi {
+        answer: UiAnswer,
+    },
+    SwitchModel {
+        provider: String,
+        model_id: String,
+    },
+    /// Move the runtime onto another session.
+    ///
+    /// Needed because a pre-started process has no session of its own: it is
+    /// launched session-less so it can serve whichever one the user opens, and
+    /// this is what points it at that one.
+    SwitchSession {
+        session_id: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

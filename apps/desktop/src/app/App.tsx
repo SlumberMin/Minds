@@ -13,6 +13,7 @@ import { UsagePanel } from "../features/conversation/ui/usage-panel";
 import { registerDefaultCommands } from "../features/palette/model/default-commands";
 import { CommandPalette } from "../features/palette/ui/command-palette";
 import { useSessionListStore } from "../features/sessions/model/session-list-store";
+import { BranchTreeView } from "../features/sessions/ui/branch-tree-view";
 import { SessionList } from "../features/sessions/ui/session-list";
 import { SettingsView } from "../features/settings/ui/settings-view";
 import { installCommand } from "../features/setup/model/wizard-state";
@@ -108,6 +109,9 @@ export function App() {
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const setTheme = useThemeStore((state) => state.setMode);
 	const [view, setView] = useState<View>("conversation");
+	// Two ways to read the sidebar: the list of sessions, or the current one's
+	// branches. The tree only makes sense for the session that is open.
+	const [sidebarMode, setSidebarMode] = useState<"list" | "branches">("list");
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
@@ -190,24 +194,55 @@ export function App() {
 					// conversation. The list is read-only over the runtime's own files.
 					<div className="flex min-h-0 flex-1">
 						<aside className="flex w-60 shrink-0 flex-col border-r border-border">
-							<div className="px-3 pt-3 pb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-								会话
+							<div className="flex items-center gap-1 px-3 pt-3 pb-1.5">
+								<button
+									type="button"
+									aria-pressed={sidebarMode === "list"}
+									className={
+										sidebarMode === "list"
+											? "rounded-md px-1.5 py-0.5 text-2xs font-medium"
+											: "rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent"
+									}
+									onClick={() => setSidebarMode("list")}
+								>
+									会话
+								</button>
+								<button
+									type="button"
+									aria-pressed={sidebarMode === "branches"}
+									disabled={!sessionId}
+									title={sessionId ? "查看这个会话的分支结构" : "先打开一个会话"}
+									className={
+										sidebarMode === "branches"
+											? "rounded-md px-1.5 py-0.5 text-2xs font-medium"
+											: "rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent disabled:opacity-40"
+									}
+									onClick={() => setSidebarMode("branches")}
+								>
+									分支
+								</button>
 							</div>
-							<div className="min-h-0 flex-1 overflow-y-auto pb-3">
-								<SessionList
-									activeId={sessionId}
-									onOpen={(session) => {
-										// The runtime needs the session's own working directory to
-										// find it; the index is the only place that knows it.
-										// `switchTo` paints the transcript from disk first and only
-										// then tears the old runtime down, so the click is instant.
-										void switchTo(
-											{ sessionId: session.id, cwd: session.cwd, title: session.title },
-											runtimeId ?? "omp",
-										);
-									}}
-								/>
-							</div>
+							{sidebarMode === "branches" && sessionId ? (
+								<div className="flex min-h-0 flex-1 flex-col">
+									<BranchTreeView sessionId={sessionId} />
+								</div>
+							) : (
+								<div className="min-h-0 flex-1 overflow-y-auto pb-3">
+									<SessionList
+										activeId={sessionId}
+										onOpen={(session) => {
+											// The runtime needs the session's own working directory to
+											// find it; the index is the only place that knows it.
+											// `switchTo` paints the transcript from disk first and only
+											// then tears the old runtime down, so the click is instant.
+											void switchTo(
+												{ sessionId: session.id, cwd: session.cwd, title: session.title },
+												runtimeId ?? "omp",
+											);
+										}}
+									/>
+								</div>
+							)}
 							<div className="border-t border-border p-2">
 								<UsagePanel usage={usage} />
 							</div>

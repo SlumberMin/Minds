@@ -20,7 +20,7 @@ use minds_runtime::{RuntimeAdapter, ShutdownMode};
 /// Builds a fresh adapter. Called once on open and again after a crash, so the
 /// supervisor can restart a dead runtime without the session manager knowing
 /// which runtime it is.
-pub type AdapterFactory = Box<dyn Fn() -> Result<Box<dyn RuntimeAdapter>, SessionError> + Send>;
+pub type AdapterFactory = Arc<dyn Fn() -> Result<Box<dyn RuntimeAdapter>, SessionError> + Send + Sync>;
 
 /// Where a batch goes. The Tauri layer implements this as an `emit`.
 pub type BatchSink = Arc<dyn Fn(EventBatch) + Send + Sync>;
@@ -128,7 +128,25 @@ impl SessionManager {
         sink: BatchSink,
         config: PumpConfig,
     ) -> Result<RuntimeDescriptor, SessionError> {
-        let mut adapter = factory()?;
+        self.open_with(session_id, factory, None, sink, config)
+    }
+
+    /// Open with an adapter that is already running.
+    ///
+    /// The pre-started process is used once; `factory` still backs every restart,
+    /// because a crashed runtime cannot be revived and must be rebuilt.
+    pub fn open_with(
+        &self,
+        session_id: String,
+        factory: AdapterFactory,
+        warm: Option<Box<dyn RuntimeAdapter>>,
+        sink: BatchSink,
+        config: PumpConfig,
+    ) -> Result<RuntimeDescriptor, SessionError> {
+        let mut adapter = match warm {
+            Some(adapter) => adapter,
+            None => factory()?,
+        };
         let descriptor = adapter.descriptor().clone();
         let events = adapter
             .take_events()
@@ -396,7 +414,7 @@ mod tests {
 
     /// A factory that rebuilds the same synthetic script on every call.
     fn synthetic_factory() -> AdapterFactory {
-        Box::new(|| {
+        Arc::new(|| {
             Ok(Box::new(SyntheticAdapter::new(script(), Clock::Instant))
                 as Box<dyn RuntimeAdapter>)
         })
@@ -520,7 +538,7 @@ mod tests {
         let (batches, store) = collector();
         let factory: AdapterFactory = {
             let script = script.clone();
-            Box::new(move || {
+            Arc::new(move || {
                 Ok(Box::new(SyntheticAdapter::new(script.clone(), Clock::Instant))
                     as Box<dyn RuntimeAdapter>)
             })

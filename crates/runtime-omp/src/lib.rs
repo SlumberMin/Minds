@@ -82,6 +82,12 @@ pub struct OmpLaunch {
     /// the RPC replay is redundant in that case — and it renders every message a
     /// second time. Set to `false` once the file reader owns the initial paint.
     pub replay_history: bool,
+    /// Move to this session right after the handshake.
+    ///
+    /// A pre-started process is launched *without* `--session-id` so it can serve
+    /// whichever session the user opens first; `switch_session` then costs 0.25 s
+    /// instead of the ~1.1 s a cold start takes.
+    pub switch_to: Option<String>,
 }
 
 impl OmpLaunch {
@@ -206,6 +212,7 @@ impl OmpAdapter {
         // Echoed back on `bound` before the runtime reports its own id.
         let requested_session = launch.session_id.clone().unwrap_or_default();
         let replay_history = launch.replay_history;
+        let switch_to = launch.switch_to.clone();
         let worker = std::thread::Builder::new()
             .name("omp-runtime".into())
             .spawn(move || {
@@ -248,6 +255,24 @@ impl OmpAdapter {
 
                 match omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default()) {
                     Ok((client, frames)) => {
+                        // A warm process starts without a session; move it onto
+                        // the one the user asked for before anything else.
+                        if let Some(session_id) = switch_to.as_deref()
+                            && let Err(error) = client.call(&omp_rpc::SwitchSessionCommand {
+                                session_path: None,
+                                session_id: Some(session_id.to_string()),
+                                provider: None,
+                                model_id: None,
+                            })
+                        {
+                            let _ = event_tx.send(RuntimeEvent::Notice {
+                                notice: minds_runtime::domain::Notice {
+                                    level: minds_runtime::domain::NoticeLevel::Warning,
+                                    message: format!("无法切换到会话：{error}"),
+                                    code: Some("omp.switch".into()),
+                                },
+                            });
+                        }
                         // OMP only accepts a lowercase UUID on `--session-id`
                         // and the host's ids are opaque strings, so the bind is
                         // announced from what the runtime itself reports.
@@ -778,6 +803,15 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
             .call(&omp_rpc::AbortCommand {})
             .map(|_| ())
             .map_err(|error| error.to_string()),
+        HostCommand::SwitchSession { session_id } => client
+            .call(&omp_rpc::SwitchSessionCommand {
+                session_path: None,
+                session_id: Some(session_id.clone()),
+                provider: None,
+                model_id: None,
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
         HostCommand::SwitchModel { provider, model_id } => client
             .call(&omp_rpc::SetModelCommand {
                 provider: provider.clone(),
@@ -885,6 +919,7 @@ mod tests {
             session_id: None,
             extra_args: Vec::new(),
             replay_history: true,
+            switch_to: None,
         };
         let command = launch.command();
         let args: Vec<_> = command
@@ -911,6 +946,7 @@ mod tests {
             session_id: Some("7f3c2b1a-9d4e-4f5a-8b6c-1d2e3f4a5b6c".into()),
             extra_args: Vec::new(),
             replay_history: true,
+            switch_to: None,
         };
         let args: Vec<_> = launch
             .command()
@@ -942,6 +978,7 @@ mod tests {
             session_id: Some("demo-session".into()),
             extra_args: Vec::new(),
             replay_history: true,
+            switch_to: None,
         };
         let args: Vec<_> = launch
             .command()
@@ -1001,6 +1038,7 @@ mod tests {
             session_id: None,
             extra_args: Vec::new(),
             replay_history: true,
+            switch_to: None,
         };
         match OmpAdapter::start(launch, None) {
             Ok(_) => panic!("must not spawn with a missing executable"),
@@ -1029,6 +1067,7 @@ mod tests {
                 session_id: None,
                 extra_args: Vec::new(),
                 replay_history: true,
+                switch_to: None,
             };
             let args: Vec<_> = launch
                 .command()

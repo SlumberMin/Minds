@@ -46,6 +46,60 @@ impl From<String> for RpcError {
     }
 }
 
+/// Build the factory that starts an OMP adapter.
+///
+/// Shared by `open_session` and the warm-up path so there is exactly one place
+/// that assembles a launch — a second copy is how the warm process and the cold
+/// one drift apart.
+pub fn omp_factory(
+    session_id: Option<String>,
+    cwd: Option<String>,
+    approval_mode: Option<String>,
+    switch_to: Option<String>,
+) -> crate::session::AdapterFactory {
+    let mode = match approval_mode.as_deref() {
+        Some("yolo") => minds_runtime_omp::ApprovalMode::Yolo,
+        Some("write") => minds_runtime_omp::ApprovalMode::Write,
+        Some("always-ask-cached") => minds_runtime_omp::ApprovalMode::AlwaysAskCached,
+        // `always-ask` and anything unrecognised: ask for everything. Failing
+        // closed is the right default here.
+        _ => minds_runtime_omp::ApprovalMode::AlwaysAsk,
+    };
+    std::sync::Arc::new(move || {
+        let info = minds_runtime::locate()
+            .ok_or_else(|| crate::session::SessionError::Runtime("没有找到 OMP Runtime".into()))?;
+        let launch = minds_runtime_omp::OmpLaunch {
+            // Passed explicitly: OMP's own default auto-approves writes.
+            approval_mode: mode,
+            executable: info.path.clone(),
+            cwd: cwd.clone().map(std::path::PathBuf::from),
+            provider: None,
+            model: None,
+            session_id: session_id.clone(),
+            extra_args: Vec::new(),
+            // The renderer paints the transcript from the session file before
+            // this runtime exists, so the RPC replay would draw every message
+            // twice.
+            replay_history: false,
+            switch_to: switch_to.clone(),
+        };
+        let adapter = minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
+            .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
+        Ok(Box::new(adapter) as Box<dyn minds_runtime::RuntimeAdapter>)
+    })
+}
+
+/// Start a runtime in the background so the first session opens instantly.
+///
+/// The process is launched without a session and moved onto one with
+/// `switch_session` when the user opens something, which costs 0.25 s against
+/// ~1.1 s for a cold start. Failure is silent: the fallback is the cold path.
+pub fn warm_omp() -> crate::warm_runtime::SharedWarmRuntime {
+    std::sync::Arc::new(crate::warm_runtime::WarmRuntime::start(omp_factory(
+        None, None, None, None,
+    )))
+}
+
 /// Report the runtimes this build can start.
 ///
 /// Detection is real: when `omp` is installed it is listed first, so the UI
@@ -84,6 +138,7 @@ pub enum RuntimeChoice {
 pub fn open_session(
     app: AppHandle,
     sessions: State<'_, SessionManager>,
+    warm: State<'_, crate::warm_runtime::SharedWarmRuntime>,
     session_id: String,
     runtime: RuntimeChoice,
     script: Option<EventScript>,
@@ -100,46 +155,17 @@ pub fn open_session(
         RuntimeChoice::Synthetic => {
             let script =
                 script.ok_or_else(|| RpcError::from("合成 Runtime 需要一份剧本".to_string()))?;
-            Box::new(move || {
+            std::sync::Arc::new(move || {
                 Ok(Box::new(SyntheticAdapter::new(script.clone(), Clock::Real))
                     as Box<dyn minds_runtime::RuntimeAdapter>)
             })
         }
-        RuntimeChoice::Omp => {
-            let session_id = session_id.clone();
-            let cwd = cwd.clone();
-            let mode = match approval_mode.as_deref() {
-                Some("yolo") => minds_runtime_omp::ApprovalMode::Yolo,
-                Some("write") => minds_runtime_omp::ApprovalMode::Write,
-                Some("always-ask-cached") => minds_runtime_omp::ApprovalMode::AlwaysAskCached,
-                // `always-ask` and anything unrecognised: ask for everything.
-                // Failing closed is the right default here.
-                _ => minds_runtime_omp::ApprovalMode::AlwaysAsk,
-            };
-            Box::new(move || {
-                let info = minds_runtime::locate().ok_or_else(|| {
-                    crate::session::SessionError::Runtime("没有找到 OMP Runtime".into())
-                })?;
-                let launch = minds_runtime_omp::OmpLaunch {
-                    // Passed explicitly: OMP's own default auto-approves writes.
-                    approval_mode: mode,
-                    executable: info.path.clone(),
-                    cwd: cwd.clone().map(std::path::PathBuf::from),
-                    provider: None,
-                    model: None,
-                    session_id: Some(session_id.clone()),
-                    extra_args: Vec::new(),
-                    // The renderer paints the transcript from the session file
-                    // before this runtime exists, so the RPC replay would draw
-                    // every message twice.
-                    replay_history: false,
-                };
-                let adapter =
-                    minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
-                        .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
-                Ok(Box::new(adapter) as Box<dyn minds_runtime::RuntimeAdapter>)
-            })
-        }
+        RuntimeChoice::Omp => omp_factory(
+            Some(session_id.clone()),
+            cwd.clone(),
+            approval_mode.clone(),
+            None,
+        ),
     };
 
     // The session id and the choice, never a path or a key: this is the line a
@@ -148,7 +174,27 @@ pub fn open_session(
         "session",
         &format!("opening {:?} on {:?}", session_id, runtime),
     );
-    match sessions.open(session_id, factory, sink, PumpConfig::default()) {
+
+    // A pre-started runtime is already past its handshake. It is taken here, not
+    // inside the factory, because the factory is also what restarts a crashed
+    // runtime — and a restart must always build a fresh process.
+    let warm: Option<Box<dyn minds_runtime::RuntimeAdapter>> =
+        if matches!(runtime, RuntimeChoice::Omp) {
+            warm.take().ok()
+        } else {
+            None
+        };
+    if let Some(adapter) = warm.as_ref() {
+        // The pre-started process has no session of its own, so point it at the
+        // one being opened before the event pump starts. Without this it would
+        // keep an empty session and the first prompt would land in the wrong
+        // place.
+        let _ = adapter.submit(minds_runtime::domain::HostCommand::SwitchSession {
+            session_id: session_id.clone(),
+        });
+        crate::logging::info("session", "using the pre-started runtime");
+    }
+    match sessions.open_with(session_id, factory, warm, sink, PumpConfig::default()) {
         Ok(descriptor) => Ok(descriptor),
         Err(error) => {
             crate::logging::error("session", &format!("open failed: {error}"));
