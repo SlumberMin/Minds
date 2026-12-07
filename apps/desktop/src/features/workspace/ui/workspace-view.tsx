@@ -1,8 +1,24 @@
 import { useEffect, useState } from "react";
-import { isTauriHost, listWorkspaces, type WorkspaceDto } from "../../../bridge";
+import { addWorkspace, isTauriHost, listWorkspaces, type WorkspaceDto } from "../../../bridge";
 import { FileTree } from "./file-tree";
 import { MonacoViewer } from "./monaco-viewer";
 import { TerminalPane } from "./terminal-pane";
+
+/** Whether the folder picker can work here (only the desktop shell has one). */
+const canPickFolder = isTauriHost;
+
+/**
+ * Ask for a directory and register it.
+ *
+ * The dialog returns an absolute path; it goes straight to the shell, which
+ * stores it. The renderer keeps only the id it gets back.
+ */
+async function pickFolder(): Promise<WorkspaceDto | null> {
+	const { open } = await import("@tauri-apps/plugin-dialog");
+	const selected = await open({ directory: true, multiple: false });
+	if (typeof selected !== "string") return null;
+	return addWorkspace(selected);
+}
 
 /**
  * Workspace view: a tree on the left, the selected file on the right.
@@ -52,12 +68,20 @@ export function WorkspaceView() {
 
 	if (workspaces.length === 0) {
 		return (
-			<div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
+			<div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
 				<p className="text-sm">还没有打开工作区。</p>
 				<p className="max-w-sm text-2xs leading-relaxed text-muted-foreground">
-					Minds 目前没有添加工作区的入口界面；工作区通过系统壳注册后出现在这里。
-					文件操作全部限制在工作区目录内。
+					选择一个目录开始。文件操作全部限制在该目录内，Minds 不会读取其外的路径。
 				</p>
+				<button
+					type="button"
+					disabled={!canPickFolder}
+					title={canPickFolder ? undefined : "浏览器预览没有文件对话框"}
+					className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+					onClick={() => void pickFolder()}
+				>
+					打开文件夹…
+				</button>
 			</div>
 		);
 	}

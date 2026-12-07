@@ -9,6 +9,7 @@ mod session;
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(session::SessionManager::new())
         .manage(std::sync::Mutex::new(minds_workspace::WorkspaceRegistry::new()))
         .manage(std::sync::Mutex::new(minds_terminal::TerminalRegistry::new()))

@@ -127,10 +127,10 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 
 | #    | 任务                                              | 来源                                              |
 | ---- | ------------------------------------------------- | ------------------------------------------------- |
-| 3.1  | 工作区注册表（无路径 read model）                 | 借鉴 OMP Studio `workspace-registry.ts`           |
-| 3.2  | 文件树与文件查看                                  | 新写                                              |
-| 3.3  | Monaco Editor 与 Diff Editor                      | 目标栈                                            |
-| 3.4  | 终端：xterm.js + Rust PTY                         | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
+| 3.1  | ✅ 工作区注册表（无路径 read model）              | 借鉴 OMP Studio `workspace-registry.ts`           |
+| 3.2  | ✅ 文件树与文件查看                               | 新写                                              |
+| 3.3  | ✅ Monaco Editor（只读；Diff Editor 待做）        | 目标栈                                            |
+| 3.4  | ✅ 终端：xterm.js + Rust PTY                      | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
 | 3.5  | Git 与 Worktree                                   | OMP `omp worktree`；参考 OMP Studio `git-service` |
 | 3.6  | Tauri 窗口效果（系统级材质）与 Glass 降级         | 目标栈；对应风险 C3                               |
 | 3.7  | 文件级 checkpoint / undo（按被改路径回滚）        | [07](../research/07-mechanisms-to-adopt.md) D1    |
