@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import type { ConversationMessage, ToolCallEntry } from "../model/conversation-state";
 import { parseMarkdownBlocks } from "../model/markdown-blocks";
 import type { StreamingMarkdownSegments } from "../model/markdown-model";
@@ -63,7 +63,17 @@ function AssistantBody({ message }: { message: ConversationMessage }) {
 	);
 }
 
-export function MessageItem({ message }: { message: ConversationMessage }) {
+/**
+ * Memoised: during streaming, one token arrives per frame and the reducer
+ * produces a new state object, so without this every finished message —
+ * including its Markdown parse — re-renders on every token. The props are
+ * immutable values from the reducer, so an identity comparison is exact.
+ */
+export const MessageItem = memo(function MessageItem({
+	message,
+}: {
+	message: ConversationMessage;
+}) {
 	const isUser = message.role === "user";
 	const streaming = message.status === "streaming";
 
@@ -101,9 +111,10 @@ export function MessageItem({ message }: { message: ConversationMessage }) {
 			)}
 		</article>
 	);
-}
+});
 
-export function ToolCallItem({ call }: { call: ToolCallEntry }) {
+/** Memoised for the same reason as `MessageItem`: a stream redraws the list. */
+export const ToolCallItem = memo(function ToolCallItem({ call }: { call: ToolCallEntry }) {
 	const running = call.phase !== "finished";
 	return (
 		<details className="rounded-lg border border-border bg-card/60">
@@ -138,4 +149,4 @@ export function ToolCallItem({ call }: { call: ToolCallEntry }) {
 			</div>
 		</details>
 	);
-}
+});

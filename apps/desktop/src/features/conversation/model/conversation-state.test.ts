@@ -235,3 +235,33 @@ describe("subagents", () => {
 		expect(state.subagents[0]?.finished).toBe(true);
 	});
 });
+
+describe("message identity", () => {
+	// `MessageItem` is memoised, which only helps if untouched messages keep
+	// their object identity. A future `map` that rebuilds every entry would make
+	// the memo silently useless — and the cost only shows up mid-stream.
+	it("keeps untouched messages by reference when one updates", () => {
+		let state = reduceConversation(initialConversationState, {
+			type: "message-updated",
+			messageId: "first",
+			role: "assistant",
+			patch: { replaceText: "done", status: "complete" },
+		});
+		state = reduceConversation(state, {
+			type: "message-updated",
+			messageId: "second",
+			role: "assistant",
+			patch: { appendText: "streaming", status: "streaming" },
+		});
+
+		const before = state.messages[0];
+		const next = reduceConversation(state, {
+			type: "message-updated",
+			messageId: "second",
+			role: "assistant",
+			patch: { appendText: " more" },
+		});
+		expect(next.messages[0]).toBe(before);
+		expect(next.messages[1]).not.toBe(state.messages[1]);
+	});
+});
