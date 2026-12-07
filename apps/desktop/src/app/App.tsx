@@ -1,5 +1,5 @@
 import { useThemeStore, useThemeSync } from "@minds/ui";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ApprovalBadge } from "../components/approval-badge";
 import { NavRail, type View } from "../components/nav-rail";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
@@ -20,7 +20,20 @@ import {
 	useWizardStore,
 } from "../features/setup/model/wizard-store";
 import { SetupWizard } from "../features/setup/ui/setup-wizard";
-import { WorkspaceView } from "../features/workspace/ui/workspace-view";
+
+/**
+ * The workbench is loaded on demand.
+ *
+ * Its view imports Monaco and xterm, which together are most of the bundle.
+ * Importing it eagerly made the entry chunk 3.5 MB, so every launch parsed the
+ * editor before it could paint the conversation — the single biggest cost in
+ * startup. Splitting it keeps the conversation path small and pays for the
+ * editor only when the user opens a workspace.
+ */
+const WorkspaceView = lazy(async () => {
+	const module = await import("../features/workspace/ui/workspace-view");
+	return { default: module.WorkspaceView };
+});
 
 /**
  * The conversation a launch starts on.
@@ -157,7 +170,15 @@ export function App() {
 						<SetupShell />
 					</main>
 				) : view === "workspace" ? (
-					<WorkspaceView />
+					<Suspense
+						fallback={
+							<div className="flex flex-1 items-center justify-center" aria-busy="true">
+								<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
+							</div>
+						}
+					>
+						<WorkspaceView />
+					</Suspense>
 				) : view === "settings" ? (
 					<main className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-3 overflow-y-auto px-6 py-6">
 						<h1 className="text-xl font-semibold tracking-tight">设置</h1>

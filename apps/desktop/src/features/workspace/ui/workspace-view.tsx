@@ -35,6 +35,24 @@ export function WorkspaceView() {
 	// only the desktop shell has.
 	const [pane, setPane] = useState<"file" | "terminal">("file");
 
+	/** Register a directory and show it; a dismissed dialog changes nothing. */
+	const openFolder = async (): Promise<void> => {
+		try {
+			const added = await pickFolder();
+			if (!added) return;
+			// `addWorkspace` is idempotent for the same directory, so a second
+			// pick must not duplicate the row.
+			setWorkspaces((current) =>
+				current.some((workspace) => workspace.id === added.id) ? current : [...current, added],
+			);
+			setActiveId(added.id);
+			setOpenFile(null);
+			setError(null);
+		} catch (failure) {
+			setError(failure instanceof Error ? failure.message : String(failure));
+		}
+	};
+
 	useEffect(() => {
 		let cancelled = false;
 		void (async () => {
@@ -78,7 +96,7 @@ export function WorkspaceView() {
 					disabled={!canPickFolder}
 					title={canPickFolder ? undefined : "浏览器预览没有文件对话框"}
 					className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-					onClick={() => void pickFolder()}
+					onClick={() => void openFolder()}
 				>
 					打开文件夹…
 				</button>
@@ -91,8 +109,18 @@ export function WorkspaceView() {
 	return (
 		<div className="flex min-h-0 flex-1">
 			<aside className="flex w-64 shrink-0 flex-col border-r border-border">
-				<div className="flex h-8 shrink-0 items-center border-b border-border px-3">
-					<span className="truncate text-2xs font-medium">{active?.name ?? "工作区"}</span>
+				<div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
+					<span className="min-w-0 flex-1 truncate text-2xs font-medium">
+						{active?.name ?? "工作区"}
+					</span>
+					<button
+						type="button"
+						title="打开另一个文件夹"
+						className="shrink-0 rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						onClick={() => void openFolder()}
+					>
+						打开…
+					</button>
 				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto">
 					{active && (

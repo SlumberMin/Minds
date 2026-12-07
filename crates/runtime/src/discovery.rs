@@ -67,9 +67,25 @@ pub struct RuntimeInfo {
 }
 
 /// Locate the `omp` executable, or `None` when no usable runtime is found.
+///
+/// Cached for the process lifetime: every probe spawns `omp --version`, which
+/// costs about 0.6 s on Windows because it starts a whole Node runtime. The
+/// host asks at least three times on a cold start (status dot, runtime list,
+/// session factory), and without a cache that is most of the "connecting…" wait.
+/// An explicit override is still honoured on every call.
 pub fn locate() -> Option<RuntimeInfo> {
-    let explicit = std::env::var_os(OVERRIDE_ENV_VAR).map(PathBuf::from);
-    locate_with(explicit.as_deref(), &candidate_paths())
+    static CACHE: std::sync::OnceLock<Option<RuntimeInfo>> = std::sync::OnceLock::new();
+    if let Some(explicit) = std::env::var_os(OVERRIDE_ENV_VAR) {
+        let path = PathBuf::from(explicit);
+        return if path.is_file() {
+            probe(&path, DiscoverySource::Override)
+        } else {
+            None
+        };
+    }
+    CACHE
+        .get_or_init(|| locate_with(None, &candidate_paths()))
+        .clone()
 }
 
 /// Pure core of discovery over injected candidates (unit-testable).

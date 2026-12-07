@@ -50,9 +50,10 @@ impl From<String> for RpcError {
 ///
 /// Detection is real: when `omp` is installed it is listed first, so the UI
 /// prefers it; the synthetic runtime is always available and is what the
-/// browser preview and the demo scripts use.
+/// browser preview and the demo scripts use. `async` for the same reason as
+/// `detect_runtime`: probing spawns a Node process.
 #[tauri::command]
-pub fn list_runtimes() -> Vec<RuntimeDescriptor> {
+pub async fn list_runtimes() -> Vec<RuntimeDescriptor> {
     let mut runtimes = Vec::new();
     if let Some(info) = minds_runtime::locate() {
         runtimes.push(minds_runtime_omp::OmpLaunch::descriptor(
@@ -188,7 +189,7 @@ mod tests {
     /// always present as the fallback.
     #[test]
     fn list_runtimes_reports_omp_first_when_installed() {
-        let runtimes = list_runtimes();
+        let runtimes = tauri::async_runtime::block_on(list_runtimes());
         assert!(!runtimes.is_empty(), "at least the synthetic runtime");
         assert!(
             runtimes.iter().any(|runtime| runtime.id == "synthetic:demo"),

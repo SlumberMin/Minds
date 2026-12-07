@@ -6,11 +6,11 @@ import { InteractionCard } from "./interaction-card";
 import { MessageItem, ToolCallItem } from "./message-item";
 import { QueueIndicator } from "./queue-indicator";
 
-function Composer() {
+function Composer({ connecting = false }: { connecting?: boolean }) {
 	const [draft, setDraft] = useState("");
 	const send = useConversationStore((state) => state.send);
 	const abort = useConversationStore((state) => state.abort);
-	const busy = useConversationStore((state) => canAbort(state));
+	const busy = useConversationStore((state) => canAbort(state)) || connecting;
 
 	const submit = (): void => {
 		const text = draft.trim();
@@ -34,7 +34,13 @@ function Composer() {
 				id="conversation-input"
 				value={draft}
 				rows={2}
-				placeholder={busy ? "正在运行，可先中止" : "输入消息，Enter 发送，Shift+Enter 换行"}
+				placeholder={
+					connecting
+						? "正在连接 Runtime…"
+						: busy
+							? "正在运行，可先中止"
+							: "输入消息，Enter 发送，Shift+Enter 换行"
+				}
 				className="w-full resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground"
 				onChange={(event) => setDraft(event.target.value)}
 				onKeyDown={(event) => {
@@ -63,6 +69,24 @@ function Composer() {
 				</button>
 			</div>
 		</form>
+	);
+}
+
+/**
+ * The runtime is booting.
+ *
+ * Shaped like a message list rather than a spinner so the layout does not jump
+ * when the first real message arrives, and so the wait reads as "starting"
+ * instead of "loading a page".
+ */
+function ConnectingState() {
+	return (
+		<div className="flex flex-1 flex-col items-center justify-center gap-2 py-16" aria-busy="true">
+			<p className="text-sm">正在连接 Runtime…</p>
+			<p className="max-w-sm text-2xs leading-relaxed text-muted-foreground">
+				Oh My Pi 启动通常需要一秒左右。连接后会自动显示这个会话的历史。
+			</p>
+		</div>
 	);
 }
 
@@ -127,16 +151,12 @@ export function ConversationView() {
 		);
 	}
 
-	// Loading state: the store is opening the session.
-	if (phase === "idle" || phase === "opening") {
-		return (
-			<div className="flex flex-1 items-center justify-center py-16" aria-busy="true">
-				<span className="text-2xs text-muted-foreground">正在连接 Runtime…</span>
-			</div>
-		);
-	}
+	// Connecting: show the shell immediately with a skeleton rather than a
+	// centred spinner. The runtime takes about a second to boot, and a blank
+	// pane for that second reads as "broken", not "working".
+	const connecting = phase === "idle" || phase === "opening";
 
-	const empty = messages.length === 0 && toolCalls.length === 0;
+	const empty = !connecting && messages.length === 0 && toolCalls.length === 0;
 	// Any growth (new message, new tool call, streamed text) bumps this so the
 	// scroll container can decide whether to follow.
 	const revision = messages.length + toolCalls.length + (request ? 1 : 0);
@@ -161,7 +181,9 @@ export function ConversationView() {
 			)}
 
 			<FollowScroll revision={revision}>
-				{empty ? (
+				{connecting ? (
+					<ConnectingState />
+				) : empty ? (
 					<EmptyState />
 				) : (
 					<>
@@ -182,7 +204,7 @@ export function ConversationView() {
 				</div>
 			)}
 
-			<Composer />
+			<Composer connecting={connecting} />
 		</div>
 	);
 }

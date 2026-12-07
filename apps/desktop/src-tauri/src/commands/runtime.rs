@@ -13,8 +13,13 @@ pub struct RuntimeInfoDto {
 }
 
 /// Locate the OMP runtime and report its identity.
+///
+/// `async` so the probe runs off the main thread: `locate` spawns
+/// `omp --version`, which takes about 0.6 s because it boots a whole Node
+/// runtime. A sync command would block the thread that drives the window for
+/// that long, which is visible as a stalled first paint.
 #[tauri::command]
-pub fn detect_runtime() -> RuntimeInfoDto {
+pub async fn detect_runtime() -> RuntimeInfoDto {
     match minds_runtime::locate() {
         Some(info) => RuntimeInfoDto {
             available: true,

@@ -8,6 +8,17 @@ mod commands;
 mod session;
 
 pub fn run() {
+    // Warm discovery while the window is still being created. The probe spawns
+    // `omp --version`, which costs about 0.6 s because it boots Node; doing it
+    // here rather than on the first command keeps that latency off the path
+    // that the renderer waits on when it opens a conversation.
+    std::thread::Builder::new()
+        .name("omp-warmup".into())
+        .spawn(|| {
+            let _ = minds_runtime::locate();
+        })
+        .ok();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(session::SessionManager::new())
