@@ -151,11 +151,14 @@ export function App() {
 						<div className="min-h-0 flex-1 overflow-y-auto pb-3">
 							<SessionList
 								activeId={sessionId}
-								onOpen={(id) => {
-									// Switching reloads the transcript from the runtime, so the
-									// current session is closed first.
+								onOpen={(session) => {
+									// The runtime needs the session's own working directory to
+									// find it; the index is the only place that knows it.
 									void close().then(() =>
-										open({ sessionId: id, cwd: null, title: null }, runtimeId ?? "omp"),
+										open(
+											{ sessionId: session.id, cwd: session.cwd, title: session.title },
+											runtimeId ?? "omp",
+										),
 									);
 								}}
 							/>

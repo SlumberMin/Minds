@@ -1,10 +1,12 @@
 import { useEffect } from "react";
+import type { SessionSummaryDto } from "../../../bridge";
 import { cwdLabel, formatSessionTime, useSessionListStore } from "../model/session-list-store";
 
 interface SessionListProps {
 	/** Session currently open, highlighted in the list. */
 	activeId: string | null;
-	onOpen: (sessionId: string) => void;
+	/** Receives the whole row: the runtime needs the session's cwd to find it. */
+	onOpen: (session: SessionSummaryDto) => void;
 }
 
 /**
@@ -71,7 +73,7 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 									? "w-full rounded-md border border-border bg-accent px-2 py-1.5 text-left"
 									: "w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
 							}
-							onClick={() => onOpen(session.id)}
+							onClick={() => onOpen(session)}
 						>
 							<span className="flex items-baseline gap-1.5">
 								<span className="truncate text-xs">{session.title}</span>
