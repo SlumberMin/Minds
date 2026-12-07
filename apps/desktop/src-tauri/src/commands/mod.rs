@@ -2,6 +2,7 @@
 //! adapter over a `crates/*` call — no business logic lives here.
 
 pub mod git;
+pub mod mcp;
 pub mod runtime;
 pub mod runtime_download;
 pub mod session;

@@ -146,7 +146,7 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | ---- | ----------------------------------------------------------- | ---------------------------------------------------------------- |
 | 4.1  | ✅ 设置：读写走 `omp config`                                | OMP CLI                                                          |
 | 4.2  | ◐ Provider 与模型：目录/列表/切换命令已通（选择器 UI 待做） | OMP RPC + 移植 omp GUI `models-config.ts`                        |
-| 4.3  | MCP 服务器管理                                              | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8   |
+| 4.3  | ✅ MCP 服务器管理（用户级，设置页已接入）                   | `~/.omp/agent/mcp.json`，合并式写入保留未知字段；风险 R8         |
 | 4.4  | Skills 管理                                                 | OMP `omp skills`                                                 |
 | 4.5  | Agent / Harness 管理（文件即定义）                          | 参考 OMP Studio `omp-agent-definitions-adapter.ts`               |
 | 4.6  | ✅ 工具权限策略可视化                                       | OMP `approval-mode.md`                                           |

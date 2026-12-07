@@ -24,6 +24,15 @@ export const isTauriHost: boolean =
 	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 export {
+	type McpServer,
+	type McpServerInput,
+	type McpSnapshot,
+	mcpRemoveServer,
+	mcpSetEnabled,
+	mcpSnapshot,
+	mcpUpsertServer,
+} from "./mcp";
+export {
 	detectRuntime,
 	type MaterialInfo,
 	type RuntimeInfoDto,

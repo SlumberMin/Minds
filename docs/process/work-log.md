@@ -1000,3 +1000,25 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 1. P0：接通 R2 前端（`obtaining` → `download_runtime` → 进度事件），修过时状态文案；`SessionIndex` 单例化 + 历史 O(n²) + 能力位对齐。
 2. P1：`set_event_filter` delta 与 `get_session_lease`；UI 按规范补齐（守 ADR-0007）；定公开版是否支持登录与图片附件。
 3. P2：MCP/Skills/Agent 管理与第二适配器放发布后。
+
+---
+
+## 2026-12-07 · 4.3 MCP 服务器管理
+
+### 完成
+
+- 后端：`crates/runtime-omp/src/mcp.rs` 读并合并写入 `~/.omp/agent/mcp.json`，只改自有键（`mcpServers` / `disabledServers` / `enabledServers`），未知字段原样保留，原子替换；11 个单测。
+- 命令层：`apps/desktop/src-tauri/src/commands/mcp.rs` 提供 snapshot / upsert / remove / set_enabled 四个 Tauri 命令，结构化输入、错误映射，已在 `lib.rs` 注册。
+- 前端：`bridge/mcp.ts`、`features/settings/model/mcp-form.ts`（含单测）、`features/settings/ui/mcp-section.tsx`，已接进设置页；非 Tauri 预览下按 `isTauriHost` 守卫，按钮禁用。
+- 门禁：`bun run check:all` 全绿（前端 252 测试、设计 0 违规、架构 0 违规、Rust fmt/clippy）。
+- 浏览器预览真机核对：设置页 MCP section 正常渲染，预览环境无 `invoke` 报错。
+
+### 发现
+
+- OMP 没有 MCP 的 CLI 通道，只能合并写文件，正是 AGENTS.md 规则 4 的场景；项目级 `<cwd>/.omp/mcp.json` 有意不纳入管理（属于项目 checkout）。
+- `cargo fmt --all` 会格式化 vendored `omp-rpc`（哈希锁）和无关既有文件；误改已用 `git checkout --` 恢复，后续只用 `cargo fmt --package minds-runtime-omp`。
+
+### 下一步
+
+- 桌面真机验证：添加/编辑/启停/删除后重启会话，确认 OMP 读到配置。
+- 4.4 Skills 管理：OMP 有 `omp skills` CLI 通道，优先复用而非重写文件逻辑。

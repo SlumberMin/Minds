@@ -19,6 +19,7 @@ import {
 	modelsByProvider,
 } from "../model/settings-model";
 import { DiagnosticsSection } from "./diagnostics-section";
+import { McpSection } from "./mcp-section";
 
 type Phase =
 	| { state: "loading" }
@@ -140,6 +141,8 @@ export function SettingsView() {
 					</h2>
 					<ModelList models={phase.models} />
 				</section>
+
+				<McpSection />
 
 				{groups.map((group) => (
 					<section key={group.label} className="border-b border-border px-4 py-4">
