@@ -115,10 +115,10 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | 2.7  | 预热进程、`get_session_lease` 并存保护              | OMP RPC；omp GUI `sidecar.ts`                                                         |
 | 2.8  | ✅ 子代理订阅与展示                                 | OMP RPC `set_subagent_subscription`                                                   |
 | 2.9  | ✅ 架构边界 lint、文件行数门禁                      | 债务 A3 / A4 / D1 / D3                                                                |
-| 2.10 | i18n 方案确定并接入                                 | 债务 A2                                                                               |
+| 2.10 | ✅ i18n 接缝（单语言，`t()` 查表）                  | 债务 A2                                                                               |
 | 2.11 | ✅ 用量面板：token / 成本 / 缓存命中                | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
 | 2.12 | ✅ 卡死检测（五模式）                               | [07](../research/07-mechanisms-to-adopt.md) C3（OpenHands 五模式）                    |
-| 2.13 | 会话全文检索（SQLite + FTS5 + trigram 只读索引）    | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）                         |
+| 2.13 | ✅ 会话全文检索（扫描，8 ms）                       | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）                         |
 | 2.14 | ✅ 命令面板（Ctrl/Cmd+K）作为主入口                 | [设计总纲](../design/README.md) §12；搬运 omp GUI `command-registry.ts` / `keymap.ts` |
 
 **退出标准**：可以只用键盘完成"新建会话 → 对话 → 处理审批 → 切换到旧会话 → 从中间分叉"。
@@ -142,18 +142,18 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 
 > 2026-12-07 修订：首个公开版本只需 4.1 / 4.2 / 4.6（设置、Provider 与模型、权限可视化），其余条目发布后迭代。见 [ADR-0007](adr/0007-public-release-scope.md)。
 
-| #    | 任务                                               | 来源                                                             |
-| ---- | -------------------------------------------------- | ---------------------------------------------------------------- |
-| 4.1  | ✅ 设置：读写走 `omp config`                       | OMP CLI                                                          |
-| 4.2  | ◐ Provider 与模型：目录与列表已做（切换/登录待做） | OMP RPC + 移植 omp GUI `models-config.ts`                        |
-| 4.3  | MCP 服务器管理                                     | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8   |
-| 4.4  | Skills 管理                                        | OMP `omp skills`                                                 |
-| 4.5  | Agent / Harness 管理（文件即定义）                 | 参考 OMP Studio `omp-agent-definitions-adapter.ts`               |
-| 4.6  | ✅ 工具权限策略可视化                              | OMP `approval-mode.md`                                           |
-| 4.7  | 用量图表                                           | OMP RPC `get_session_stats` + ECharts                            |
-| 4.8  | 路径级 read/write/delete 三态规则表                | [07](../research/07-mechanisms-to-adopt.md) C1（WorkBuddy 做法） |
-| 4.9  | 生命周期 hooks（事件 → 脚本 → JSON 裁决）          | [07](../research/07-mechanisms-to-adopt.md) C4                   |
-| 4.10 | 技能渐进披露与技能自生产                           | [07](../research/07-mechanisms-to-adopt.md) A1 / A4 / F3         |
+| #    | 任务                                                        | 来源                                                             |
+| ---- | ----------------------------------------------------------- | ---------------------------------------------------------------- |
+| 4.1  | ✅ 设置：读写走 `omp config`                                | OMP CLI                                                          |
+| 4.2  | ◐ Provider 与模型：目录/列表/切换命令已通（选择器 UI 待做） | OMP RPC + 移植 omp GUI `models-config.ts`                        |
+| 4.3  | MCP 服务器管理                                              | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8   |
+| 4.4  | Skills 管理                                                 | OMP `omp skills`                                                 |
+| 4.5  | Agent / Harness 管理（文件即定义）                          | 参考 OMP Studio `omp-agent-definitions-adapter.ts`               |
+| 4.6  | ✅ 工具权限策略可视化                                       | OMP `approval-mode.md`                                           |
+| 4.7  | 用量图表                                                    | OMP RPC `get_session_stats` + ECharts                            |
+| 4.8  | 路径级 read/write/delete 三态规则表                         | [07](../research/07-mechanisms-to-adopt.md) C1（WorkBuddy 做法） |
+| 4.9  | 生命周期 hooks（事件 → 脚本 → JSON 裁决）                   | [07](../research/07-mechanisms-to-adopt.md) C4                   |
+| 4.10 | 技能渐进披露与技能自生产                                    | [07](../research/07-mechanisms-to-adopt.md) A1 / A4 / F3         |
 
 ## 7. Phase 5 · 自动化与多 Runtime
 
@@ -173,8 +173,8 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | R2  | Runtime 托管下载（`managed` 来源）                   | 见 [ADR-0004](adr/0004-runtime-acquisition.md) 2026-12-07 修订     |
 | R3  | 自动更新（Tauri updater，签名校验）                  | 更新包与安装包同一签名链                                           |
 | R4  | ✅ 隐私与数据边界声明（README + 向导，逐条核对代码） | README 与首次启动向导都要出现                                      |
-| R5  | ◐ 崩溃与诊断：本地日志已做（诊断包导出待做）         | 若加遥测必须显式同意                                               |
-| R6  | 每周 `tauri build` 冒烟 job（三平台）                | 签名、打包问题提前暴露                                             |
+| R5  | ✅ 本地日志 + 诊断包导出（无遥测）                   | 若加遥测必须显式同意                                               |
+| R6  | ✅ 三平台 `tauri build` 冒烟 job                     | 签名、打包问题提前暴露                                             |
 | R7  | ◐ 最小尺寸/溢出已验收（高 DPI、多显示器、键盘待做）  | 见 [设计总纲](../design/README.md) §12                             |
 
 ## 8. 验证矩阵
