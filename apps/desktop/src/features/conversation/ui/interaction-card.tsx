@@ -59,7 +59,9 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 
 	return (
 		<section aria-label="需要你处理" className="glass-float rounded-xl border border-border p-3.5">
-			<h3 className="text-sm font-medium">{request.title}</h3>
+			<h3 className="text-sm font-medium">
+				{request.kind === "open-url" ? "需要你在浏览器里完成" : request.title}
+			</h3>
 
 			{request.kind === "approval" && (
 				<ApprovalBody request={request} busy={busy} onAnswer={answer} />
@@ -144,6 +146,10 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 				<FormInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
 			)}
 
+			{request.kind === "open-url" && (
+				<OpenUrlBody request={request} busy={busy} onAnswer={(value) => void answer(value)} />
+			)}
+
 			{failure && (
 				<p role="alert" className="mt-2 text-2xs text-destructive">
 					提交失败：{failure}
@@ -206,5 +212,65 @@ function ApprovalBody({
 				    answer shape would be ambiguous. */}
 			</div>
 		</>
+	);
+}
+
+/**
+ * A login or device flow: send the user to a URL, then confirm they are done.
+ *
+ * The runtime is blocked on this answer, which is why it is a card and not a
+ * notice. Two links are offered when the runtime supplies both: the full URL is
+ * the one to copy, `launchUrl` is the short loopback form that survives a long
+ * query string.
+ */
+function OpenUrlBody({
+	request,
+	busy,
+	onAnswer,
+}: {
+	request: Extract<UiRequest, { kind: "open-url" }>;
+	busy: boolean;
+	onAnswer: (answer: UiAnswer) => void;
+}) {
+	const [opened, setOpened] = useState(false);
+	const target = request.launchUrl ?? request.url;
+
+	return (
+		<div className="mt-2 space-y-2">
+			{request.instructions && (
+				<p className="text-2xs leading-relaxed text-muted-foreground">{request.instructions}</p>
+			)}
+			<p className="font-mono text-2xs break-all text-muted-foreground">{request.url}</p>
+			<div className="flex flex-wrap items-center gap-2">
+				<button
+					type="button"
+					className="rounded-md bg-primary px-3 py-1 text-2xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					onClick={() => {
+						// `window.open` is what the webview allows; a bare anchor would
+						// navigate the app itself away from its own UI.
+						window.open(target, "_blank", "noopener,noreferrer");
+						setOpened(true);
+					}}
+				>
+					打开浏览器
+				</button>
+				<button
+					type="button"
+					className="rounded-md border border-border px-2.5 py-1 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					onClick={() => void navigator.clipboard.writeText(request.url)}
+				>
+					复制链接
+				</button>
+				<button
+					type="button"
+					disabled={busy || !opened}
+					title={opened ? undefined : "先在浏览器里完成，再告诉我"}
+					className="rounded-md border border-border px-2.5 py-1 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+					onClick={() => onAnswer({ kind: "open-url", requestId: request.requestId })}
+				>
+					我已完成
+				</button>
+			</div>
+		</div>
 	);
 }

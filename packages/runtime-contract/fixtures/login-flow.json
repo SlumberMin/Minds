@@ -1,0 +1,89 @@
+{
+	"name": "login-flow",
+	"description": "An OAuth-style login: the runtime asks the host to send the user to a URL, then completes once the host confirms. Exercises the open-url interaction card, which was previously surfaced as a notice and left the flow waiting.",
+	"runtime": {
+		"id": "synthetic:demo",
+		"kind": "custom",
+		"displayName": "Synthetic Runtime",
+		"version": "0.1.0",
+		"source": "synthetic",
+		"capabilities": {
+			"streaming": true,
+			"toolCalls": true,
+			"interrupt": true,
+			"uiRequests": true,
+			"approvals": true,
+			"sessionList": false,
+			"subagents": true,
+			"modelSwitch": false
+		}
+	},
+	"steps": [
+		{
+			"kind": "emit",
+			"event": {
+				"type": "bound",
+				"session": {
+					"sessionId": "login-demo",
+					"cwd": null,
+					"title": "登录演示"
+				}
+			}
+		},
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "prompt",
+				"textContains": null
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "turn-started",
+				"turnId": "turn-login"
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "ui-requested",
+				"request": {
+					"kind": "open-url",
+					"requestId": "req-login",
+					"url": "https://example.com/oauth/authorize?client_id=minds&state=abc123",
+					"launchUrl": "http://127.0.0.1:1455/auth",
+					"instructions": "在浏览器里完成登录，然后回到这里点「我已完成」。"
+				}
+			}
+		},
+		{
+			"kind": "expect",
+			"match": {
+				"kind": "answer-ui",
+				"requestId": "req-login"
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "message-updated",
+				"messageId": "m-login",
+				"role": "assistant",
+				"patch": {
+					"replaceText": "登录成功，可以开始对话了。",
+					"status": "complete"
+				}
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "turn-yielded",
+				"turnId": "turn-login",
+				"status": "completed",
+				"usage": null
+			}
+		}
+	]
+}

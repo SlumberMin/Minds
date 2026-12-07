@@ -16,7 +16,12 @@ import { createReplayPort, parseEventScript } from "@minds/runtime-contract";
 import { isTauriHost, TauriRuntimePort } from "../../../bridge";
 import type { ApprovalMode } from "../../setup/model/wizard-state";
 import { savedApprovalMode } from "../../setup/model/wizard-store";
-import { demoEventScript, interactionsEventScript, markdownEventScript } from "./demo-script";
+import {
+	demoEventScript,
+	interactionsEventScript,
+	loginEventScript,
+	markdownEventScript,
+} from "./demo-script";
 
 let cached: RuntimePort | null = null;
 let cachedRuntimeId: string | null = null;
@@ -26,6 +31,7 @@ function selectedScript(): unknown {
 	const requested = new URLSearchParams(window.location.search).get("script");
 	if (requested === "interactions") return interactionsEventScript;
 	if (requested === "markdown") return markdownEventScript;
+	if (requested === "login") return loginEventScript;
 	return demoEventScript;
 }
 

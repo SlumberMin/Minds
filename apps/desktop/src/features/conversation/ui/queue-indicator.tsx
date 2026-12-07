@@ -20,6 +20,8 @@ export function queuedLabel(request: UiRequest): string {
 			return "提问";
 		case "form":
 			return "表单";
+		case "open-url":
+			return "登录";
 	}
 }
 

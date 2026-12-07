@@ -338,3 +338,26 @@ pub fn switch_model(
             message: error.to_string(),
         })
 }
+
+/// Begin an OAuth login.
+///
+/// The flow continues as `open-url` and `input` UI requests on the session, so
+/// the renderer must be watching them — that is why this takes a session id
+/// rather than opening a side channel.
+#[tauri::command]
+pub fn begin_login(
+    app: tauri::AppHandle,
+    session_id: String,
+    provider_id: String,
+) -> Result<(), SettingsRpcError> {
+    let sessions = app.state::<crate::session::SessionManager>();
+    sessions
+        .submit(
+            &session_id,
+            minds_runtime::domain::HostCommand::Login { provider_id },
+        )
+        .map_err(|error| SettingsRpcError {
+            code: "session".into(),
+            message: error.to_string(),
+        })
+}

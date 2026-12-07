@@ -145,6 +145,7 @@ pub fn run() {
             commands::settings::cache_settings,
             commands::settings::list_models,
             commands::settings::switch_model,
+            commands::settings::begin_login,
             commands::terminal::open_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,

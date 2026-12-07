@@ -235,6 +235,18 @@ pub enum UiRequest {
         html: String,
         timeout_ms: Option<i64>,
     },
+    /// Send the user to a URL to finish something (an OAuth consent, a device
+    /// login) and report back when they are done.
+    ///
+    /// A request rather than a notice: the runtime blocks until it is answered,
+    /// so a host that only shows the URL leaves the flow waiting forever.
+    OpenUrl {
+        request_id: UiRequestId,
+        url: String,
+        /// The shorter loopback address, when the runtime offers one.
+        launch_url: Option<String>,
+        instructions: Option<String>,
+    },
 }
 
 impl UiRequest {
@@ -246,7 +258,8 @@ impl UiRequest {
             | Self::Input { request_id, .. }
             | Self::Editor { request_id, .. }
             | Self::Ask { request_id, .. }
-            | Self::Form { request_id, .. } => request_id,
+            | Self::Form { request_id, .. }
+            | Self::OpenUrl { request_id, .. } => request_id,
         }
     }
 }
@@ -283,6 +296,10 @@ pub enum UiAnswer {
     Cancel {
         request_id: UiRequestId,
     },
+    /// The user finished what the URL asked for.
+    OpenUrl {
+        request_id: UiRequestId,
+    },
 }
 
 impl UiAnswer {
@@ -293,6 +310,7 @@ impl UiAnswer {
             | Self::Text { request_id, .. }
             | Self::Ask { request_id, .. }
             | Self::Form { request_id, .. }
+            | Self::OpenUrl { request_id }
             | Self::Cancel { request_id } => request_id,
         }
     }
@@ -350,6 +368,13 @@ pub enum HostCommand {
     /// Rename the session; the runtime stores the name in its file.
     Rename {
         name: String,
+    },
+    /// Start an OAuth login for a provider.
+    ///
+    /// The flow arrives as `open_url` and `input` requests, so it needs a live
+    /// session: the host answers those, and the login completes when they are.
+    Login {
+        provider_id: String,
     },
 }
 

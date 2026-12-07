@@ -131,12 +131,15 @@ pub fn translate_ui_request(
             message: text.text,
             code: Some("omp.editor-text".to_string()),
         },
-        // Login flows: surface the URL rather than opening a browser silently.
-        Wire::OpenUrl(url) => UiOutcome::Notice {
-            level: minds_runtime::domain::NoticeLevel::Info,
-            message: url.instructions.unwrap_or(url.url),
-            code: Some("omp.open-url".to_string()),
-        },
+        // A login flow: the runtime is blocked until the host says the user is
+        // done, so this is a request, not a notice. Exactly one URL is kept —
+        // `launchURL` is a short loopback alias for the same page.
+        Wire::OpenUrl(url) => UiOutcome::Request(UiRequest::OpenUrl {
+            request_id: url.id,
+            url: url.url,
+            launch_url: url.launch_url,
+            instructions: url.instructions,
+        }),
     }
 }
 
@@ -344,6 +347,35 @@ mod tests {
         assert_eq!(request_id, "req-1");
     }
 
+    /// A login URL is a **request**, not a notice: the runtime blocks until the
+    /// host says the user finished, so reporting it as a notice left the flow
+    /// waiting with nothing on screen to click.
+    #[test]
+    fn open_url_becomes_a_request_the_host_must_answer() {
+        let value = json!({
+            "type": "extension_ui_request",
+            "method": "open_url",
+            "id": "req-login",
+            "url": "https://example.com/login",
+            "launchUrl": "https://localhost:1455/auth",
+            "instructions": "在浏览器里完成登录"
+        });
+        match translate_ui_request(decode(value), &[]) {
+            UiOutcome::Request(UiRequest::OpenUrl {
+                request_id,
+                url,
+                launch_url,
+                instructions,
+            }) => {
+                assert_eq!(request_id, "req-login");
+                assert_eq!(url, "https://example.com/login");
+                assert_eq!(launch_url.as_deref(), Some("https://localhost:1455/auth"));
+                assert_eq!(instructions.as_deref(), Some("在浏览器里完成登录"));
+            }
+            other => panic!("expected an open-url request, got {other:?}"),
+        }
+    }
+
     #[test]
     fn presentation_frames_become_notices_without_cards() {
         for (method, extra) in [
@@ -356,7 +388,6 @@ mod tests {
                 json!({ "statusKey": "build", "statusText": "running" }),
             ),
             ("setTitle", json!({ "title": "New title" })),
-            ("open_url", json!({ "url": "https://example.com/login" })),
         ] {
             let mut value = json!({
                 "type": "extension_ui_request",

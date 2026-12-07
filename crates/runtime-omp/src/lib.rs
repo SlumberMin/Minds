@@ -827,6 +827,12 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
             })
             .map(|_| ())
             .map_err(|error| error.to_string()),
+        HostCommand::Login { provider_id } => client
+            .call(&omp_rpc::LoginCommand {
+                provider_id: provider_id.clone(),
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
         HostCommand::Rename { name } => client
             .call(&omp_rpc::SetSessionNameCommand { name: name.clone() })
             .map(|_| ())
@@ -856,6 +862,14 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
                     omp_rpc::ExtensionUiResponse::ValueUiResponse(omp_rpc::ValueUiResponse {
                         id: request_id.clone(),
                         value: value.clone(),
+                    })
+                }
+                // An `open_url` request is acknowledged once the user says they
+                // are done; the runtime treats the value as "proceed".
+                UiAnswer::OpenUrl { request_id } => {
+                    omp_rpc::ExtensionUiResponse::ValueUiResponse(omp_rpc::ValueUiResponse {
+                        id: request_id.clone(),
+                        value: "ok".to_string(),
                     })
                 }
                 UiAnswer::Confirm { request_id, value } => {
@@ -930,6 +944,16 @@ pub fn filter_user_arguments(extra: &[String]) -> (Vec<String>, Vec<String>) {
         }
     }
     (kept, removed)
+}
+
+/// Login providers the runtime knows about, with auth state.
+///
+/// Asked of the live client rather than read from config: whether a provider is
+/// authenticated is runtime state, and `models.yml` only says it exists.
+pub fn login_providers(client: &omp_rpc::Client) -> Result<Vec<omp_rpc::LoginProvider>, String> {
+    client
+        .call(&omp_rpc::GetLoginProvidersCommand {})
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

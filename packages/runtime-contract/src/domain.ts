@@ -169,6 +169,22 @@ export type UiRequest =
 			title: string;
 			html: string;
 			timeoutMs: number | null;
+	  }
+	/**
+	 * Send the user to a URL to finish something (an OAuth consent, a device
+	 * login) and report back that they are done.
+	 *
+	 * This is a request, not a notice: the runtime is blocked until it is
+	 * answered. Treating it as a notice left the login flow waiting with nothing
+	 * on screen to click.
+	 */
+	| {
+			kind: "open-url";
+			requestId: UiRequestId;
+			url: string;
+			/** The shorter loopback address, when the runtime offers one. */
+			launchUrl: string | null;
+			instructions: string | null;
 	  };
 
 /** One `ask` answer: exact option labels plus optional free text. */
@@ -192,6 +208,8 @@ export type UiAnswer =
 	 * string, a number, or a list of strings.
 	 */
 	| { kind: "form"; requestId: UiRequestId; data: Record<string, FormValue> }
+	/** The user finished what an `open-url` request asked for. */
+	| { kind: "open-url"; requestId: UiRequestId }
 	| { kind: "cancel"; requestId: UiRequestId };
 
 export interface ImageRef {

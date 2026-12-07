@@ -70,8 +70,17 @@ function asNullableNumber(value: unknown, path: string): number | null {
 }
 
 const CONFIDENCES = ["exact", "partial"] as const;
-const UI_KINDS = ["approval", "select", "confirm", "input", "editor", "ask", "form"] as const;
-const ANSWER_KINDS = ["choice", "confirm", "text", "ask", "form", "cancel"] as const;
+const UI_KINDS = [
+	"approval",
+	"select",
+	"confirm",
+	"input",
+	"editor",
+	"ask",
+	"form",
+	"open-url",
+] as const;
+const ANSWER_KINDS = ["choice", "confirm", "text", "ask", "form", "open-url", "cancel"] as const;
 const COMMAND_KINDS = ["prompt", "steer", "abort", "answer-ui", "switch-model"] as const;
 
 function parsePathAccess(value: unknown, path: string): PathAccess {
@@ -94,7 +103,12 @@ export function parseUiRequest(value: unknown, path = "request"): UiRequest {
 	const object = asObject(value, path);
 	const kind = asEnum(required(object, "kind", path), `${path}.kind`, UI_KINDS);
 	const requestId = asString(required(object, "requestId", path), `${path}.requestId`);
-	const title = asString(required(object, "title", path), `${path}.title`);
+	// `open-url` has no title: the runtime's only text for that flow is the
+	// instructions and the URL. Reading it up front made the whole script fail to
+	// parse, and a rejected script is silently ignored by the replay port — which
+	// looks exactly like "the feature does not work".
+	const title =
+		kind === "open-url" ? "" : asString(required(object, "title", path), `${path}.title`);
 
 	switch (kind) {
 		case "approval":
@@ -171,6 +185,19 @@ export function parseUiRequest(value: unknown, path = "request"): UiRequest {
 				html: asString(required(object, "html", path), `${path}.html`),
 				timeoutMs: asNullableNumber(required(object, "timeoutMs", path), `${path}.timeoutMs`),
 			};
+		case "open-url":
+			// No `title`: the card supplies its own heading, because the runtime's
+			// only text for this flow is the instructions and the URL itself.
+			return {
+				kind,
+				requestId,
+				url: asString(required(object, "url", path), `${path}.url`),
+				launchUrl: asNullableString(required(object, "launchUrl", path), `${path}.launchUrl`),
+				instructions: asNullableString(
+					required(object, "instructions", path),
+					`${path}.instructions`,
+				),
+			};
 	}
 }
 
@@ -197,6 +224,9 @@ export function parseUiAnswer(value: unknown, path = "answer"): UiAnswer {
 					(answer, index) => parseAskAnswer(answer, `${path}.answers[${index}]`),
 				),
 			};
+		case "open-url":
+			// An acknowledgement: the user finished what the URL asked for.
+			return { kind, requestId };
 		case "form": {
 			const data = asObject(required(object, "data", path), `${path}.data`);
 			return {
