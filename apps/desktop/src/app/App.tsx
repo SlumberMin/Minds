@@ -1,5 +1,6 @@
 import { useThemeStore, useThemeSync } from "@minds/ui";
 import { useEffect, useState } from "react";
+import { ApprovalBadge } from "../components/approval-badge";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
@@ -10,7 +11,11 @@ import { CommandPalette } from "../features/palette/ui/command-palette";
 import { useSessionListStore } from "../features/sessions/model/session-list-store";
 import { SessionList } from "../features/sessions/ui/session-list";
 import { installCommand } from "../features/setup/model/wizard-state";
-import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
+import {
+	savedApprovalMode,
+	setupCompleted,
+	useWizardStore,
+} from "../features/setup/model/wizard-store";
 import { SetupWizard } from "../features/setup/ui/setup-wizard";
 
 /** Demo session until the session index lands (Phase 2). */
@@ -127,9 +132,7 @@ export function App() {
 					</>
 				)}
 				<div className="ml-auto flex items-center gap-3">
-					<span className="text-2xs text-muted-foreground">
-						{completed ? "Runtime" : "首次设置"}
-					</span>
+					{completed && <ApprovalBadge mode={savedApprovalMode()} />}
 					<RuntimeStatusDot />
 					<ThemeSwitcher />
 				</div>
