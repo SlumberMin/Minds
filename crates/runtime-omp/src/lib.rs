@@ -21,6 +21,7 @@ use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent, StopRe
 
 pub mod approval;
 pub mod session_index;
+pub mod startup;
 pub mod translate;
 pub mod ui;
 
@@ -170,12 +171,48 @@ impl OmpAdapter {
 
         let descriptor = OmpLaunch::descriptor(version);
         let worker_descriptor = descriptor.clone();
+        let launch_executable_display = launch.executable.display().to_string();
         let worker = std::thread::Builder::new()
             .name("omp-runtime".into())
             .spawn(move || {
-                let result =
-                    omp_rpc::Client::spawn(launch.command(), omp_rpc::ClientOptions::default());
-                match result {
+                let executable = launch.executable.display().to_string();
+                let mut command = launch.command();
+                // OMP writes startup problems to stderr and can still exit 0, so
+                // the stream is captured and classified. Without this every
+                // failure looks like "the runtime stopped" with no reason, which
+                // is exactly what the user would have to guess at.
+                let spawned = command
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn();
+                let mut child = match spawned {
+                    Ok(child) => child,
+                    Err(error) => {
+                        let _ = event_tx.send(startup_notice(startup::classify_spawn_failure(
+                            &executable,
+                            &error.to_string(),
+                        )));
+                        let _ = event_tx.send(RuntimeEvent::Stopped {
+                            reason: StopReason::Crashed,
+                        });
+                        return;
+                    }
+                };
+
+                let stderr = child.stderr.take();
+                let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+                    let _ = child.kill();
+                    let _ = event_tx.send(startup_notice(startup::StartupProblem::Unknown {
+                        detail: "runtime closed its pipes".into(),
+                    }));
+                    let _ = event_tx.send(RuntimeEvent::Stopped {
+                        reason: StopReason::Crashed,
+                    });
+                    return;
+                };
+
+                match omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default()) {
                     Ok((client, frames)) => run_session(
                         client,
                         frames,
@@ -185,13 +222,21 @@ impl OmpAdapter {
                         shutdown_rx,
                     ),
                     Err(error) => {
-                        let _ = event_tx.send(RuntimeEvent::Notice {
-                            notice: minds_runtime::domain::Notice {
-                                level: minds_runtime::domain::NoticeLevel::Error,
-                                message: format!("无法启动 Runtime：{error}"),
-                                code: Some("omp.spawn".into()),
-                            },
-                        });
+                        // The handshake failed. Give the child a moment to flush
+                        // and exit, then read whatever it wrote to stderr.
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let stderr_text = stderr
+                            .map(|mut handle| {
+                                use std::io::Read;
+                                let mut buffer = String::new();
+                                let _ = handle.read_to_string(&mut buffer);
+                                buffer
+                            })
+                            .unwrap_or_default();
+                        let problem =
+                            startup::classify_startup_failure(&stderr_text, &error.to_string());
+                        let _ = event_tx.send(startup_notice(problem));
                         let _ = event_tx.send(RuntimeEvent::Stopped {
                             reason: StopReason::Crashed,
                         });
@@ -237,6 +282,17 @@ impl Drop for OmpAdapter {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+/// A startup failure as a user-facing notice: cause, then what to do.
+fn startup_notice(problem: startup::StartupProblem) -> RuntimeEvent {
+    RuntimeEvent::Notice {
+        notice: minds_runtime::domain::Notice {
+            level: minds_runtime::domain::NoticeLevel::Error,
+            message: problem.notice(),
+            code: Some("omp.startup".into()),
+        },
     }
 }
 
