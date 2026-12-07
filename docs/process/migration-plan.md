@@ -142,18 +142,18 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 
 > 2026-12-07 修订：首个公开版本只需 4.1 / 4.2 / 4.6（设置、Provider 与模型、权限可视化），其余条目发布后迭代。见 [ADR-0007](adr/0007-public-release-scope.md)。
 
-| #    | 任务                                                       | 来源                                                             |
-| ---- | ---------------------------------------------------------- | ---------------------------------------------------------------- |
-| 4.1  | 设置：读写走 `omp config`                                  | OMP CLI                                                          |
-| 4.2  | Provider 与模型：列表、切换、登录；`models.yml` 合并式写入 | OMP RPC + 移植 omp GUI `models-config.ts`                        |
-| 4.3  | MCP 服务器管理                                             | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8   |
-| 4.4  | Skills 管理                                                | OMP `omp skills`                                                 |
-| 4.5  | Agent / Harness 管理（文件即定义）                         | 参考 OMP Studio `omp-agent-definitions-adapter.ts`               |
-| 4.6  | 工具权限策略可视化                                         | OMP `approval-mode.md`                                           |
-| 4.7  | 用量图表                                                   | OMP RPC `get_session_stats` + ECharts                            |
-| 4.8  | 路径级 read/write/delete 三态规则表                        | [07](../research/07-mechanisms-to-adopt.md) C1（WorkBuddy 做法） |
-| 4.9  | 生命周期 hooks（事件 → 脚本 → JSON 裁决）                  | [07](../research/07-mechanisms-to-adopt.md) C4                   |
-| 4.10 | 技能渐进披露与技能自生产                                   | [07](../research/07-mechanisms-to-adopt.md) A1 / A4 / F3         |
+| #    | 任务                                               | 来源                                                             |
+| ---- | -------------------------------------------------- | ---------------------------------------------------------------- |
+| 4.1  | ✅ 设置：读写走 `omp config`                       | OMP CLI                                                          |
+| 4.2  | ◐ Provider 与模型：目录与列表已做（切换/登录待做） | OMP RPC + 移植 omp GUI `models-config.ts`                        |
+| 4.3  | MCP 服务器管理                                     | `.omp/mcp.json` / `~/.omp/agent/mcp.json`，合并式写入；风险 R8   |
+| 4.4  | Skills 管理                                        | OMP `omp skills`                                                 |
+| 4.5  | Agent / Harness 管理（文件即定义）                 | 参考 OMP Studio `omp-agent-definitions-adapter.ts`               |
+| 4.6  | ✅ 工具权限策略可视化                              | OMP `approval-mode.md`                                           |
+| 4.7  | 用量图表                                           | OMP RPC `get_session_stats` + ECharts                            |
+| 4.8  | 路径级 read/write/delete 三态规则表                | [07](../research/07-mechanisms-to-adopt.md) C1（WorkBuddy 做法） |
+| 4.9  | 生命周期 hooks（事件 → 脚本 → JSON 裁决）          | [07](../research/07-mechanisms-to-adopt.md) C4                   |
+| 4.10 | 技能渐进披露与技能自生产                           | [07](../research/07-mechanisms-to-adopt.md) A1 / A4 / F3         |
 
 ## 7. Phase 5 · 自动化与多 Runtime
 
