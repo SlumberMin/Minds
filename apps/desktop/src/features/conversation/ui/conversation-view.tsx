@@ -4,6 +4,7 @@ import { canAbort, useConversationStore } from "../model/conversation-store";
 import { FollowScroll } from "./follow-scroll";
 import { InteractionCard } from "./interaction-card";
 import { MessageItem, ToolCallItem } from "./message-item";
+import { QueueIndicator } from "./queue-indicator";
 
 function Composer() {
 	const [draft, setDraft] = useState("");
@@ -102,6 +103,7 @@ export function ConversationView() {
 	const phase = useConversationStore((state) => state.phase);
 	const error = useConversationStore((state) => state.error);
 	const stopReason = useConversationStore((state) => state.stopReason);
+	const pendingRequests = useConversationStore((state) => state.pendingRequests);
 	const request = useConversationStore(currentRequest);
 	const answer = useConversationStore((state) => state.answer);
 	const close = useConversationStore((state) => state.close);
@@ -170,6 +172,7 @@ export function ConversationView() {
 
 			{request && (
 				<div className="mb-3">
+					<QueueIndicator requests={pendingRequests} />
 					<InteractionCard key={request.requestId} request={request} onAnswer={answer} />
 				</div>
 			)}

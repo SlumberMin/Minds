@@ -2,6 +2,7 @@ import type { RuntimeEvent, UiRequest } from "@minds/runtime-contract";
 import { describe, expect, it } from "vitest";
 import {
 	type ConversationState,
+	currentRequest,
 	initialConversationState,
 	reduceConversation,
 	removeRequest,
@@ -130,5 +131,53 @@ describe("conversation reducer", () => {
 		expect(state.phase).toBe("idle");
 		expect(state.notices).toHaveLength(1);
 		expect(state.notices[0]?.message).toContain("mystery");
+	});
+});
+
+describe("request queue", () => {
+	const FIRST: UiRequest = {
+		kind: "confirm",
+		requestId: "r1",
+		title: "第一件事",
+		message: null,
+		timeoutMs: null,
+	};
+	const SECOND: UiRequest = {
+		kind: "confirm",
+		requestId: "r2",
+		title: "第二件事",
+		message: null,
+		timeoutMs: null,
+	};
+
+	it("keeps both requests and shows the first", () => {
+		const state = replay([
+			{ type: "ui-requested", request: FIRST },
+			{ type: "ui-requested", request: SECOND },
+		]);
+		expect(state.pendingRequests.map((request) => request.requestId)).toEqual(["r1", "r2"]);
+		expect(currentRequest(state)?.requestId).toBe("r1");
+	});
+
+	it("advances to the next request when one is answered", () => {
+		let state = replay([
+			{ type: "ui-requested", request: FIRST },
+			{ type: "ui-requested", request: SECOND },
+		]);
+		state = removeRequest(state, "r1");
+		expect(currentRequest(state)?.requestId).toBe("r2");
+		// Still busy: another request is waiting.
+		expect(state.phase).toBe("awaiting-input");
+	});
+
+	it("returns to streaming only when the queue is empty", () => {
+		let state = replay([
+			{ type: "ui-requested", request: FIRST },
+			{ type: "ui-requested", request: SECOND },
+		]);
+		state = removeRequest(state, "r1");
+		state = removeRequest(state, "r2");
+		expect(state.pendingRequests).toHaveLength(0);
+		expect(state.phase).toBe("streaming");
 	});
 });
