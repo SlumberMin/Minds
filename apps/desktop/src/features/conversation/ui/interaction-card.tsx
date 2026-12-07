@@ -201,14 +201,9 @@ function ApprovalBody({
 						{choice.label}
 					</button>
 				))}
-				<button
-					type="button"
-					disabled={busy}
-					className="ml-auto rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-					onClick={() => void onAnswer({ kind: "cancel", requestId: request.requestId })}
-				>
-					跳过
-				</button>
+				{/* No separate "skip": the runtime's own choices already include a
+				    denial for approvals, and a second way to refuse with a different
+				    answer shape would be ambiguous. */}
 			</div>
 		</>
 	);
