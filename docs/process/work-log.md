@@ -1150,3 +1150,25 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 ### 下一步
 
 - 长会话真机对比：窗口化前后流式补丁的 CPU 占用（预期 O(窗口) 而非 O(全量)）。
+
+## 2026-12-07（深夜续）：登录发起 / 列表自动刷新 / Git 写路径
+
+### 完成（commit 73d4108）
+
+- **OAuth 登录发起入口**：Rust 侧 `begin_login` 命令早已存在但前端零接线——这是上次审计遗漏的断点。`bridge/settings.ts` 新增 `beginLogin`；设置页登录区给「未认证且可用」的提供者加「登录」按钮（进行中互斥禁用），发起后提示到对话视图完成 `open-url`/`input` 步骤、完成后手动点刷新确认。状态不乐观更新：认证结果以 `login_providers` 查询为准。
+- **会话列表随切换自动刷新**：`SessionList` 订阅 conversation store 的 sessionId，变化即 `load()`——新建会话首个回合写盘后才出现在索引里，此前只能手动刷新。Biome 判该依赖「多余」属误报（值本身不被读取，变化才是触发器），行级 biome-ignore 带理由抑制。增量扫描（mtime/size 未变不重读）使额外刷新廉价。
+- **Git 写操作最小集**（3.5 从「写操作待做」推进）：
+  - `crates/git` 新增 `stage` / `unstage` / `commit`：与 `diff` 同一 workspace 前缀约定；空列表 no-op；空消息在 Rust 侧拒绝（headless 不能开编辑器）；commit 返回 `<短哈希> <主题>` 一行作为确认，不二次往返。
+  - 三个 Tauri 命令 + bridge 三个函数 + barrel 导出。
+  - `GitPanel` 从只读升级：行级「暂存/取消暂存」按钮，staged 非空时底部提交框（textarea + 提交数提示），错误行内显示；提交后清空消息、刷新状态，不乐观更新。**不做 discard/reset/force-push**——破坏性操作需要本面板没有的重审流。写操作经可选 props 注入，浏览器预览传 undefined 不渲染按钮（延续「不误调 invoke」原则）。
+  - live 探针 `crates/git/tests/live_write.rs`（3 个 `#[ignore]`，git 环境实测）：暂存→提交往返、unstage 保 worktree 编辑、空消息不触仓。全部通过。
+
+### 发现
+
+- `begin_login` 的 Rust 命令已在上批写好却没接前端——「命令存在 ≠ 已接入」，下批审计要加一条：对每个 Tauri 命令 grep 前端调用方。
+- GitPanel 原注释「写操作需 review 流程」与本批实现并不矛盾：stage/unstage 可逆、commit 是用户自己的话，恰好构成不需要额外确认流的最小安全集；超出这个集的部分仍然不做。
+
+### 下一步
+
+- 桌面真机：发起一次 OAuth（如 anthropic）走完整浏览器流程；在 git 面板暂存/提交一次核对摘要行。
+- 3.5 剩余：分支切换、discard、push 等破坏性/网络操作，需要独立设计确认流。

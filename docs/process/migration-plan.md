@@ -131,7 +131,7 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | 3.2  | ✅ 文件树与文件查看                                 | 新写                                              |
 | 3.3  | ✅ Monaco Editor（可编辑 + 保存；Diff Editor 待做） | 目标栈                                            |
 | 3.4  | ✅ 终端：xterm.js + Rust PTY                        | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
-| 3.5  | ◐ Git 只读状态与 Worktree 列表（写操作待做）        | OMP `omp worktree`；参考 OMP Studio `git-service` |
+| 3.5  | ◐ Git 暂存/取消暂存/提交已接入（分支切换、discard 等破坏性操作待做） | OMP `omp worktree`；参考 OMP Studio `git-service` |
 | 3.6  | ✅ Tauri 窗口材质（Mica 实测）+ Glass 降级          | 目标栈；对应风险 C3                               |
 | 3.7  | ✅ 文件级 checkpoint / undo                         | [07](../research/07-mechanisms-to-adopt.md) D1    |
 | 3.8  | 人设与记忆分层（SOUL / IDENTITY / USER / MEMORY）   | [07](../research/07-mechanisms-to-adopt.md) F4    |
