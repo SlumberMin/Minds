@@ -11,6 +11,9 @@
 | [0005](0005-vendor-official-rust-rpc-client.md) | Vendoring OMP 官方 Rust RPC 客户端               | 提议   | 2026-12-06 |
 | [0006](0006-engineering-standards.md)           | 工程规范基线                                     | 已采纳 | 2026-12-06 |
 | [0007](0007-public-release-scope.md)            | 公开发布的范围与单色视觉                         | 提议   | 2026-12-07 |
+| [0008](0008-correct-ui-request-shape.md)        | UI 请求形状修正                                  | 已接受 | 2026-12-07 |
+| [0009](0009-content-security-policy.md)         | 内容安全策略                                     | 已接受 | 2026-12-07 |
+| [0010](0010-liquid-glass-visual-direction.md)   | Liquid Glass 视觉方向（参考图优先 + 原生渲染）   | 已接受 | 2026-12-08 |
 
 ## 模板
 

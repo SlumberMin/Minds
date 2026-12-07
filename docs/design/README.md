@@ -78,6 +78,8 @@
 
 ## 7. 材质：Glass 分层
 
+> 2026-12-08 升级：本节是 CSS 降级档的基线；完整的三层材质系统（Liquid Glass / Standard / Smoke）、参考图研究与原生渲染路线见 [liquid-glass.md](liquid-glass.md) 与 [ADR-0010](../process/adr/0010-liquid-glass-visual-direction.md)。
+
 液态玻璃不是一句 `backdrop-filter: blur()`。它由五件事共同构成：**底色、模糊、边缘高光、柔和投影、透明度**，并且不同层级要有明显区别。
 
 | 层级          | 用途                           | 特征                                         |
