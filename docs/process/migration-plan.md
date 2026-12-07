@@ -172,10 +172,10 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | R1  | Windows 代码签名（OV 或 EV 证书）、macOS 公证        | 未签名的安装包会被 SmartScreen / Gatekeeper 拦截；证书流程提前启动 |
 | R2  | Runtime 托管下载（`managed` 来源）                   | 见 [ADR-0004](adr/0004-runtime-acquisition.md) 2026-12-07 修订     |
 | R3  | 自动更新（Tauri updater，签名校验）                  | 更新包与安装包同一签名链                                           |
-| R4  | 隐私与数据边界声明：读哪些目录、索引存哪、不上传什么 | README 与首次启动向导都要出现                                      |
+| R4  | ✅ 隐私与数据边界声明（README + 向导，逐条核对代码） | README 与首次启动向导都要出现                                      |
 | R5  | ◐ 崩溃与诊断：本地日志已做（诊断包导出待做）         | 若加遥测必须显式同意                                               |
 | R6  | 每周 `tauri build` 冒烟 job（三平台）                | 签名、打包问题提前暴露                                             |
-| R7  | 窗口最小尺寸、高 DPI、多显示器、键盘可达性验收       | 见 [设计总纲](../design/README.md) §12                             |
+| R7  | ◐ 最小尺寸/溢出已验收（高 DPI、多显示器、键盘待做）  | 见 [设计总纲](../design/README.md) §12                             |
 
 ## 8. 验证矩阵
 
