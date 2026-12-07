@@ -16,6 +16,7 @@ import { CommandPalette } from "../features/palette/ui/command-palette";
 import { useSessionListStore } from "../features/sessions/model/session-list-store";
 import { BranchTreeView } from "../features/sessions/ui/branch-tree-view";
 import { SessionList } from "../features/sessions/ui/session-list";
+import { SessionSearch } from "../features/sessions/ui/session-search";
 import { SettingsView } from "../features/settings/ui/settings-view";
 import { installCommand } from "../features/setup/model/wizard-state";
 import {
@@ -240,6 +241,22 @@ export function App() {
 									分支
 								</button>
 							</div>
+							{sidebarMode === "list" && (
+								<SessionSearch
+									onOpen={(id) => {
+										// A hit knows its session; the working directory comes from the
+										// index, so the list is asked rather than guessed.
+										const found = useSessionListStore
+											.getState()
+											.sessions.find((session) => session.id === id);
+										if (!found) return;
+										void switchTo(
+											{ sessionId: found.id, cwd: found.cwd, title: found.title },
+											runtimeId ?? "omp",
+										);
+									}}
+								/>
+							)}
 							{sidebarMode === "branches" && sessionId ? (
 								<div className="flex min-h-0 flex-1 flex-col">
 									<BranchTreeView

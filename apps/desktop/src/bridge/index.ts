@@ -38,8 +38,10 @@ export {
 	navigateTree,
 	readSessionHistory,
 	renameSession,
+	type SearchHit,
 	type SessionHistoryDto,
 	type SessionSummaryDto,
+	searchSessions,
 	sessionTree,
 } from "./sessions";
 export {

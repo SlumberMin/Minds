@@ -218,3 +218,46 @@ export async function renameSession(sessionId: string, name: string): Promise<vo
 		throw toError(error);
 	}
 }
+
+/** Mirror of `SearchHit` in crates/runtime-omp/src/search.rs. */
+export interface SearchHit {
+	sessionId: string;
+	entryId: string;
+	role: string;
+	excerpt: string;
+	/** Character offset of the match inside `excerpt`. */
+	matchAt: number;
+	timestamp: string | null;
+}
+
+/**
+ * Search every session transcript.
+ *
+ * A scan, not an index: the whole directory is small enough that a scan is
+ * imperceptible, and an index would go stale every time the runtime appends.
+ */
+export async function searchSessions(needle: string): Promise<SearchHit[]> {
+	try {
+		const raw = await invoke<unknown>("search_sessions", { needle });
+		if (!Array.isArray(raw)) throw new Error("search: expected an array");
+		return raw.map((entry, index) => {
+			const record = entry as Record<string, unknown>;
+			const text = (key: string): string => {
+				const field = record[key];
+				if (typeof field !== "string") throw new Error(`search[${index}].${key}`);
+				return field;
+			};
+			const at = record.matchAt;
+			return {
+				sessionId: text("sessionId"),
+				entryId: text("entryId"),
+				role: text("role"),
+				excerpt: text("excerpt"),
+				matchAt: typeof at === "number" ? at : 0,
+				timestamp: typeof record.timestamp === "string" ? record.timestamp : null,
+			};
+		});
+	} catch (error) {
+		throw toError(error);
+	}
+}

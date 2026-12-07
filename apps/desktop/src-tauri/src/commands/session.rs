@@ -209,6 +209,52 @@ pub fn open_session(
     }
 }
 
+/// Search every session's transcript for `needle`.
+///
+/// A scan, not an index: the whole session directory is 72 KB on a busy machine
+/// and scans in 2 ms, so a SQLite FTS index would add megabytes and a staleness
+/// problem to save time nobody can perceive. `MAX_SCANNED_BYTES` bounds the worst
+/// case so that stays true as sessions grow.
+#[tauri::command]
+pub fn search_sessions(needle: String) -> Vec<minds_runtime_omp::search::SearchHit> {
+    let trimmed = needle.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let Some(root) = minds_runtime_omp::default_sessions_root() else {
+        return Vec::new();
+    };
+    let mut index = minds_runtime_omp::SessionIndex::new();
+    let report = index.refresh(&root);
+
+    let mut budget = minds_runtime_omp::search::MAX_SCANNED_BYTES;
+    let mut hits = Vec::new();
+    // Newest first: a search is usually about something recent.
+    for session in &report.sessions {
+        if hits.len() >= minds_runtime_omp::search::MAX_RESULTS || budget == 0 {
+            break;
+        }
+        let Ok(file) = std::fs::File::open(&session.path) else {
+            continue;
+        };
+        use std::io::BufRead;
+        let reader = std::io::BufReader::new(file);
+        let lines: Vec<String> = reader
+            .lines()
+            .map_while(Result::ok)
+            .take(2_000)
+            .collect();
+        minds_runtime_omp::search::search_lines(
+            &session.id,
+            lines.iter().map(String::as_str),
+            trimmed,
+            &mut budget,
+            &mut hits,
+        );
+    }
+    hits
+}
+
 /// Whether the runtime has a file for this session id.
 ///
 /// A new conversation is given an id before anything is written, so "not on

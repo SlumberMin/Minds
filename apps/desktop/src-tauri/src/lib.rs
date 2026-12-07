@@ -108,6 +108,7 @@ pub fn run() {
             commands::session::navigate_tree,
             commands::session::fork_session,
             commands::session::rename_session,
+            commands::session::search_sessions,
             commands::workspace::add_workspace,
             commands::workspace::list_workspaces,
             commands::workspace::list_workspace_dir,
