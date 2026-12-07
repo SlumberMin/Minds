@@ -23,6 +23,9 @@ jobs:
       - run: bun run lint
       - run: bun run test
       - run: bun run build
+      # Design gates: no bare colour values in the shell page, and theme.css must
+      # stay in sync with the reviewable token list in docs/design/design-system.
+      - run: bun run check:design
 
   # Only the domain crates (crates/*) run here. The Tauri app crate needs the
   # built frontend and platform libraries; it is verified with `bun run tauri build`.

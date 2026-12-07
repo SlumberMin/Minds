@@ -10,6 +10,7 @@
 	],
 	"scripts": {
 		"dev": "bun run --filter @minds/desktop dev",
+		"dev:web": "bun run --filter @minds/desktop dev:web",
 		"build": "bun run --filter @minds/desktop build",
 		"tauri": "bun run --filter @minds/desktop tauri",
 		"typecheck": "bun run --workspaces --if-present typecheck",
@@ -17,11 +18,13 @@
 		"lint:fix": "biome check --write .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"check": "bun run typecheck && bun run lint && bun run test",
+		"check": "bun run typecheck && bun run lint && bun run test && bun run check:design",
 		"check:rust": "cargo fmt --all --check && cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings",
 		"test:rust": "cargo test --workspace --exclude minds-desktop",
 		"check:all": "bun run check && bun run check:rust && bun run test:rust",
-		"design:lint": "node scripts/design-lint-oklch.mjs"
+		"design:lint": "node scripts/design-lint-oklch.mjs",
+		"design:tokens": "node scripts/check-token-drift.mjs",
+		"check:design": "node scripts/design-lint-app.mjs && node scripts/check-token-drift.mjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.10",
