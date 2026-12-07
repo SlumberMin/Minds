@@ -169,7 +169,9 @@ pub fn probe(path: &Path, source: DiscoverySource) -> Option<RuntimeInfo> {
 /// Output is read only after the process has exited; `--version` output is a
 /// single short line, so it never fills the pipe buffer while we poll.
 fn run_version(path: &Path) -> std::io::Result<String> {
-    let mut child = Command::new(path)
+    let mut probe = Command::new(path);
+    crate::console::hide_window(&mut probe);
+    let mut child = probe
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

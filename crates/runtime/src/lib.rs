@@ -11,6 +11,7 @@
 
 pub mod adapter;
 pub mod backoff;
+pub mod console;
 pub mod discovery;
 pub mod domain;
 pub mod generation;

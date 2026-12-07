@@ -96,6 +96,9 @@ impl OmpLaunch {
     /// testable without spawning anything.
     pub fn command(&self) -> Command {
         let mut command = Command::new(&self.executable);
+        // A GUI binary launching a console program opens a window over the app
+        // unless this is set; the runtime is spawned often, so it was visible.
+        minds_runtime::console::hide_window(&mut command);
         command.args(["--mode", "rpc-ui"]);
         if let Some(provider) = &self.provider {
             command.args(["--provider", provider]);

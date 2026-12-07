@@ -60,7 +60,9 @@ impl std::fmt::Display for SettingsError {
 
 /// Run `omp config <args>` and return stdout.
 fn run(executable: &std::path::Path, args: &[&str]) -> Result<String, SettingsError> {
-    let output = Command::new(executable)
+    let mut command = Command::new(executable);
+    minds_runtime::console::hide_window(&mut command);
+    let output = command
         .arg("config")
         .args(args)
         // A settings read must never wait on a prompt.
@@ -194,7 +196,9 @@ pub struct ModelEntry {
 /// catalog includes built-ins and provider discovery, and `models.yml` is the
 /// user's overrides, not the list of what is available.
 pub fn models(executable: &std::path::Path) -> Result<Vec<ModelEntry>, SettingsError> {
-    let output = Command::new(executable)
+    let mut command = Command::new(executable);
+    minds_runtime::console::hide_window(&mut command);
+    let output = command
         .args(["models", "ls", "--json"])
         .env("CI", "1")
         .output()

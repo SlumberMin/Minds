@@ -1859,6 +1859,7 @@ dependencies = [
 name = "minds-git"
 version = "0.0.1"
 dependencies = [
+ "minds-runtime",
  "serde",
 ]
 

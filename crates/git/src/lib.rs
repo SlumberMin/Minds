@@ -92,7 +92,9 @@ impl std::fmt::Display for GitError {
 /// correct even when the path is a verbatim Windows path, and it makes the
 /// intent explicit at every call site.
 fn run(directory: &Path, args: &[&str]) -> Result<String, GitError> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    minds_runtime::console::hide_window(&mut command);
+    let output = command
         .arg("-C")
         .arg(strip_verbatim(directory))
         .args(args)
