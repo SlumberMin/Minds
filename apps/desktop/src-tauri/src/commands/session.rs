@@ -92,30 +92,44 @@ pub fn open_session(
         let _ = app.emit(RUNTIME_BATCH_EVENT, batch);
     });
 
-    let adapter: Box<dyn minds_runtime::RuntimeAdapter> = match runtime {
+    // The factory is what lets the supervisor restart a crashed runtime: the
+    // session manager only knows how to ask for a fresh adapter.
+    let factory: crate::session::AdapterFactory = match runtime {
         RuntimeChoice::Synthetic => {
-            let script = script.ok_or_else(|| RpcError::from("合成 Runtime 需要一份剧本".to_string()))?;
-            Box::new(SyntheticAdapter::new(script, Clock::Real))
+            let script =
+                script.ok_or_else(|| RpcError::from("合成 Runtime 需要一份剧本".to_string()))?;
+            Box::new(move || {
+                Ok(Box::new(SyntheticAdapter::new(script.clone(), Clock::Real))
+                    as Box<dyn minds_runtime::RuntimeAdapter>)
+            })
         }
         RuntimeChoice::Omp => {
-            let info = minds_runtime::locate()
-                .ok_or_else(|| RpcError::from("没有找到 OMP Runtime".to_string()))?;
-            let launch = minds_runtime_omp::OmpLaunch {
-                executable: info.path,
-                cwd: cwd.map(std::path::PathBuf::from),
-                provider: None,
-                model: None,
-                session_id: Some(session_id.clone()),
-                extra_args: Vec::new(),
-            };
-            let adapter = minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
-                .map_err(|error| RpcError::from(error.to_string()))?;
-            Box::new(adapter)
+            let session_id = session_id.clone();
+            let cwd = cwd.clone();
+            Box::new(move || {
+                let info = minds_runtime::locate().ok_or_else(|| {
+                    crate::session::SessionError::Runtime("没有找到 OMP Runtime".into())
+                })?;
+                let launch = minds_runtime_omp::OmpLaunch {
+                    // Passed explicitly: OMP's own default auto-approves writes.
+                    approval_mode: minds_runtime_omp::ApprovalMode::AlwaysAsk,
+                    executable: info.path.clone(),
+                    cwd: cwd.clone().map(std::path::PathBuf::from),
+                    provider: None,
+                    model: None,
+                    session_id: Some(session_id.clone()),
+                    extra_args: Vec::new(),
+                };
+                let adapter =
+                    minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
+                        .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
+                Ok(Box::new(adapter) as Box<dyn minds_runtime::RuntimeAdapter>)
+            })
         }
     };
 
     sessions
-        .open(session_id, adapter, sink, PumpConfig::default())
+        .open(session_id, factory, sink, PumpConfig::default())
         .map_err(RpcError::from)
 }
 

@@ -28,9 +28,37 @@ pub use session_index::{IndexReport, SessionIndex, SessionSummary, default_sessi
 
 pub use approval::{ApprovalEvidence, ClassifiedUiRequest, PendingToolCall};
 
+/// OMP's tool approval modes, verified against `cli/flag-tables.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalMode {
+    /// Ask for every tool call.
+    AlwaysAsk,
+    /// Ask once per tool + target, then remember within the session.
+    AlwaysAskCached,
+    /// Read freely, ask before writes.
+    Write,
+    /// Never ask.
+    Yolo,
+}
+
+impl ApprovalMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AlwaysAsk => "always-ask",
+            Self::AlwaysAskCached => "always-ask-cached",
+            Self::Write => "write",
+            Self::Yolo => "yolo",
+        }
+    }
+}
+
 /// How to launch the runtime.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OmpLaunch {
+    /// Tool approval mode. Passed explicitly: **OMP's own default does not ask**
+    /// (verified by running a write tool with no flag and receiving no approval
+    /// frame), so inheriting it would silently auto-approve writes.
+    pub approval_mode: ApprovalMode,
     /// Absolute path to the `omp` executable (resolved by `minds_runtime::locate`).
     pub executable: PathBuf,
     /// Working directory for the runtime process.
@@ -59,6 +87,7 @@ impl OmpLaunch {
         if let Some(session_id) = &self.session_id {
             command.args(["--session-id", session_id]);
         }
+        command.args(["--approval-mode", self.approval_mode.as_str()]);
         // Title generation costs an extra model call and the host shows its own.
         command.arg("--no-title");
         // The host renders its own MCP/skill management; the runtime must not
@@ -295,7 +324,7 @@ pub fn handle_frame(
                 // Every UI request must be answered or the runtime's tool call
                 // blocks forever. An outcome that needs a cancellation reports
                 // the id back so the caller can send it (risk R7).
-                let outcome = ui::translate_ui_request(request, translator.pending_calls());
+                let outcome = ui::translate_ui_request(request, &translator.pending_calls());
                 let (events, cancel) = ui::apply(translator, outcome);
                 if let Some(request_id) = cancel {
                     let _ = client.send(&omp_rpc::RpcInbound::ExtensionUiResponse(
@@ -371,6 +400,33 @@ fn notification_name(notification: &omp_rpc::RpcNotification) -> &'static str {
     }
 }
 
+/// Record every `toolCall` block an assistant message announces, so a later
+/// approval select can be associated with the call it belongs to.
+fn announce_message_tool_calls(
+    translator: &mut translate::Translator,
+    message: &omp_rpc::AgentMessage,
+) {
+    let omp_rpc::AgentMessage::Assistant(assistant) = message else {
+        return;
+    };
+    let Some(content) = &assistant.content else {
+        return;
+    };
+    for block in content {
+        let omp_rpc::AssistantContent::ToolCall(call) = block else {
+            continue;
+        };
+        let (Some(id), Some(name)) = (call.id.clone(), call.name.clone()) else {
+            continue;
+        };
+        translator.announce_tool_call(
+            id,
+            name,
+            call.arguments.clone().map(serde_json::Value::Object),
+        );
+    }
+}
+
 fn translate_agent_event(
     translator: &mut translate::Translator,
     event: omp_rpc::RpcAgentEvent,
@@ -408,6 +464,14 @@ fn translate_agent_event(
                 }
                 _ => Vec::new(),
             }
+        }
+        RpcAgentEvent::MessageStart(start) => {
+            // A real assistant message announces its tool calls up front, and
+            // that announcement — not the execution start — is what the approval
+            // arrives against. Without recording it here, every real approval
+            // would be classified `Partial`.
+            announce_message_tool_calls(translator, &start.message);
+            Vec::new()
         }
         RpcAgentEvent::ToolExecutionStart(start) => {
             translator
@@ -597,6 +661,7 @@ mod tests {
     fn the_command_uses_rpc_ui_not_rpc() {
         let launch = OmpLaunch {
             executable: std::path::PathBuf::from("omp"),
+            approval_mode: ApprovalMode::AlwaysAsk,
             cwd: None,
             provider: None,
             model: None,
@@ -621,6 +686,7 @@ mod tests {
     fn the_command_passes_provider_model_and_session() {
         let launch = OmpLaunch {
             executable: std::path::PathBuf::from("omp"),
+            approval_mode: ApprovalMode::AlwaysAsk,
             cwd: Some(std::path::PathBuf::from("/repo")),
             provider: Some("anthropic".into()),
             model: Some("claude".into()),
@@ -666,6 +732,7 @@ mod tests {
     fn a_missing_executable_fails_before_spawning() {
         let launch = OmpLaunch {
             executable: std::path::PathBuf::from("Z:/definitely/missing/omp"),
+            approval_mode: ApprovalMode::AlwaysAsk,
             cwd: None,
             provider: None,
             model: None,
@@ -676,6 +743,47 @@ mod tests {
             Ok(_) => panic!("must not spawn with a missing executable"),
             Err(error) => assert!(matches!(error, StartError::Spawn(_))),
         }
+    }
+
+    #[test]
+    fn the_command_always_states_an_approval_mode() {
+        // OMP's own default auto-approves writes (verified against the real
+        // runtime: a write tool ran with no approval frame). Inheriting that
+        // default would silently bypass every approval in Minds, so the flag is
+        // always passed, even for the ask modes that are OMP's own default.
+        for mode in [
+            ApprovalMode::AlwaysAsk,
+            ApprovalMode::AlwaysAskCached,
+            ApprovalMode::Write,
+            ApprovalMode::Yolo,
+        ] {
+            let launch = OmpLaunch {
+                approval_mode: mode,
+                executable: std::path::PathBuf::from("omp"),
+                cwd: None,
+                provider: None,
+                model: None,
+                session_id: None,
+                extra_args: Vec::new(),
+            };
+            let args: Vec<_> = launch
+                .command()
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            let position = args
+                .iter()
+                .position(|argument| argument == "--approval-mode")
+                .unwrap_or_else(|| panic!("--approval-mode must always be passed"));
+            assert_eq!(args[position + 1], mode.as_str());
+        }
+    }
+
+    #[test]
+    fn the_default_mode_asks_before_writing() {
+        // `write` is the product default in the setup wizard (ADR-0007): reads
+        // are free, writes need a human.
+        assert_eq!(ApprovalMode::Write.as_str(), "write");
     }
 
     #[test]

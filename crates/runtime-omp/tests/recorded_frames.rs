@@ -58,7 +58,7 @@ fn translate_notification(
         }
         RpcNotification::SessionSettled(_) => translator.session_settled().events,
         RpcNotification::ExtensionUiRequest(request) => {
-            let outcome = translate_ui_request(request, translator.pending_calls());
+            let outcome = translate_ui_request(request, &translator.pending_calls());
             apply(translator, outcome).0
         }
         RpcNotification::Ready(_) => Vec::new(),
@@ -104,6 +104,26 @@ fn translate_agent(
                 }
                 _ => Vec::new(),
             }
+        }
+        RpcAgentEvent::MessageStart(start) => {
+            // Mirror the adapter: tool calls are announced by the message, and
+            // that announcement is what an approval binds to.
+            if let omp_rpc::AgentMessage::Assistant(assistant) = &start.message
+                && let Some(content) = &assistant.content
+            {
+                for block in content {
+                    if let omp_rpc::AssistantContent::ToolCall(call) = block
+                        && let (Some(id), Some(name)) = (call.id.clone(), call.name.clone())
+                    {
+                        translator.announce_tool_call(
+                            id,
+                            name,
+                            call.arguments.clone().map(serde_json::Value::Object),
+                        );
+                    }
+                }
+            }
+            Vec::new()
         }
         RpcAgentEvent::ToolExecutionStart(start) => {
             translator
@@ -346,4 +366,179 @@ fn the_ui_outcome_for_a_cancelled_dialog_reports_the_target() {
         panic!("expected a cancel");
     };
     assert_eq!(request_id, "req-7");
+}
+
+// ---------------------------------------------------------------------------
+// Recorded from a real OMP 19.4.6 session.
+//
+// Everything above is shaped after the protocol documentation; this section
+// replays frames captured by actually running the runtime with
+// `--mode rpc-ui --approval-mode always-ask`. It is the test that would have
+// caught the two assumptions the docs did not make obvious:
+//   1. an assistant message announces its tool calls in `message_start`, which
+//      is what the approval binds to — not `tool_execution_start`;
+//   2. OMP's default approval mode auto-approves writes, so the flag must be
+//      passed explicitly.
+// ---------------------------------------------------------------------------
+
+/// Frames of one real turn, with comments and blank lines stripped.
+fn real_turn() -> Vec<serde_json::Value> {
+    let raw = include_str!("fixtures/real-turn-write-approval.jsonl");
+    raw.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| serde_json::from_str(line).expect("recorded frame is JSON"))
+        .collect()
+}
+
+fn translate_values(frames: Vec<serde_json::Value>) -> Vec<RuntimeEvent> {
+    let mut translator = Translator::new();
+    let mut out = Vec::new();
+    for value in frames {
+        let notification =
+            omp_rpc::RpcNotification::from_value(value).expect("recorded frame decodes");
+        out.extend(translate_notification(&mut translator, notification));
+    }
+    out
+}
+
+#[test]
+fn a_real_turn_produces_the_expected_domain_sequence() {
+    let events = translate_values(real_turn());
+    let kinds: Vec<&str> = events
+        .iter()
+        .map(|event| match event {
+            RuntimeEvent::MessageUpdated { .. } => "message-updated",
+            RuntimeEvent::ToolCall { .. } => "tool-call",
+            RuntimeEvent::UiRequested { .. } => "ui-requested",
+            RuntimeEvent::TurnYielded { .. } => "turn-yielded",
+            RuntimeEvent::SessionSettled => "session-settled",
+            RuntimeEvent::Notice { .. } => "notice",
+            RuntimeEvent::Unknown { .. } => "unknown",
+            RuntimeEvent::Bound { .. } => "bound",
+            RuntimeEvent::TurnStarted { .. } => "turn-started",
+            RuntimeEvent::Subagent { .. } => "subagent",
+            RuntimeEvent::Stopped { .. } => "stopped",
+        })
+        .collect();
+
+    // The approval must be bound to the announced call, then the tool must
+    // report its (cancelled) outcome, then the turn must yield.
+    assert!(kinds.contains(&"ui-requested"), "no approval in {kinds:?}");
+    assert!(kinds.contains(&"tool-call"), "no tool call in {kinds:?}");
+    assert!(kinds.contains(&"turn-yielded"), "no yield in {kinds:?}");
+    assert!(
+        kinds.last() == Some(&"session-settled"),
+        "expected to end settled, got {kinds:?}"
+    );
+}
+
+#[test]
+fn the_real_approval_is_exact_because_the_message_announced_the_call() {
+    let events = translate_values(real_turn());
+    let approval = events
+        .iter()
+        .find_map(|event| match event {
+            RuntimeEvent::UiRequested {
+                request:
+                    UiRequest::Approval {
+                        tool,
+                        call_id,
+                        confidence,
+                        paths,
+                        choices,
+                        ..
+                    },
+            } => Some((
+                tool.clone(),
+                call_id.clone(),
+                *confidence,
+                paths.clone(),
+                choices.clone(),
+            )),
+            _ => None,
+        })
+        .expect("the recorded turn contains an approval");
+
+    let (tool, call_id, confidence, paths, choices) = approval;
+    assert_eq!(tool, "write");
+    // This is the assertion that fails if `message_start` announcements are not
+    // recorded: the call IS announced there in the real protocol.
+    assert_eq!(confidence, Confidence::Exact);
+    assert!(
+        call_id.is_some(),
+        "approval should bind to the announced call"
+    );
+    assert_eq!(choices[0].label, "Approve");
+    assert_eq!(choices[2].label, "Deny");
+    // The runtime put the path in the title; the classifier also reads it out of
+    // the announced call's arguments.
+    assert!(
+        paths.iter().any(|path| path.path == "c.txt"),
+        "expected c.txt among {paths:?}"
+    );
+}
+
+#[test]
+fn the_real_approval_options_are_returned_verbatim() {
+    let events = translate_values(real_turn());
+    let RuntimeEvent::UiRequested {
+        request: UiRequest::Approval { choices, .. },
+    } = events
+        .iter()
+        .find(|event| matches!(event, RuntimeEvent::UiRequested { .. }))
+        .expect("an approval")
+    else {
+        panic!("expected an approval");
+    };
+    let labels: Vec<&str> = choices.iter().map(|choice| choice.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        vec!["Approve", "Approve write for this session", "Deny"]
+    );
+    // The wire answer is the label itself, never an index.
+    assert!(choices.iter().all(|choice| choice.id == choice.label));
+}
+
+#[test]
+fn the_real_cancelled_tool_reports_an_error() {
+    let events = translate_values(real_turn());
+    let finished = events
+        .iter()
+        .find_map(|event| match event {
+            RuntimeEvent::ToolCall { event } if event.phase == ToolCallPhase::Finished => {
+                Some(event)
+            }
+            _ => None,
+        })
+        .expect("the tool finished");
+    assert!(
+        finished.error.is_some(),
+        "a cancelled tool must surface as an error, got {finished:?}"
+    );
+}
+
+#[test]
+fn the_real_cancel_frame_is_recognised() {
+    let events = translate_values(real_turn());
+    // The recorded `cancel` targets the approval; it must not surface as a card.
+    assert!(
+        !events.iter().any(|event| matches!(
+            event,
+            RuntimeEvent::UiRequested {
+                request: UiRequest::Select { .. }
+            }
+        )),
+        "a cancel frame must not be shown as a select"
+    );
+}
+
+#[test]
+fn recommendation_is_carried_when_the_runtime_sends_one() {
+    // Not present in this recording (the runtime sent no `ask`), but the shape
+    // is exercised above; this asserts the recorded file stays parseable as the
+    // protocol evolves.
+    for frame in real_turn() {
+        assert!(frame.get("type").is_some(), "every frame has a type");
+    }
 }

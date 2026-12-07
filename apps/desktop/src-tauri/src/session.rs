@@ -13,7 +13,13 @@ use std::time::Duration;
 use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent};
 use minds_runtime::pump::{EventBatch, EventPump, PumpConfig};
 use minds_runtime::slots::{SessionSlots, SlotError};
+use minds_runtime::supervisor::{Supervisor, SupervisorAction};
 use minds_runtime::{RuntimeAdapter, ShutdownMode};
+
+/// Builds a fresh adapter. Called once on open and again after a crash, so the
+/// supervisor can restart a dead runtime without the session manager knowing
+/// which runtime it is.
+pub type AdapterFactory = Box<dyn Fn() -> Result<Box<dyn RuntimeAdapter>, SessionError> + Send>;
 
 /// Where a batch goes. The Tauri layer implements this as an `emit`.
 pub type BatchSink = Arc<dyn Fn(EventBatch) + Send + Sync>;
@@ -117,10 +123,11 @@ impl SessionManager {
     pub fn open(
         &self,
         session_id: String,
-        mut adapter: Box<dyn RuntimeAdapter>,
+        factory: AdapterFactory,
         sink: BatchSink,
         config: PumpConfig,
     ) -> Result<RuntimeDescriptor, SessionError> {
+        let mut adapter = factory()?;
         let descriptor = adapter.descriptor().clone();
         let events = adapter
             .take_events()
@@ -153,7 +160,7 @@ impl SessionManager {
         std::thread::Builder::new()
             .name(format!("session-{session_id}"))
             .spawn(move || {
-                pump_loop(events, adapter.as_mut(), control_rx, sink, config);
+                pump_loop(events, &mut adapter, control_rx, sink, config, factory);
                 manager.forget(&session_id);
             })
             .map_err(|error| SessionError::Runtime(format!("spawn session thread: {error}")))?;
@@ -204,19 +211,32 @@ impl Default for SessionManager {
     }
 }
 
-/// Owns the adapter for one session: drains events into the pump, flushes on
-/// the pump's cadence, and applies commands, acks and stop requests.
+/// Owns the adapter for one session: drains events into the pump, flushes on the
+/// pump's cadence, applies commands, and restarts a crashed runtime under the
+/// supervisor's policy.
+///
+/// A session only ends when the user stops it or the supervisor gives up. An
+/// accidental runtime exit is restarted with backoff, and the UI sees a notice
+/// either way, so a restart is never silent.
 fn pump_loop(
-    events: std::sync::mpsc::Receiver<RuntimeEvent>,
-    adapter: &mut dyn RuntimeAdapter,
+    mut events: std::sync::mpsc::Receiver<RuntimeEvent>,
+    adapter: &mut Box<dyn RuntimeAdapter>,
     controls: std::sync::mpsc::Receiver<Control>,
     sink: BatchSink,
     config: PumpConfig,
+    factory: AdapterFactory,
 ) {
     let mut pump = EventPump::with_config(config);
-    let mut open = true;
+    let mut supervisor = Supervisor::default();
+    let mut generation = match supervisor.start() {
+        SupervisorAction::Spawn { generation } => generation,
+        _ => 1,
+    };
+    let _ = supervisor.process_ready(1, generation);
+    let started_at = std::time::Instant::now();
+    let mut stopping = false;
 
-    while open {
+    'session: loop {
         while let Ok(control) = controls.try_recv() {
             match control {
                 Control::Command(command) => {
@@ -225,19 +245,19 @@ fn pump_loop(
                 Control::Ack(seq) => pump.ack(seq),
                 Control::Stop(mode) => {
                     let _ = adapter.shutdown(mode);
-                    open = false;
+                    stopping = true;
+                    break 'session;
                 }
             }
         }
 
-        // Drain whatever is available; the receiver's own buffer is unbounded,
-        // and the pump bounds growth by coalescing.
+        let mut crashed = false;
         loop {
             match events.try_recv() {
                 Ok(event) => pump.push(event),
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    open = false;
+                    crashed = true;
                     break;
                 }
             }
@@ -245,6 +265,58 @@ fn pump_loop(
 
         if let Some(batch) = pump.flush(std::time::Instant::now()) {
             sink(batch);
+        }
+
+        if crashed && !stopping {
+            // Deliver whatever the dead incarnation left behind before deciding.
+            while let Ok(event) = events.try_recv() {
+                pump.push(event);
+            }
+            if let Some(batch) = pump.flush(std::time::Instant::now()) {
+                sink(batch);
+            }
+
+            let action = supervisor.process_exited(1, started_at.elapsed());
+            match action {
+                SupervisorAction::RestartAfter { delay, generation: next } => {
+                    sink(restart_notice(delay));
+                    std::thread::sleep(delay);
+                    match factory() {
+                        Ok(mut fresh) => match fresh.take_events() {
+                            Some(receiver) => {
+                                events = receiver;
+                                *adapter = fresh;
+                                generation = next;
+                                let _ = supervisor.process_ready(1, generation);
+                                // A new process starts a new turn counter; the
+                                // UI keeps its transcript because message ids
+                                // come from the runtime and are unique per
+                                // process.
+                                continue 'session;
+                            }
+                            None => {
+                                sink(failure_notice("新进程没有事件流"));
+                                break 'session;
+                            }
+                        },
+                        Err(message) => {
+                            sink(failure_notice(&message.to_string()));
+                            break 'session;
+                        }
+                    }
+                }
+                SupervisorAction::GiveUp => {
+                    sink(failure_notice(
+                        "Runtime 连续多次启动失败，已停止自动重启。请手动重试。",
+                    ));
+                    break 'session;
+                }
+                _ => break 'session,
+            }
+        }
+
+        if stopping {
+            break 'session;
         }
 
         std::thread::sleep(Duration::from_millis(2));
@@ -260,6 +332,37 @@ fn pump_loop(
     let _ = adapter.shutdown(ShutdownMode::Force);
 }
 
+fn restart_notice(delay: Duration) -> EventBatch {
+    EventBatch {
+        seq: 0,
+        events: vec![RuntimeEvent::Notice {
+            notice: minds_runtime::domain::Notice {
+                level: minds_runtime::domain::NoticeLevel::Warning,
+                message: format!("Runtime 已退出，{} 毫秒后自动重启。", delay.as_millis()),
+                code: Some("runtime.restart".into()),
+            },
+        }],
+    }
+}
+
+fn failure_notice(message: &str) -> EventBatch {
+    EventBatch {
+        seq: 0,
+        events: vec![
+            RuntimeEvent::Notice {
+                notice: minds_runtime::domain::Notice {
+                    level: minds_runtime::domain::NoticeLevel::Error,
+                    message: message.to_string(),
+                    code: Some("runtime.restart-failed".into()),
+                },
+            },
+            RuntimeEvent::Stopped {
+                reason: minds_runtime::domain::StopReason::Crashed,
+            },
+        ],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +373,14 @@ mod tests {
             .join("../../../packages/runtime-contract/fixtures/demo-conversation.json");
         let raw = std::fs::read_to_string(path).expect("fixture readable");
         serde_json::from_str(&raw).expect("fixture parses")
+    }
+
+    /// A factory that rebuilds the same synthetic script on every call.
+    fn synthetic_factory() -> AdapterFactory {
+        Box::new(|| {
+            Ok(Box::new(SyntheticAdapter::new(script(), Clock::Instant))
+                as Box<dyn RuntimeAdapter>)
+        })
     }
 
     fn collector() -> (BatchSink, Arc<Mutex<Vec<EventBatch>>>) {
@@ -325,14 +436,14 @@ mod tests {
         manager
             .open(
                 "s1".into(),
-                Box::new(SyntheticAdapter::new(script(), Clock::Instant)),
+                synthetic_factory(),
                 sink.clone(),
                 config,
             )
             .expect("first open");
         let second = manager.open(
             "s1".into(),
-            Box::new(SyntheticAdapter::new(script(), Clock::Instant)),
+            synthetic_factory(),
             sink,
             config,
         );
@@ -348,7 +459,7 @@ mod tests {
         manager
             .open(
                 "s1".into(),
-                Box::new(SyntheticAdapter::new(script(), Clock::Instant)),
+                synthetic_factory(),
                 sink,
                 PumpConfig::default(),
             )
@@ -377,6 +488,65 @@ mod tests {
     }
 
     #[test]
+    fn a_crashing_runtime_is_restarted_and_reported() {
+        // crash-recovery.json ends with a `crash` fault, so the first event
+        // stream disconnects. The supervisor must restart it and tell the user,
+        // rather than the session silently dying.
+        let crash_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../packages/runtime-contract/fixtures/crash-recovery.json");
+        let raw = std::fs::read_to_string(crash_path).expect("fixture readable");
+        let script: EventScript = serde_json::from_str(&raw).expect("fixture parses");
+
+        let manager = SessionManager::new();
+        let (batches, store) = collector();
+        let factory: AdapterFactory = {
+            let script = script.clone();
+            Box::new(move || {
+                Ok(Box::new(SyntheticAdapter::new(script.clone(), Clock::Instant))
+                    as Box<dyn RuntimeAdapter>)
+            })
+        };
+
+        manager
+            .open("crashy".into(), factory, batches, PumpConfig::default())
+            .expect("open");
+        manager
+            .submit(
+                "crashy",
+                HostCommand::Prompt {
+                    text: "go".into(),
+                    images: vec![],
+                },
+            )
+            .expect("prompt");
+
+        // The restart notice is the observable proof that the supervisor acted.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut saw_restart = false;
+        while std::time::Instant::now() < deadline {
+            let seen = store
+                .lock()
+                .expect("batches")
+                .iter()
+                .flat_map(|batch| batch.events.iter())
+                .any(|event| {
+                    matches!(
+                        event,
+                        RuntimeEvent::Notice { notice }
+                            if notice.code.as_deref() == Some("runtime.restart")
+                    )
+                });
+            if seen {
+                saw_restart = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(saw_restart, "a crash must restart and report");
+        manager.close("crashy").expect("close");
+    }
+
+    #[test]
     fn submitting_to_an_unknown_session_fails() {
         let manager = SessionManager::new();
         assert_eq!(
@@ -392,7 +562,7 @@ mod tests {
         manager
             .open(
                 "s1".into(),
-                Box::new(SyntheticAdapter::new(script(), Clock::Instant)),
+                synthetic_factory(),
                 sink.clone(),
                 PumpConfig::default(),
             )
@@ -404,7 +574,7 @@ mod tests {
         loop {
             let result = manager.open(
                 "s1".into(),
-                Box::new(SyntheticAdapter::new(script(), Clock::Instant)),
+                synthetic_factory(),
                 sink.clone(),
                 PumpConfig::default(),
             );

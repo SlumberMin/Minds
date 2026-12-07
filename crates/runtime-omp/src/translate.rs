@@ -37,6 +37,13 @@ pub struct Translator {
     next_turn: u64,
     /// Tools already started, so a late "start" is not re-announced.
     started: Vec<ToolCallId>,
+    /// Calls that announced themselves and may still be awaiting an approval.
+    ///
+    /// OMP starts the tool *before* it asks (verified on a real `write` turn:
+    /// `tool_execution_start` precedes the approval `select`), so removing a
+    /// call from `pending` on start would make every real approval `Partial`.
+    /// The list is cleared when the tool actually finishes.
+    awaiting_approval: Vec<PendingToolCall>,
 }
 
 impl Translator {
@@ -59,7 +66,11 @@ impl Translator {
     /// one approval bind to the wrong call.
     pub fn announce_tool_call(&mut self, call_id: ToolCallId, tool: String, input: Option<Value>) {
         let known = self.started.contains(&call_id)
-            || self.pending.iter().any(|call| call.call_id == call_id);
+            || self.pending.iter().any(|call| call.call_id == call_id)
+            || self
+                .awaiting_approval
+                .iter()
+                .any(|call| call.call_id == call_id);
         if known {
             return;
         }
@@ -72,7 +83,8 @@ impl Translator {
 
     /// Classify a `select` request, promoting it to an approval when it matches.
     pub fn select(&self, frame: &SelectFrame) -> Translated {
-        let classified = approval::classify_select(frame, &self.pending);
+        // Both lists: OMP starts the tool before asking for approval.
+        let classified = approval::classify_select(frame, &self.pending_calls());
         Translated {
             events: vec![RuntimeEvent::UiRequested {
                 request: classified.request,
@@ -129,7 +141,17 @@ impl Translator {
     /// A tool actually began executing. Announces it to the UI and stops
     /// treating the call as pending, so a later approval cannot bind to it.
     pub fn tool_started(&mut self, call_id: &str, tool: &str, args: Option<Value>) -> Translated {
-        self.pending.retain(|call| call.call_id != call_id);
+        // Keep the call eligible for an approval that has not arrived yet, and
+        // replace its arguments: the announced ones are a streaming partial
+        // (`{"path": ""}` was observed on a real turn), while the start frame
+        // carries the complete, parsed arguments.
+        if let Some(index) = self.pending.iter().position(|call| call.call_id == call_id) {
+            let mut call = self.pending.remove(index);
+            if args.is_some() {
+                call.input = args.clone();
+            }
+            self.awaiting_approval.push(call);
+        }
         self.started.push(call_id.to_owned());
         Translated {
             events: vec![RuntimeEvent::ToolCall {
@@ -173,6 +195,8 @@ impl Translator {
         is_error: bool,
     ) -> Translated {
         self.started.retain(|id| id != call_id);
+        self.awaiting_approval
+            .retain(|call| call.call_id != call_id);
         let (output, exit_code) = summarise_tool_result(result);
         Translated {
             events: vec![RuntimeEvent::ToolCall {
@@ -235,9 +259,15 @@ impl Translator {
         }
     }
 
-    /// Outstanding announced tool calls, in announcement order.
-    pub fn pending_calls(&self) -> &[PendingToolCall] {
-        &self.pending
+    /// Calls an approval may bind to: announced but not yet finished.
+    ///
+    /// Returns both announced-but-not-started calls and started-but-not-finished
+    /// ones, because OMP asks for approval after starting the tool. The order is
+    /// announcement order, which is what "earliest matching call" means.
+    pub fn pending_calls(&self) -> Vec<PendingToolCall> {
+        let mut all = self.awaiting_approval.clone();
+        all.extend(self.pending.iter().cloned());
+        all
     }
 }
 
@@ -383,11 +413,40 @@ mod tests {
     }
 
     #[test]
-    fn a_started_call_no_longer_binds_to_a_later_approval() {
+    fn a_started_call_still_binds_to_a_late_approval() {
+        // Verified against the real runtime: OMP emits `tool_execution_start`
+        // *before* the approval `select`, because the tool is what asks. A call
+        // dropped at start would make every real approval `Partial`.
+        let mut translator = Translator::new();
+        translator.announce_tool_call(
+            "call-1".into(),
+            "write".into(),
+            Some(json!({ "path": "c.txt" })),
+        );
+        translator.tool_started("call-1", "write", None);
+
+        let translated = translator.select(&select_frame("Allow tool: write"));
+        let RuntimeEvent::UiRequested {
+            request:
+                UiRequest::Approval {
+                    confidence,
+                    call_id,
+                    ..
+                },
+        } = &translated.events[0]
+        else {
+            panic!("expected approval");
+        };
+        assert_eq!(*confidence, minds_runtime::domain::Confidence::Exact);
+        assert_eq!(call_id.as_deref(), Some("call-1"));
+    }
+
+    #[test]
+    fn a_finished_call_no_longer_binds_to_an_approval() {
         let mut translator = Translator::new();
         translator.announce_tool_call("call-1".into(), "shell".into(), Some(json!({})));
         translator.tool_started("call-1", "shell", None);
-        assert!(translator.pending_calls().is_empty());
+        translator.tool_finished("call-1", "shell", None, false);
 
         let translated = translator.select(&select_frame("Allow tool: shell"));
         let RuntimeEvent::UiRequested {
