@@ -2,7 +2,7 @@ import { useThemeStore, useThemeSync } from "@minds/ui";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { isTauriHost, windowMaterial } from "../bridge";
 import { ApprovalBadge } from "../components/approval-badge";
-import { ModelBadge } from "../components/model-badge";
+import { ModelPicker } from "../components/model-picker";
 import { NavRail, type View } from "../components/nav-rail";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
@@ -213,7 +213,7 @@ export function App() {
 						</>
 					)}
 					<div className="ml-auto flex items-center gap-3">
-						{completed && <ModelBadge model={model} />}
+						{completed && <ModelPicker sessionId={sessionId} model={model} />}
 						{completed && <ApprovalBadge mode={savedApprovalMode()} />}
 						<RuntimeStatusDot />
 						<ThemeSwitcher />

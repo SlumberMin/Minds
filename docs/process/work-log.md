@@ -1095,3 +1095,24 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 - 若后续要做「权威统计」面板（消息数、工具调用数、上下文占用、模型分布），再扩展 RuntimeAdapter 请求-响应契约，
   把 `get_session_stats` / `get_session_lease` 一起接上，避免两次改契约。
 - 桌面真机：跑几个回合看趋势柱与缓存命中比例是否符合直觉；浏览器 dev:web 无 Runtime，只能看空态。
+
+## 2026-12-07 · 4.2 模型选择器（发布闭环收口）
+
+### 完成
+
+- `switchModel` 此前只有 bridge 导出、UI 零调用；新增 `components/model-picker.tsx` 替换顶栏只读徽章：
+  点击展开玻璃下拉，搜索（名称/id/selector/provider）、按 provider 分组、标记当前模型，会话级切换。
+- 纯函数 `model-picker-model.ts`（过滤/分组/当前判定）+ 4 个单测；前端共 276 测试。
+- 切换不乐观更新徽章：等 Runtime 的 `model_changed` 事件从 conversation store 更新，避免失败时显示假状态。
+- 浏览器预览下提示不切换本机模型，不误调 `invoke`；Escape 与外部点击均可关闭。
+
+### 发现
+
+- `switchModel` 是会话级操作（需要 sessionId），所以选择器放在顶栏而非设置页；设置页的 `ModelList` 只做目录展示。
+- 顶栏 `ModelBadge` 此前已满足「显示当前模型」，4.2 真正缺的是切换入口，不是展示。
+- Biome 禁止 `autoFocus`，改为打开时 `useRef.current?.focus()`，保留体验且过 lint。
+
+### 下一步
+
+- 桌面真机：切换后确认新会话使用所选模型，且 `model_changed` 让徽章同步；浏览器只能验证下拉渲染与关闭行为。
+- 发布闭环的功能项至此齐备；剩余为行政流程（R1 签名/公证）与 R7 高 DPI、多显示器验收。

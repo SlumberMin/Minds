@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from "react";
+import { isTauriHost, type ModelEntry, modelsSnapshot, switchModel } from "../bridge";
+import { ModelBadge } from "./model-badge";
+import { type CurrentModel, filterModels, groupModels, isCurrent } from "./model-picker-model";
+
+/**
+ * Header model picker. Switching is scoped to the open session, so the model
+ * changes for the transcript the user is reading — not as a global default.
+ * The runtime confirms the change with `model_changed`, which updates the
+ * badge from the conversation store; we do not optimistically edit it here.
+ */
+export function ModelPicker({
+	sessionId,
+	model,
+}: {
+	sessionId: string | null;
+	model: CurrentModel | null;
+}) {
+	const [open, setOpen] = useState(false);
+	const [models, setModels] = useState<ModelEntry[]>([]);
+	const [query, setQuery] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
+	const searchRef = useRef<HTMLInputElement>(null);
+
+	useEffect(() => {
+		if (!open || !isTauriHost) return;
+		let cancelled = false;
+		setLoaded(false);
+		void modelsSnapshot()
+			.then((list) => {
+				if (cancelled) return;
+				setModels(list);
+				setError(null);
+				setLoaded(true);
+			})
+			.catch((failure: unknown) => {
+				if (cancelled) return;
+				setError(failure instanceof Error ? failure.message : String(failure));
+				setLoaded(true);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [open]);
+
+	useEffect(() => {
+		if (!open) return;
+		searchRef.current?.focus();
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape") setOpen(false);
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [open]);
+
+	const select = async (entry: ModelEntry) => {
+		if (!sessionId || !isTauriHost) return;
+		setBusy(true);
+		setError(null);
+		try {
+			await switchModel(sessionId, entry.provider, entry.id);
+			setOpen(false);
+		} catch (failure) {
+			setError(failure instanceof Error ? failure.message : String(failure));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const groups = groupModels(filterModels(models, query));
+
+	return (
+		<div className="relative shrink-0">
+			<button
+				type="button"
+				aria-expanded={open}
+				title={sessionId ? "切换当前会话的模型" : "先打开一个会话"}
+				className="rounded-md hover:bg-accent/60"
+				onClick={() => setOpen((value) => !value)}
+			>
+				<ModelBadge model={model} />
+				<span className="ml-0.5 text-2xs text-muted-foreground">▾</span>
+			</button>
+			{open && (
+				<>
+					<div className="fixed inset-0 z-40" aria-hidden="true" onClick={() => setOpen(false)} />
+					<div
+						role="dialog"
+						aria-modal="true"
+						aria-label="选择模型"
+						className="glass-modal absolute top-full right-0 z-50 mt-1 w-80 rounded-xl border border-border p-2 shadow-lg"
+					>
+						<input
+							ref={searchRef}
+							type="search"
+							aria-label="搜索模型"
+							placeholder="搜索模型…"
+							value={query}
+							onChange={(event) => setQuery(event.target.value)}
+							className="mb-2 w-full rounded-md border border-border bg-background px-2 py-1 text-2xs outline-none focus:border-ring"
+						/>
+						{!isTauriHost && (
+							<p className="px-1 py-2 text-2xs text-muted-foreground">
+								浏览器预览不切换本机 OMP 的模型。
+							</p>
+						)}
+						{isTauriHost && !loaded && (
+							<p className="px-1 py-2 text-2xs text-muted-foreground">正在读取模型…</p>
+						)}
+						{error && (
+							<p role="alert" className="px-1 py-2 text-2xs text-foreground">
+								{error}
+							</p>
+						)}
+						{isTauriHost && loaded && groups.length === 0 && (
+							<p className="px-1 py-2 text-2xs text-muted-foreground">没有匹配的模型。</p>
+						)}
+						<div className="max-h-72 overflow-y-auto">
+							{groups.map((group) => (
+								<div key={group.provider} className="mb-1">
+									<p className="px-1 py-0.5 font-mono text-2xs text-muted-foreground">
+										{group.provider}
+									</p>
+									{group.models.map((entry) => (
+										<button
+											key={entry.selector}
+											type="button"
+											disabled={busy || !sessionId || !isTauriHost}
+											className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-2xs hover:bg-accent disabled:opacity-40"
+											onClick={() => void select(entry)}
+										>
+											<span className="min-w-0 flex-1 truncate">{entry.name || entry.id}</span>
+											{isCurrent(model, entry) && (
+												<span className="shrink-0 text-muted-foreground">当前</span>
+											)}
+										</button>
+									))}
+								</div>
+							))}
+						</div>
+					</div>
+				</>
+			)}
+		</div>
+	);
+}
