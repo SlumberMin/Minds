@@ -74,14 +74,15 @@ pub fn run() {
             // whichever session the user opens first.
             app.manage(commands::session::warm_omp());
 
-            // Fetch the settings schema in the background: it costs ~750 ms
-            // (it boots Node), and the settings page must open instantly.
-            std::thread::spawn(|| {
-                let _ = minds_runtime_omp::settings::list(
-                    &minds_runtime::locate()
-                        .map(|info| info.path)
-                        .unwrap_or_default(),
-                );
+            // Warm the settings cache in the background: the probe costs ~750 ms
+            // (it boots Node), and the settings page must open instantly. This
+            // is the full `warm_settings` path — schema written to disk and the
+            // in-memory cache filled — not a bare `settings::list` whose result
+            // would be thrown away, which is what made the first settings visit
+            // pay the whole cost anyway.
+            let warm_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = commands::settings::warm_settings(warm_handle).await;
             });
 
             // Reopen the folders from the previous run. Restoring before the

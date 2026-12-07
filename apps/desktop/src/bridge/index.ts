@@ -26,6 +26,7 @@ export {
 	type ModelEntry,
 	modelsSnapshot,
 	type SettingEntry,
+	saveDiagnostics,
 	setSetting,
 	settingsSnapshot,
 	switchModel,

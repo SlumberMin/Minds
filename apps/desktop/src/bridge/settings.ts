@@ -247,3 +247,21 @@ export async function diagnosticsReport(): Promise<string> {
 		throw toError(error);
 	}
 }
+
+/**
+ * Write the diagnostics report into the given directory as
+ * `minds-diagnostics.txt`; resolves to the full path for display.
+ *
+ * The directory comes from the shell's own folder dialog — the shell decides
+ * where, this function only writes.
+ */
+export async function saveDiagnostics(directory: string): Promise<string> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("save_diagnostics", { directory });
+	} catch (error) {
+		throw toError(error);
+	}
+	if (typeof raw !== "string") throw new Error("save diagnostics: expected a path");
+	return raw;
+}

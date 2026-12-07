@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { diagnosticsPath, diagnosticsReport, isTauriHost } from "../../../bridge";
+import { saveDiagnostics } from "../../../bridge/settings";
 
 /**
  * Where the log is.
@@ -10,6 +11,9 @@ import { diagnosticsPath, diagnosticsReport, isTauriHost } from "../../../bridge
 export function DiagnosticsSection() {
 	const [path, setPath] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const [savedPath, setSavedPath] = useState<string | null>(null);
+	const [saveFailed, setSaveFailed] = useState(false);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -57,8 +61,42 @@ export function DiagnosticsSection() {
 				>
 					复制诊断信息
 				</button>
+				{isTauriHost && (
+					<button
+						type="button"
+						disabled={saving}
+						className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+						onClick={() => {
+							void (async () => {
+								setSaving(true);
+								try {
+									// Dynamic import keeps the browser preview from touching the
+									// dialog plugin at all, same as the workspace folder picker.
+									const { open } = await import("@tauri-apps/plugin-dialog");
+									const directory = await open({ directory: true, multiple: false });
+									if (typeof directory !== "string") return;
+									setSavedPath(await saveDiagnostics(directory));
+									setSaveFailed(false);
+								} catch {
+									setSaveFailed(true);
+									setSavedPath(null);
+								} finally {
+									setSaving(false);
+								}
+							})();
+						}}
+					>
+						{saving ? "保存中…" : "保存报告…"}
+					</button>
+				)}
 				{copied && <span className="text-2xs text-muted-foreground">已复制</span>}
 			</div>
+			{savedPath && (
+				<p className="mt-1.5 font-mono text-2xs break-all text-muted-foreground">
+					已保存：{savedPath}
+				</p>
+			)}
+			{saveFailed && <p className="mt-1.5 text-2xs text-destructive">报告保存失败。</p>}
 		</section>
 	);
 }
