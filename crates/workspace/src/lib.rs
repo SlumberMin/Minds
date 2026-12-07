@@ -152,6 +152,21 @@ impl WorkspaceRegistry {
             .ok_or(WorkspaceError::UnknownWorkspace)
     }
 
+    /// Every root, for persistence. Absolute paths never leave the shell, so
+    /// this is deliberately not part of any command surface.
+    pub fn roots(&self) -> Vec<PathBuf> {
+        self.roots.values().cloned().collect()
+    }
+
+    /// Re-add directories saved by a previous run.
+    ///
+    /// Failures are skipped rather than propagated: a folder can be deleted,
+    /// renamed, or live on an unmounted drive, and one missing entry must not
+    /// stop the others from opening. Returns how many were restored.
+    pub fn restore(&mut self, roots: &[PathBuf]) -> usize {
+        roots.iter().filter(|root| self.add(root).is_ok()).count()
+    }
+
     /// List one directory. `relative` is workspace-relative; empty means root.
     pub fn list_dir(&self, id: &str, relative: &str) -> Result<DirListing, WorkspaceError> {
         let root = self.root(id)?;
@@ -362,6 +377,37 @@ mod tests {
     fn adding_a_directory_yields_an_opaque_id_and_a_name() {
         let (_dir, _registry, id) = temp_workspace("add");
         assert!(id.starts_with("ws-"));
+    }
+
+    /// A restart must bring the user's folders back: the alternative is making
+    /// them pick the same directory again on every launch.
+    #[test]
+    fn roots_survive_a_round_trip_through_restore() {
+        let (dir, registry, _id) = temp_workspace("restore");
+        let saved = registry.roots();
+        assert_eq!(saved.len(), 1);
+
+        let mut fresh = WorkspaceRegistry::new();
+        assert_eq!(fresh.restore(&saved), 1);
+        assert_eq!(fresh.list().len(), 1);
+        assert_eq!(
+            fresh.root(&fresh.list()[0].id).unwrap(),
+            dir.canonicalize().unwrap()
+        );
+    }
+
+    /// A folder that vanished must not take the rest of the list with it.
+    #[test]
+    fn restore_skips_roots_that_no_longer_exist() {
+        let (dir, registry, _id) = temp_workspace("restore-missing");
+        let saved = registry.roots();
+        let missing = dir.join("deleted");
+        let mut roots = saved.clone();
+        roots.insert(0, missing);
+
+        let mut fresh = WorkspaceRegistry::new();
+        assert_eq!(fresh.restore(&roots), 1, "only the surviving root counts");
+        assert_eq!(fresh.list().len(), 1);
     }
 
     #[test]

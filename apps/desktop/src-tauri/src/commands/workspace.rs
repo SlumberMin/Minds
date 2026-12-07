@@ -4,7 +4,7 @@
 //! absolute root stays in `minds_workspace` behind this command surface
 //! (migration plan 3.1, "no-path read model").
 
-use tauri::State;
+use tauri::{Manager, State};
 
 use minds_workspace::{DirListing, Workspace, WorkspaceError, WorkspaceRegistry};
 
@@ -51,13 +51,28 @@ impl From<Workspace> for WorkspaceDto {
 }
 
 /// Register a directory as a workspace. Returns the opaque handle.
+///
+/// The path is also remembered in the shell's settings file, so the folder is
+/// still open the next time the app starts.
 #[tauri::command]
 pub fn add_workspace(
+    app: tauri::AppHandle,
     registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
     path: String,
 ) -> Result<WorkspaceDto, WorkspaceRpcError> {
-    let mut registry = registry.lock().expect("workspace registry lock");
-    let workspace = registry.add(std::path::Path::new(&path))?;
+    let workspace = {
+        let mut registry = registry.lock().expect("workspace registry lock");
+        registry.add(std::path::Path::new(&path))?
+    };
+
+    // Best effort: a read-only config directory must not stop the folder from
+    // being usable for this session.
+    if let Ok(directory) = app.path().app_config_dir() {
+        let mut settings = crate::settings::ShellSettings::load(&directory);
+        settings.remember(std::path::Path::new(&path));
+        let _ = settings.save(&directory);
+    }
+
     Ok(workspace.into())
 }
 

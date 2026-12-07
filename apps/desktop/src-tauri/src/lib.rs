@@ -6,6 +6,9 @@
 
 mod commands;
 mod session;
+mod settings;
+
+use tauri::Manager;
 
 pub fn run() {
     // Warm discovery while the window is still being created. The probe spawns
@@ -21,6 +24,21 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // Reopen the folders from the previous run. Restoring before the
+            // first `list_workspaces` is what makes the workspace view show
+            // something instead of asking for a directory again.
+            let directory = app.path().app_config_dir().ok();
+            let saved = directory
+                .as_deref()
+                .map(settings::ShellSettings::load)
+                .unwrap_or_default();
+            let registry = app.state::<std::sync::Mutex<minds_workspace::WorkspaceRegistry>>();
+            if let Ok(mut registry) = registry.lock() {
+                registry.restore(&saved.workspace_roots());
+            }
+            Ok(())
+        })
         .manage(session::SessionManager::new())
         .manage(std::sync::Mutex::new(minds_workspace::WorkspaceRegistry::new()))
         .manage(std::sync::Mutex::new(minds_terminal::TerminalRegistry::new()))

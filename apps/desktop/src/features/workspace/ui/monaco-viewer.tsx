@@ -5,6 +5,11 @@ import { readWorkspaceFile } from "../../../bridge";
 import { configureMonaco } from "./monaco-loader";
 import { defineMindsThemes, editorOptions, languageFor } from "./monaco-setup";
 
+// Must run before the first `<Editor>` renders: @monaco-editor/react asks the
+// loader for Monaco as it mounts, and an unconfigured loader downloads from a
+// CDN — which fails offline and takes the whole view down with it.
+configureMonaco();
+
 interface MonacoViewerProps {
 	workspaceId: string;
 	path: string | null;
@@ -60,7 +65,8 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 			window.matchMedia("(prefers-color-scheme: dark)").matches);
 
 	const onMount: OnMount = (editor, monaco) => {
-		configureMonaco();
+		// The loader is already configured at module scope; this only defines the
+		// themes, which need the live namespace Monaco hands back.
 		defineMindsThemes(monaco);
 		monaco.editor.setTheme(dark ? "minds-dark" : "minds-light");
 		editor.updateOptions(editorOptions());

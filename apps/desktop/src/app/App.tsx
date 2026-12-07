@@ -4,6 +4,7 @@ import { ApprovalBadge } from "../components/approval-badge";
 import { NavRail, type View } from "../components/nav-rail";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
+import { ViewBoundary } from "../components/view-boundary";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
 import { newSessionId } from "../features/conversation/model/session-id";
@@ -170,15 +171,17 @@ export function App() {
 						<SetupShell />
 					</main>
 				) : view === "workspace" ? (
-					<Suspense
-						fallback={
-							<div className="flex flex-1 items-center justify-center" aria-busy="true">
-								<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
-							</div>
-						}
-					>
-						<WorkspaceView />
-					</Suspense>
+					<ViewBoundary title="工作区加载失败。">
+						<Suspense
+							fallback={
+								<div className="flex flex-1 items-center justify-center" aria-busy="true">
+									<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
+								</div>
+							}
+						>
+							<WorkspaceView />
+						</Suspense>
+					</ViewBoundary>
 				) : view === "settings" ? (
 					<main className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-3 overflow-y-auto px-6 py-6">
 						<h1 className="text-xl font-semibold tracking-tight">设置</h1>
