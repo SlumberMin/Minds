@@ -87,35 +87,39 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | B8  | ✅ 会话索引只读版                                   | 移植 omp GUI `session-index.ts`；风险 R1       | 11 个测试；增量扫描、坏行计数、根目录缺失不报错（风险 R1）          |
 | B9  | 本地接口默认鉴权（若 Phase 1 引入任何回环端口）     | [07](../research/07-mechanisms-to-adopt.md) C8 | 参考 Qwen daemon 的反面教训：回环也要 token                         |
 
-**退出标准**
+**退出标准**（2026-12-07 逐条核对）
 
-- 合成剧本下：对话、流式、工具调用、审批卡片、中止、Runtime 崩溃恢复全部有自动化测试；
-- 真实 Provider 下完成一轮对话：流式输出、工具调用可见、可中止；
-- 未安装 OMP 的机器上，首次启动向导能把用户引导到可用状态；
-- 关闭窗口 / 杀掉 Runtime 进程后，应用不崩溃并能恢复；
-- 运行期间 `~/.omp` 下没有被 Minds 写入任何文件（会话本身由 OMP 写入除外）；
-- `check:all` 全绿；契约测试通过。
+| 标准                                                    | 状态    | 证据                                                                                                     |
+| ------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| 合成剧本下对话/流式/工具/审批/中止/崩溃恢复有自动化测试 | ✅      | 合成 3+7 个测试；崩溃重启有专门用例                                                                      |
+| 真实 Provider 下完成一轮对话：流式、工具可见、可中止    | ✅      | `live_omp` 2 个 + `live_abort` 1 个，均对真实 OMP 19.4.6 跑通                                            |
+| 未安装 OMP 的机器上向导能引导到可用状态                 | ⚠️ 部分 | 检测、安装引导、Provider 引导、审批模式均可演示（`?runtime=missing`）；**托管下载未实现**（发布清单 R2） |
+| 关闭窗口 / 杀掉 Runtime 后不崩溃并恢复                  | ✅      | 监督器重启 + 通知；`a_crashing_runtime_is_restarted_and_reported`                                        |
+| 运行期间不写 `~/.omp`                                   | ✅      | 会话索引只读；设置留在 Minds 自己的存储                                                                  |
+| `check:all` 全绿；契约测试通过                          | ✅      | 169 前端 + 122 Rust                                                                                      |
+
+> 唯一的缺口是托管下载，属于发布清单而不阻塞线 B 的其余部分。
 
 ## 4. Phase 2 · 会话与交互
 
 **任务**
 
-| #    | 任务                                                       | 来源                                                                                  |
-| ---- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 2.1  | 会话索引完整版（在 B8 只读版上加文件监听与缓存）           | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1                     |
-| 2.2  | 切换、分叉、分支导航、重命名                               | OMP RPC `switch_session` / `fork` / `navigate_tree`                                   |
-| 2.3  | 会话列表与分支树 UI                                        | 搬运 omp GUI `session-tree.ts`                                                        |
-| 2.4  | 历史消息分页加载                                           | OMP RPC `get_messages_page`                                                           |
-| 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试        | 参考 OMP Studio `InteractionDeck.tsx`                                                 |
-| 2.6  | 审批模式选择与常驻显示                                     | 对应风险 R6                                                                           |
-| 2.7  | 预热进程、`get_session_lease` 并存保护                     | OMP RPC；omp GUI `sidecar.ts`                                                         |
-| 2.8  | 子代理订阅与展示                                           | OMP RPC `set_subagent_subscription`                                                   |
-| 2.9  | 架构边界 lint、文件行数门禁                                | 债务 A3 / A4 / D1 / D3                                                                |
-| 2.10 | i18n 方案确定并接入                                        | 债务 A2                                                                               |
-| 2.11 | ✅ 用量面板：token / 成本 / 缓存命中                       | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
-| 2.12 | 卡死检测（相同调用、错误循环、A/B 乒乓、独白、压缩死循环） | [07](../research/07-mechanisms-to-adopt.md) C3（OpenHands 五模式）                    |
-| 2.13 | 会话全文检索（SQLite + FTS5 + trigram 只读索引）           | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）                         |
-| 2.14 | ✅ 命令面板（Ctrl/Cmd+K）作为主入口                        | [设计总纲](../design/README.md) §12；搬运 omp GUI `command-registry.ts` / `keymap.ts` |
+| #    | 任务                                                | 来源                                                                                  |
+| ---- | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 2.1  | 会话索引完整版（在 B8 只读版上加文件监听与缓存）    | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1                     |
+| 2.2  | 切换、分叉、分支导航、重命名                        | OMP RPC `switch_session` / `fork` / `navigate_tree`                                   |
+| 2.3  | 会话列表与分支树 UI                                 | 搬运 omp GUI `session-tree.ts`                                                        |
+| 2.4  | 历史消息分页加载                                    | OMP RPC `get_messages_page`                                                           |
+| 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试 | 参考 OMP Studio `InteractionDeck.tsx`                                                 |
+| 2.6  | 审批模式选择与常驻显示                              | 对应风险 R6                                                                           |
+| 2.7  | 预热进程、`get_session_lease` 并存保护              | OMP RPC；omp GUI `sidecar.ts`                                                         |
+| 2.8  | 子代理订阅与展示                                    | OMP RPC `set_subagent_subscription`                                                   |
+| 2.9  | ✅ 架构边界 lint、文件行数门禁                      | 债务 A3 / A4 / D1 / D3                                                                |
+| 2.10 | i18n 方案确定并接入                                 | 债务 A2                                                                               |
+| 2.11 | ✅ 用量面板：token / 成本 / 缓存命中                | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
+| 2.12 | ✅ 卡死检测（五模式）                               | [07](../research/07-mechanisms-to-adopt.md) C3（OpenHands 五模式）                    |
+| 2.13 | 会话全文检索（SQLite + FTS5 + trigram 只读索引）    | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）                         |
+| 2.14 | ✅ 命令面板（Ctrl/Cmd+K）作为主入口                 | [设计总纲](../design/README.md) §12；搬运 omp GUI `command-registry.ts` / `keymap.ts` |
 
 **退出标准**：可以只用键盘完成"新建会话 → 对话 → 处理审批 → 切换到旧会话 → 从中间分叉"。
 
