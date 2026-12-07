@@ -32,7 +32,13 @@ function toError(error: unknown): Error {
 	if (typeof error === "object" && error !== null) {
 		const shape = error as RpcErrorShape;
 		if (typeof shape.message === "string") {
-			return new Error(shape.message);
+			// The code is how callers tell a predictable refusal ("already open")
+			// from an unexpected failure; keep it on the error object.
+			const runtimeError = new Error(shape.message);
+			if (typeof shape.code === "string") {
+				(runtimeError as Error & { code?: string }).code = shape.code;
+			}
+			return runtimeError;
 		}
 	}
 	return new Error(String(error));
@@ -163,5 +169,22 @@ export class TauriRuntimePort implements RuntimePort {
 			approvalMode: this.#approvalMode,
 		});
 		return new TauriRuntimeHandle(parseRuntimeDescriptor(raw), session.sessionId);
+	}
+
+	/**
+	 * Take over a session the shell already owns, after a webview reload.
+	 *
+	 * The shell keeps the runtime process, its pump and the event broadcast
+	 * alive across reloads; only the renderer's state is gone. Opening the
+	 * session again would be refused ("already open"), so a handle is built
+	 * without a round-trip: submit, ack and the broadcast stream are all
+	 * addressed by session id alone. The descriptor comes from the runtime
+	 * list, preferring `omp` the way `open_session` does.
+	 */
+	async reattach(sessionId: string): Promise<RuntimeHandle | null> {
+		const runtimes = await this.listRuntimes();
+		const descriptor = runtimes.find((runtime) => runtime.id === "omp") ?? runtimes[0];
+		if (!descriptor) return null;
+		return new TauriRuntimeHandle(descriptor, sessionId);
 	}
 }

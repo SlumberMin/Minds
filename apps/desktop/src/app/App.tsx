@@ -110,6 +110,7 @@ export function App() {
 
 	const completed = useHasCompletedSetup();
 	const open = useConversationStore((state) => state.open);
+	const recoverExisting = useConversationStore((state) => state.recoverExisting);
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
 	const runtimeId = useRuntimeId();
 	const switchTo = useConversationStore((state) => state.switchTo);
@@ -125,8 +126,14 @@ export function App() {
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
-		void open(NEW_SESSION, runtimeId);
-	}, [completed, open, runtimeId]);
+		// A webview reload leaves the shell holding the previous session with
+		// its runtime still running. Taking that back beats opening a fresh
+		// session the user never asked for.
+		void (async () => {
+			const recovered = await recoverExisting();
+			if (!recovered) void open(NEW_SESSION, runtimeId);
+		})();
+	}, [completed, open, recoverExisting, runtimeId]);
 
 	// Commands are registered once; the palette reads the registry at open time.
 	// Mark the document when a real OS material is behind the window, so the body

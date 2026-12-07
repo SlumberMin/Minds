@@ -34,6 +34,11 @@ interface ConversationStore extends ConversationState {
 	switchTo: (session: SessionRef, runtimeId: string) => Promise<void>;
 	/** Reopen the last target after a failure, without losing what it was. */
 	retry: () => Promise<void>;
+	/**
+	 * Take back a session the shell still holds (webview reload). Returns
+	 * whether one was recovered; `false` means start fresh.
+	 */
+	recoverExisting: () => Promise<boolean>;
 	send: (text: string, images?: ImageRef[]) => Promise<void>;
 	abort: () => Promise<void>;
 	answer: (answer: UiAnswer) => Promise<void>;
@@ -47,6 +52,13 @@ let activeSession: SessionRef | null = null;
 let activeRuntimeId: string | null = null;
 /** In-flight open, so concurrent callers (StrictMode) share one handle. */
 let opening: Promise<void> | null = null;
+
+/** The shell refusing to open a session it already holds, after a reload. */
+function isAlreadyOpen(error: unknown): boolean {
+	return (
+		error instanceof Error && (error as Error & { code?: string }).code === "session-already-open"
+	);
+}
 
 /**
  * Reset the transcript and paint it from the session file.
@@ -114,6 +126,33 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		set((state) => reduceConversation(state, event));
 	};
 
+	/**
+	 * Bind a handle the shell already owns, without opening the session again.
+	 *
+	 * After a webview reload the runtime process, its pump and the event
+	 * broadcast are still alive; only the renderer's state is gone. A reattach
+	 * handle works on the session id alone, so this picks the stream back up
+	 * where it is — the transcript painted from the file plus whatever the
+	 * runtime reports from here on.
+	 */
+	const attachDirect = async (sessionId: string): Promise<void> => {
+		const handle = await getRuntimePort().reattach?.(sessionId);
+		if (!handle) throw new Error("runtime 未持有该对话，无法接回");
+		activeHandle = handle;
+		activeSession = { sessionId, cwd: null, title: null };
+		activeRuntimeId = "omp";
+		opening = null;
+		set(() => ({ sessionId, phase: "ready", error: null, stopReason: null }));
+		void consume(handle, apply, () => {
+			if (activeHandle === handle) activeHandle = null;
+		}).catch((error: unknown) => {
+			set({
+				phase: "failed",
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+	};
+
 	/** Open the session if no live handle is held; resolves when connected. */
 	const ensureOpen = async (session: SessionRef, runtimeId: string): Promise<void> => {
 		if (activeHandle) return;
@@ -145,6 +184,20 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 					});
 				});
 			} catch (error) {
+				// A reload leaves the shell holding the session; opening again is
+				// refused, and taking the stream back is the correct reaction.
+				if (isAlreadyOpen(error)) {
+					try {
+						await attachDirect(session.sessionId);
+						return;
+					} catch (reattachError) {
+						set({
+							phase: "failed",
+							error: reattachError instanceof Error ? reattachError.message : String(reattachError),
+						});
+						throw reattachError;
+					}
+				}
 				set({
 					phase: "failed",
 					error: error instanceof Error ? error.message : String(error),
@@ -217,6 +270,19 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			if (!session || !runtimeId) return;
 			await useConversationStore.getState().close();
 			await useConversationStore.getState().open(session, runtimeId);
+		},
+
+		recoverExisting: async () => {
+			const { isTauriHost, listOpenSessions } = await import("../../../bridge");
+			if (!isTauriHost) return false;
+			const ids = await listOpenSessions();
+			const sessionId = ids[0];
+			if (!sessionId) return false;
+			// Paint the transcript from disk first, then take the live stream
+			// back — the same two-step as `open`, minus the open.
+			await loadOfflineHistory(sessionId, set);
+			await attachDirect(sessionId);
+			return true;
 		},
 
 		send: async (text, images = []) => {

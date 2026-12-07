@@ -261,3 +261,17 @@ export async function searchSessions(needle: string): Promise<SearchHit[]> {
 		throw toError(error);
 	}
 }
+
+/**
+ * Sessions the desktop shell still holds open.
+ *
+ * A webview reload drops the renderer's state but not the shell's sessions:
+ * the runtime process, its pump and the event broadcast keep running. The
+ * renderer reads this at startup to take a surviving session back without
+ * opening it again — opening it again would be refused as "already open".
+ */
+export async function listOpenSessions(): Promise<string[]> {
+	const raw = await invoke<unknown>("list_open_sessions");
+	if (!Array.isArray(raw)) throw new Error("open sessions: expected an array");
+	return raw.filter((entry): entry is string => typeof entry === "string");
+}

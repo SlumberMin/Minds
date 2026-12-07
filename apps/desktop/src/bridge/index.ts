@@ -63,6 +63,7 @@ export {
 	type BranchNode,
 	type BranchTree,
 	forkSession,
+	listOpenSessions,
 	listSessions,
 	navigateTree,
 	readSessionHistory,
