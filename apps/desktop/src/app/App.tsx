@@ -1,29 +1,51 @@
 import { useThemeSync } from "@minds/ui";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId } from "../features/conversation/model/runtime-port";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
+import { installCommand } from "../features/setup/model/wizard-state";
+import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
+import { SetupWizard } from "../features/setup/ui/setup-wizard";
 
 /** Demo session until the session index lands (Phase 2). */
 const DEMO_SESSION = { sessionId: "demo-session", cwd: null, title: "演示会话" } as const;
 
+/**
+ * First-run gate. The wizard takes over the whole window until it completes;
+ * afterwards the conversation shell is shown. Phase 1 line A always runs on the
+ * synthetic runtime, so the wizard is a walkthrough of the real flow rather
+ * than a hard requirement — but a user who never installed OMP still sees it.
+ */
+function useHasCompletedSetup(): boolean {
+	const [completed, setCompleted] = useState(() => setupCompleted());
+	const step = useWizardStore((state) => state.step);
+
+	useEffect(() => {
+		if (step === "done") setCompleted(true);
+	}, [step]);
+
+	return completed;
+}
+
 export function App() {
 	useThemeSync();
 
+	const completed = useHasCompletedSetup();
 	const open = useConversationStore((state) => state.open);
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
 
 	useEffect(() => {
+		if (!completed) return;
 		void open(DEMO_SESSION, getDemoRuntimeId());
-	}, [open]);
+	}, [completed, open]);
 
 	return (
 		<div className="flex h-full flex-col bg-background text-foreground">
 			<header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
 				<span className="text-sm font-medium tracking-tight">Minds</span>
-				{sessionTitle && (
+				{sessionTitle && completed && (
 					<>
 						<span aria-hidden="true" className="text-muted-foreground">
 							/
@@ -32,15 +54,58 @@ export function App() {
 					</>
 				)}
 				<div className="ml-auto flex items-center gap-3">
-					<span className="text-2xs text-muted-foreground">合成 Runtime · Phase 1</span>
+					<span className="text-2xs text-muted-foreground">
+						{completed ? "合成 Runtime · Phase 1" : "首次设置"}
+					</span>
 					<RuntimeStatusDot />
 					<ThemeSwitcher />
 				</div>
 			</header>
 
-			<main className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col px-6 py-5">
-				<ConversationView />
-			</main>
+			{completed ? (
+				<main className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col px-6 py-5">
+					<ConversationView />
+				</main>
+			) : (
+				<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+					<SetupShell />
+				</main>
+			)}
 		</div>
+	);
+}
+
+/**
+ * Owns the wizard's store subscriptions. Split out so the app shell does not
+ * re-render on every wizard tick.
+ *
+ * Detection runs whenever the machine enters the `detecting` step — including
+ * when the user navigates back to it — otherwise that step would sit on
+ * "正在查找…" forever after a back navigation.
+ */
+function SetupShell() {
+	const state = useWizardStore();
+	const runDetection = useWizardStore((store) => store.runDetection);
+	const detecting = state.step === "detecting";
+
+	useEffect(() => {
+		if (!detecting) return;
+		void runDetection();
+	}, [detecting, runDetection]);
+
+	return (
+		<SetupWizard
+			state={state}
+			platform={state.platform}
+			installCommandFor={installCommand}
+			onRetryDetection={() => void runDetection()}
+			onBeginDownload={state.beginDownload}
+			onCopyCommand={state.copyInstallCommand}
+			onProviderContinue={state.resolveProvider}
+			onChooseMode={state.setApprovalMode}
+			onFinish={state.finish}
+			onBack={state.goBack}
+			onRetry={state.retry}
+		/>
 	);
 }

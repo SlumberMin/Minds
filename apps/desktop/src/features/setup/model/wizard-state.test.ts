@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import {
+	beginObtaining,
+	beginVerifying,
+	canGoBack,
+	chooseApprovalMode,
+	detectionFailed,
+	detectionSucceeded,
+	effectFor,
+	fail,
+	finishChoosingMode,
+	goBack,
+	initialWizardState,
+	providerResolved,
+	reportProgress,
+	requiresExtraConfirmation,
+	retry,
+	stepOrdinal,
+	verificationPassed,
+	type WizardState,
+} from "./wizard-state";
+
+const RUNTIME = { version: "19.4.6", source: "system-path", path: "/usr/local/bin/omp" };
+
+describe("wizard state machine", () => {
+	it("starts by detecting and asks for a detection effect", () => {
+		expect(initialWizardState.step).toBe("detecting");
+		expect(effectFor(initialWizardState)).toEqual({ kind: "detect" });
+	});
+
+	it("short-circuits to provider setup when a runtime is found", () => {
+		const state = detectionSucceeded(initialWizardState, RUNTIME);
+		expect(state.step).toBe("configuring");
+		expect(state.detected).toEqual(RUNTIME);
+	});
+
+	it("moves to the install step when nothing is found", () => {
+		const state = detectionFailed(initialWizardState);
+		expect(state.step).toBe("missing");
+		expect(state.detected).toBeNull();
+	});
+
+	it("tracks download progress and clamps it", () => {
+		const downloading = beginObtaining(detectionFailed(initialWizardState));
+		expect(effectFor(downloading)).toEqual({ kind: "download-runtime" });
+
+		expect(reportProgress(downloading, 0.4).progress).toBe(0.4);
+		expect(reportProgress(downloading, 2).progress).toBe(1);
+		expect(reportProgress(downloading, -1).progress).toBe(0);
+	});
+
+	it("ignores progress outside the obtaining step", () => {
+		const detecting = initialWizardState;
+		expect(reportProgress(detecting, 0.5)).toBe(detecting);
+	});
+
+	it("verifies a download then goes back to provider setup", () => {
+		const verifying = beginVerifying(beginObtaining(detectionFailed(initialWizardState)));
+		expect(verifying.step).toBe("verifying");
+
+		const passed = verificationPassed(verifying, RUNTIME);
+		expect(passed.step).toBe("configuring");
+		expect(passed.detected).toEqual(RUNTIME);
+	});
+
+	it("finishes the happy path at done", () => {
+		let state: WizardState = detectionSucceeded(initialWizardState, RUNTIME);
+		state = providerResolved(state, true);
+		expect(state.step).toBe("choosing-mode");
+		state = chooseApprovalMode(state, "read-only");
+		state = finishChoosingMode(state);
+		expect(state.step).toBe("done");
+		expect(effectFor(state)).toEqual({ kind: "write-approval-mode", mode: "read-only" });
+	});
+
+	it("defaults to ask-before-write, never to yolo", () => {
+		expect(initialWizardState.approvalMode).toBe("ask-before-write");
+	});
+
+	it("requires a second confirmation only for yolo", () => {
+		expect(requiresExtraConfirmation("yolo")).toBe(true);
+		expect(requiresExtraConfirmation("read-only")).toBe(false);
+		expect(requiresExtraConfirmation("ask-before-write")).toBe(false);
+	});
+
+	it("retries the exact step that failed", () => {
+		const downloading = beginObtaining(detectionFailed(initialWizardState));
+		const failed = fail(downloading, "network down");
+		expect(failed.step).toBe("error");
+		expect(failed.failedStep).toBe("obtaining");
+
+		const retried = retry(failed);
+		expect(retried.step).toBe("obtaining");
+		expect(retried.error).toBeNull();
+		expect(retried.progress).toBe(0);
+	});
+
+	it("keeps the first failed step through repeated failures", () => {
+		const failed = fail(
+			beginVerifying(beginObtaining(detectionFailed(initialWizardState))),
+			"bad hash",
+		);
+		expect(failed.failedStep).toBe("verifying");
+		expect(fail(failed, "still bad").failedStep).toBe("verifying");
+	});
+
+	it("navigates back one step at a time", () => {
+		const configuring = detectionSucceeded(initialWizardState, RUNTIME);
+		expect(goBack(configuring).step).toBe("detecting");
+
+		const choosing = providerResolved(configuring, false);
+		expect(goBack(choosing).step).toBe("configuring");
+
+		const missing = detectionFailed(initialWizardState);
+		expect(goBack(missing).step).toBe("detecting");
+	});
+
+	it("does not go back from terminal steps", () => {
+		expect(canGoBack(initialWizardState)).toBe(false);
+		expect(goBack(initialWizardState)).toBe(initialWizardState);
+		const done = finishChoosingMode(
+			providerResolved(detectionSucceeded(initialWizardState, RUNTIME), true),
+		);
+		expect(canGoBack(done)).toBe(false);
+		expect(goBack(done)).toBe(done);
+	});
+
+	it("numbers the four user-visible steps", () => {
+		expect(stepOrdinal(initialWizardState)).toBe(1);
+		expect(stepOrdinal(beginObtaining(detectionFailed(initialWizardState)))).toBe(1);
+		expect(stepOrdinal(detectionSucceeded(initialWizardState, RUNTIME))).toBe(2);
+		expect(stepOrdinal(providerResolved(initialWizardState, true))).toBe(3);
+		const done = finishChoosingMode(initialWizardState);
+		expect(stepOrdinal(done)).toBe(4);
+	});
+
+	it("reports the failed step's ordinal while in error", () => {
+		const failed = fail(
+			providerResolved(detectionSucceeded(initialWizardState, RUNTIME), true),
+			"boom",
+		);
+		expect(failed.failedStep).toBe("choosing-mode");
+		expect(stepOrdinal(failed)).toBe(3);
+	});
+
+	it("only emits a write effect at the end", () => {
+		const midway = providerResolved(detectionSucceeded(initialWizardState, RUNTIME), true);
+		expect(effectFor(midway)).toBeNull();
+	});
+
+	it("offers no effect for terminal error and missing states", () => {
+		expect(effectFor(fail(initialWizardState, "x"))).toBeNull();
+		expect(effectFor(detectionFailed(initialWizardState))).toBeNull();
+	});
+});
