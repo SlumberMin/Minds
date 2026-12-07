@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import {
 	addWorkspace,
+	gitCommit,
+	gitStage,
 	gitStatus,
+	gitUnstage,
 	isTauriHost,
 	listWorkspaces,
 	type WorkspaceDto,
@@ -168,6 +171,9 @@ export function WorkspaceView() {
 								onOpenFile={(path) => {
 									setOpenFile(path);
 								}}
+								onStage={isTauriHost ? (paths) => gitStage(active.id, paths) : undefined}
+								onUnstage={isTauriHost ? (paths) => gitUnstage(active.id, paths) : undefined}
+								onCommit={isTauriHost ? (message) => gitCommit(active.id, message) : undefined}
 							/>
 						) : (
 							<FileTree

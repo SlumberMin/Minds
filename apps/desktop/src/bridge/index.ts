@@ -8,8 +8,11 @@ export {
 export {
 	type GitFileChange,
 	type GitWorktree,
+	gitCommit,
 	gitDiff,
+	gitStage,
 	gitStatus,
+	gitUnstage,
 	gitWorktrees,
 	type RepositoryState,
 } from "./git";

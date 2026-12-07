@@ -152,3 +152,42 @@ export async function gitDiff(workspaceId: string, path: string): Promise<string
 	if (typeof raw !== "string") throw new Error("git diff: expected text");
 	return raw;
 }
+
+/**
+ * Stage the given workspace-relative paths for the next commit.
+ *
+ * Staging is trivially reversible (`git reset`), which is why the panel offers
+ * it per row without a heavier confirmation flow.
+ */
+export async function gitStage(workspaceId: string, paths: string[]): Promise<void> {
+	try {
+		await invoke("git_stage", { workspaceId, paths });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/** Unstage the given paths; the worktree keeps its edits. */
+export async function gitUnstage(workspaceId: string, paths: string[]): Promise<void> {
+	try {
+		await invoke("git_unstage", { workspaceId, paths });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/**
+ * Commit the staged changes; resolves to `"<short-hash> <subject>"`.
+ *
+ * The message is whatever the user typed — never generated on their behalf.
+ */
+export async function gitCommit(workspaceId: string, message: string): Promise<string> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("git_commit", { workspaceId, message });
+	} catch (error) {
+		throw toError(error);
+	}
+	if (typeof raw !== "string") throw new Error("git commit: expected a summary line");
+	return raw;
+}

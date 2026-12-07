@@ -31,6 +31,45 @@ impl From<GitError> for GitRpcError {
     }
 }
 
+/// Stage the given workspace-relative paths.
+///
+/// The one write operation that is trivially reversible, which is why the
+/// panel offers it without a heavier confirmation flow.
+#[tauri::command]
+pub fn git_stage(
+    workspaces: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    paths: Vec<String>,
+) -> Result<(), GitRpcError> {
+    let root = workspace_root(&workspaces, &workspace_id)?;
+    minds_git::stage(&root, &paths).map_err(GitRpcError::from)
+}
+
+/// Unstage the given paths; the worktree keeps its edits.
+#[tauri::command]
+pub fn git_unstage(
+    workspaces: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    paths: Vec<String>,
+) -> Result<(), GitRpcError> {
+    let root = workspace_root(&workspaces, &workspace_id)?;
+    minds_git::unstage(&root, &paths).map_err(GitRpcError::from)
+}
+
+/// Commit the staged changes; returns `"<short-hash> <subject>"`.
+///
+/// The message comes from the user's input, never generated here — a commit
+/// attributed to the user must be their words.
+#[tauri::command]
+pub fn git_commit(
+    workspaces: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    message: String,
+) -> Result<String, GitRpcError> {
+    let root = workspace_root(&workspaces, &workspace_id)?;
+    minds_git::commit(&root, &message).map_err(GitRpcError::from)
+}
+
 /// Resolve a workspace id to its root directory.
 fn workspace_root(
     workspaces: &State<'_, std::sync::Mutex<WorkspaceRegistry>>,

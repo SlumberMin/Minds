@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { SessionSummaryDto } from "../../../bridge";
+import { useConversationStore } from "../../conversation/model/conversation-store";
 import { cwdLabel, formatSessionTime, useSessionListStore } from "../model/session-list-store";
 
 interface SessionListProps {
@@ -21,10 +22,16 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 	const sessions = useSessionListStore((state) => state.sessions);
 	const error = useSessionListStore((state) => state.error);
 	const load = useSessionListStore((state) => state.load);
+	const activeSessionId = useConversationStore((state) => state.sessionId);
 
+	// Reload when the open session changes: a brand-new session only appears in
+	// the index after its first turn writes the file, and switching sessions is
+	// exactly when the user looks here. The scan is incremental (unchanged files
+	// are not re-read), so the extra refresh is cheap.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the id changing is the trigger — the effect deliberately does not read its value
 	useEffect(() => {
 		void load();
-	}, [load]);
+	}, [load, activeSessionId]);
 
 	if (phase === "loading" || phase === "idle") {
 		return (

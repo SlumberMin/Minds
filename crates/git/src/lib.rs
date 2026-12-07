@@ -490,6 +490,51 @@ fn untracked_diff(directory: &Path, path: &str) -> Result<String, GitError> {
     Ok(out)
 }
 
+/// Stage the given workspace-relative paths for the next commit.
+///
+/// The same pathspec convention as [`diff`]: callers address files relative to
+/// the workspace, git wants repository-relative paths, so the prefix is added
+/// here. An empty list is a no-op rather than an error — `git add --` with no
+/// pathspec would fail, but the caller's intent ("stage nothing") succeeded.
+pub fn stage(directory: &Path, paths: &[String]) -> Result<(), GitError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let prefix = workspace_prefix(directory);
+    let pathspecs: Vec<String> = paths.iter().map(|path| format!("{prefix}{path}")).collect();
+    let mut args: Vec<&str> = vec!["add", "--"];
+    args.extend(pathspecs.iter().map(String::as_str));
+    run(directory, &args).map(|_| ())
+}
+
+/// Unstage the given paths: the index goes back to HEAD's version while the
+/// worktree keeps its edits. Untracked files are untouched by `git reset`.
+pub fn unstage(directory: &Path, paths: &[String]) -> Result<(), GitError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let prefix = workspace_prefix(directory);
+    let pathspecs: Vec<String> = paths.iter().map(|path| format!("{prefix}{path}")).collect();
+    let mut args: Vec<&str> = vec!["reset", "--"];
+    args.extend(pathspecs.iter().map(String::as_str));
+    run(directory, &args).map(|_| ())
+}
+
+/// Commit the staged changes with the given message.
+///
+/// Returns `"<short-hash> <subject>"` of the new commit — the one line the UI
+/// can show as confirmation without a second round-trip. An empty message is
+/// rejected here: `git commit` would open an editor or fail depending on the
+/// environment, and neither is acceptable for a headless call.
+pub fn commit(directory: &Path, message: &str) -> Result<String, GitError> {
+    if message.trim().is_empty() {
+        return Err(GitError::Command("提交信息为空".into()));
+    }
+    run(directory, &["commit", "-m", message])?;
+    let line = run(directory, &["log", "-1", "--pretty=%h %s"])?;
+    Ok(line.trim().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

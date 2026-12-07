@@ -223,6 +223,21 @@ export async function switchModel(
 	}
 }
 
+/**
+ * Begin an OAuth login for a provider on the open session.
+ *
+ * This only kicks the flow off: the continuation arrives as `open-url` /
+ * `input` requests rendered in the conversation view, where the user completes
+ * the browser step. Authentication state is read back via `login_providers`.
+ */
+export async function beginLogin(sessionId: string, providerId: string): Promise<void> {
+	try {
+		await invoke("begin_login", { sessionId, providerId });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
 /** The diagnostics report, as text the user can read before sharing. */
 export async function diagnosticsReport(): Promise<string> {
 	try {

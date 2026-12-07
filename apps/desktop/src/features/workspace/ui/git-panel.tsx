@@ -54,6 +54,15 @@ interface GitPanelProps {
 	load: (workspaceId: string) => Promise<RepositoryState | null>;
 	/** Called when the user clicks a changed file. */
 	onOpenFile?: (path: string) => void;
+	/** Stage workspace-relative paths. Absent in previews: no buttons shown. */
+	onStage?: (paths: string[]) => Promise<void>;
+	/** Unstage workspace-relative paths; the worktree keeps its edits. */
+	onUnstage?: (paths: string[]) => Promise<void>;
+	/**
+	 * Commit the staged changes with the user's message; resolves to a
+	 * `"<hash> <subject>"` summary line shown as confirmation.
+	 */
+	onCommit?: (message: string) => Promise<string>;
 }
 
 type Phase =
@@ -63,14 +72,27 @@ type Phase =
 	| { state: "failed"; message: string };
 
 /**
- * Read-only repository view: branch, ahead/behind, and the changed files.
+ * Repository view: branch, ahead/behind, changed files, and the minimal write
+ * path — stage, unstage, commit.
  *
- * Nothing here mutates the repository. A workbench that stages or commits on
- * the user's behalf needs a review flow first, and showing state is useful on
- * its own.
+ * Deliberately narrower than a full client: staging is trivially reversible
+ * and committing uses the user's own message, while the destructive half of
+ * git (discard, reset, force-push) is not offered — those need a review flow
+ * this panel does not pretend to have.
  */
-export function GitPanel({ workspaceId, load, onOpenFile }: GitPanelProps) {
+export function GitPanel({
+	workspaceId,
+	load,
+	onOpenFile,
+	onStage,
+	onUnstage,
+	onCommit,
+}: GitPanelProps) {
 	const [phase, setPhase] = useState<Phase>({ state: "loading" });
+	const [message, setMessage] = useState("");
+	const [committing, setCommitting] = useState(false);
+	const [confirmation, setConfirmation] = useState<string | null>(null);
+	const [mutationError, setMutationError] = useState<string | null>(null);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -125,6 +147,44 @@ export function GitPanel({ workspaceId, load, onOpenFile }: GitPanelProps) {
 	const repository = phase.repository;
 	const { staged, unstaged } = groupChanges(repository.changes);
 
+	/** Run a mutation, then reload: state comes from git, never from optimism. */
+	const mutate = async (action: () => Promise<void>) => {
+		setMutationError(null);
+		try {
+			await action();
+		} catch (error) {
+			setMutationError(error instanceof Error ? error.message : String(error));
+		}
+		setPhase({ state: "loading" });
+		try {
+			const next = await load(workspaceId);
+			setPhase(next ? { state: "ready", repository: next } : { state: "not-a-repository" });
+		} catch (error) {
+			setPhase({
+				state: "failed",
+				message: error instanceof Error ? error.message : String(error),
+			});
+		}
+	};
+
+	const submitCommit = async () => {
+		if (!onCommit || staged.length === 0 || message.trim() === "" || committing) return;
+		setCommitting(true);
+		setMutationError(null);
+		try {
+			const summary = await onCommit(message);
+			setConfirmation(summary);
+			setMessage("");
+			setPhase({ state: "loading" });
+			const next = await load(workspaceId);
+			setPhase(next ? { state: "ready", repository: next } : { state: "not-a-repository" });
+		} catch (error) {
+			setMutationError(error instanceof Error ? error.message : String(error));
+		} finally {
+			setCommitting(false);
+		}
+	};
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-2 border-b border-border px-3 py-2">
@@ -135,12 +195,54 @@ export function GitPanel({ workspaceId, load, onOpenFile }: GitPanelProps) {
 					</span>
 				)}
 			</div>
+			{mutationError !== null && (
+				<p role="alert" className="border-b border-border px-3 py-1.5 text-2xs text-destructive">
+					{mutationError}
+				</p>
+			)}
+			{confirmation !== null && (
+				<p className="border-b border-border px-3 py-1.5 font-mono text-2xs text-muted-foreground">
+					已提交 {confirmation}
+				</p>
+			)}
 			{repository.changes.length === 0 ? (
 				<p className="px-3 py-4 text-center text-2xs text-muted-foreground">工作区干净。</p>
 			) : (
 				<div className="min-h-0 flex-1 overflow-y-auto py-1">
-					<ChangeGroup title="已暂存" changes={staged} onOpenFile={onOpenFile} />
-					<ChangeGroup title="未暂存" changes={unstaged} onOpenFile={onOpenFile} />
+					<ChangeGroup
+						title="已暂存"
+						changes={staged}
+						onOpenFile={onOpenFile}
+						rowAction={onUnstage ? (change) => mutate(() => onUnstage([change.path])) : undefined}
+						rowActionLabel="取消暂存"
+					/>
+					<ChangeGroup
+						title="未暂存"
+						changes={unstaged}
+						onOpenFile={onOpenFile}
+						rowAction={onStage ? (change) => mutate(() => onStage([change.path])) : undefined}
+						rowActionLabel="暂存"
+					/>
+				</div>
+			)}
+			{onCommit && staged.length > 0 && (
+				<div className="border-t border-border px-3 py-2">
+					<textarea
+						value={message}
+						onChange={(event) => setMessage(event.target.value)}
+						placeholder="提交信息（用自己的话，不代写）"
+						rows={2}
+						aria-label="提交信息"
+						className="w-full resize-none rounded-md border border-border bg-transparent px-2 py-1.5 text-2xs placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					/>
+					<button
+						type="button"
+						disabled={message.trim() === "" || committing}
+						onClick={() => void submitCommit()}
+						className="mt-1.5 w-full rounded-md border border-border px-2 py-1 text-2xs hover:bg-accent disabled:opacity-40"
+					>
+						{committing ? "提交中…" : `提交 ${staged.length} 个已暂存变更`}
+					</button>
 				</div>
 			)}
 		</div>
@@ -151,10 +253,15 @@ function ChangeGroup({
 	title,
 	changes,
 	onOpenFile,
+	rowAction,
+	rowActionLabel,
 }: {
 	title: string;
 	changes: GitFileChange[];
 	onOpenFile?: (path: string) => void;
+	/** Per-row reversible action (stage / unstage); absent in previews. */
+	rowAction?: (change: GitFileChange) => void;
+	rowActionLabel?: string;
 }) {
 	if (changes.length === 0) return null;
 	return (
@@ -165,16 +272,25 @@ function ChangeGroup({
 			<ul>
 				{changes.map((change) => (
 					<li key={`${change.index}${change.path}`}>
-						<button
-							type="button"
-							className="flex w-full items-center gap-2 px-3 py-1 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							onClick={() => onOpenFile?.(change.path)}
-						>
-							<span className="min-w-0 flex-1 truncate font-mono text-2xs">
+						<div className="flex items-center gap-2 px-3 py-1 hover:bg-accent">
+							<button
+								type="button"
+								className="min-w-0 flex-1 truncate text-left font-mono text-2xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+								onClick={() => onOpenFile?.(change.path)}
+							>
 								{change.originalPath ? `${change.originalPath} → ${change.path}` : change.path}
-							</span>
+							</button>
+							{rowAction && rowActionLabel && (
+								<button
+									type="button"
+									className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+									onClick={() => rowAction(change)}
+								>
+									{rowActionLabel}
+								</button>
+							)}
 							<span className="shrink-0 text-2xs text-muted-foreground">{changeLabel(change)}</span>
-						</button>
+						</div>
 					</li>
 				))}
 			</ul>
