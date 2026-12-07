@@ -556,6 +556,13 @@ fn translate_agent_event(
                 )
                 .events
         }
+        RpcAgentEvent::TurnEnd(end) => {
+            // Usage rides on the turn's final message.
+            if let omp_rpc::AgentMessage::Assistant(assistant) = &end.message {
+                translator.record_usage(translate::usage_report(assistant.usage.as_ref()));
+            }
+            Vec::new()
+        }
         RpcAgentEvent::AgentEnd(_) => Vec::new(),
         RpcAgentEvent::Notice(notice) => {
             translator

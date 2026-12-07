@@ -6,6 +6,7 @@ import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
+import { UsagePanel } from "../features/conversation/ui/usage-panel";
 import { registerDefaultCommands } from "../features/palette/model/default-commands";
 import { CommandPalette } from "../features/palette/ui/command-palette";
 import { useSessionListStore } from "../features/sessions/model/session-list-store";
@@ -79,6 +80,7 @@ export function App() {
 	const runtimeId = useRuntimeId();
 	const close = useConversationStore((state) => state.close);
 	const sessionId = useConversationStore((state) => state.sessionId);
+	const usage = useConversationStore((state) => state.usage);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const setTheme = useThemeStore((state) => state.setMode);
 
@@ -157,6 +159,9 @@ export function App() {
 									);
 								}}
 							/>
+						</div>
+						<div className="border-t border-border p-2">
+							<UsagePanel usage={usage} />
 						</div>
 					</aside>
 					<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">

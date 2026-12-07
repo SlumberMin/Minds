@@ -9,6 +9,7 @@ import type {
 	RuntimeEvent,
 	SubagentEvent,
 	ToolCallEvent,
+	UsageReport,
 } from "./domain";
 import { parseUiRequest } from "./validate-interaction";
 import {
@@ -77,6 +78,28 @@ function parseSubagentEvent(value: unknown, path: string): SubagentEvent {
 		),
 		title: asNullableString(required(object, "title", path), `${path}.title`),
 		status: asNullableString(required(object, "status", path), `${path}.status`),
+	};
+}
+
+function parseUsage(value: unknown, path: string): UsageReport {
+	const object = asObject(value, path);
+	const cost = asObject(required(object, "cost", path), `${path}.cost`);
+	return {
+		inputTokens: asNumber(required(object, "inputTokens", path), `${path}.inputTokens`),
+		outputTokens: asNumber(required(object, "outputTokens", path), `${path}.outputTokens`),
+		cacheReadTokens: asNumber(required(object, "cacheReadTokens", path), `${path}.cacheReadTokens`),
+		cacheWriteTokens: asNumber(
+			required(object, "cacheWriteTokens", path),
+			`${path}.cacheWriteTokens`,
+		),
+		totalTokens: asNumber(required(object, "totalTokens", path), `${path}.totalTokens`),
+		cost: {
+			input: asNumber(required(cost, "input", `${path}.cost`), `${path}.cost.input`),
+			output: asNumber(required(cost, "output", `${path}.cost`), `${path}.cost.output`),
+			cacheRead: asNumber(required(cost, "cacheRead", `${path}.cost`), `${path}.cost.cacheRead`),
+			cacheWrite: asNumber(required(cost, "cacheWrite", `${path}.cost`), `${path}.cost.cacheWrite`),
+			total: asNumber(required(cost, "total", `${path}.cost`), `${path}.cost.total`),
+		},
 	};
 }
 
@@ -152,6 +175,10 @@ export function parseRuntimeEvent(value: unknown, path = "event"): RuntimeEvent 
 					`${path}.status`,
 					TURN_STATUSES,
 				),
+				usage:
+					object.usage === null || object.usage === undefined
+						? null
+						: parseUsage(object.usage, `${path}.usage`),
 			};
 		case "session-settled":
 			return { type };

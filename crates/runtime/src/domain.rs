@@ -372,6 +372,31 @@ pub struct SubagentEvent {
     pub status: Option<String>,
 }
 
+/// Token usage and cost for one completed turn.
+///
+/// Cache counters stay separate from plain input: a cache miss is often the
+/// dominant cost, and merging them would hide the attribution.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageReport {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub total_tokens: i64,
+    pub cost: UsageCost,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageCost {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+    pub total: f64,
+}
+
 /// Normalised runtime event. This is the only event shape the UI ever sees.
 ///
 /// Note: the fixture files in `packages/runtime-contract/fixtures/` are the
@@ -404,6 +429,7 @@ pub enum RuntimeEvent {
     TurnYielded {
         turn_id: TurnId,
         status: TurnStatus,
+        usage: Option<UsageReport>,
     },
     SessionSettled,
     Subagent {

@@ -101,7 +101,7 @@ describe("conversation reducer", () => {
 	it("reaches settled after a completed turn", () => {
 		const state = replay([
 			{ type: "turn-started", turnId: "t1" },
-			{ type: "turn-yielded", turnId: "t1", status: "completed" },
+			{ type: "turn-yielded", turnId: "t1", status: "completed", usage: null },
 			{ type: "session-settled" },
 		]);
 		expect(state.phase).toBe("settled");
@@ -111,7 +111,7 @@ describe("conversation reducer", () => {
 	it("stays awaiting-input when the turn yields with a pending request", () => {
 		const state = replay([
 			{ type: "ui-requested", request: APPROVAL },
-			{ type: "turn-yielded", turnId: "t1", status: "aborted" },
+			{ type: "turn-yielded", turnId: "t1", status: "aborted", usage: null },
 		]);
 		expect(state.phase).toBe("awaiting-input");
 	});

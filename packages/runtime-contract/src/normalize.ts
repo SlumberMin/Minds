@@ -55,6 +55,8 @@ export function normaliseEvents(events: readonly RuntimeEvent[]): RuntimeEvent[]
 					type: "turn-yielded",
 					turnId: normaliseId(state, event.turnId),
 					status: event.status,
+					// Usage is compared as-is: it is measured, not generated.
+					usage: event.usage,
 				});
 				break;
 			case "message-updated": {

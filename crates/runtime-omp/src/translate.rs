@@ -16,7 +16,8 @@ use serde_json::Value;
 
 use minds_runtime::domain::{
     MessagePatch, MessageRole, MessageStatus, Notice, NoticeLevel, RuntimeEvent, StopReason,
-    ToolCallEvent, ToolCallId, ToolCallPhase, TurnId, TurnStatus, UiRequest,
+    ToolCallEvent, ToolCallId, ToolCallPhase, TurnId, TurnStatus, UiRequest, UsageCost,
+    UsageReport,
 };
 
 use crate::approval::{self, PendingToolCall, SelectFrame};
@@ -37,6 +38,11 @@ pub struct Translator {
     next_turn: u64,
     /// Tools already started, so a late "start" is not re-announced.
     started: Vec<ToolCallId>,
+    /// Usage of the most recent `turn_end`, reported on the next yield.
+    ///
+    /// OMP puts usage on the turn's message, not on `prompt_result`, so it has
+    /// to be carried across frames before the yield can report it.
+    last_usage: Option<UsageReport>,
     /// Calls that announced themselves and may still be awaiting an approval.
     ///
     /// OMP starts the tool *before* it asks (verified on a real `write` turn:
@@ -215,11 +221,13 @@ impl Translator {
 
     /// The runtime yielded a turn. The status is mapped, never guessed.
     pub fn turn_yielded(&mut self, status: TurnStatus) -> Translated {
+        let usage = self.last_usage.take();
         let turn = self.turn.take().unwrap_or_else(|| self.begin_turn());
         Translated {
             events: vec![RuntimeEvent::TurnYielded {
                 turn_id: turn,
                 status,
+                usage,
             }],
         }
     }
@@ -256,6 +264,16 @@ impl Translator {
                 wire_type: wire_type.to_owned(),
                 payload,
             }],
+        }
+    }
+
+    /// Record the usage a `turn_end` reported, for the next yield.
+    ///
+    /// OMP puts usage on the turn's final message rather than on
+    /// `prompt_result`, so it has to be carried across frames.
+    pub fn record_usage(&mut self, usage: Option<UsageReport>) {
+        if usage.is_some() {
+            self.last_usage = usage;
         }
     }
 
@@ -307,6 +325,42 @@ fn summarise_tool_result(result: Option<&Value>) -> (Option<String>, Option<i32>
         Value::Null => (None, None),
         other => (Some(other.to_string()), None),
     }
+}
+
+/// Convert the wire's optional counters into a report, or `None` when the
+/// runtime measured nothing (a failed turn may carry no usage at all).
+pub fn usage_report(usage: Option<&omp_rpc::Usage>) -> Option<UsageReport> {
+    let usage = usage?;
+    let zero_if_absent = |value: Option<i64>| value.unwrap_or(0);
+    let input = zero_if_absent(usage.input);
+    let output = zero_if_absent(usage.output);
+    let cache_read = zero_if_absent(usage.cache_read);
+    let cache_write = zero_if_absent(usage.cache_write);
+
+    // A usage frame with no counters carries no information; reporting zeros
+    // would look like a free turn.
+    if input == 0 && output == 0 && cache_read == 0 && cache_write == 0 {
+        return None;
+    }
+
+    let cost = usage.cost.as_ref();
+    let money = |value: Option<f64>| value.unwrap_or(0.0);
+    Some(UsageReport {
+        input_tokens: input,
+        output_tokens: output,
+        cache_read_tokens: cache_read,
+        cache_write_tokens: cache_write,
+        total_tokens: usage
+            .total_tokens
+            .unwrap_or(input + output + cache_read + cache_write),
+        cost: UsageCost {
+            input: money(cost.and_then(|cost| cost.input)),
+            output: money(cost.and_then(|cost| cost.output)),
+            cache_read: money(cost.and_then(|cost| cost.cache_read)),
+            cache_write: money(cost.and_then(|cost| cost.cache_write)),
+            total: money(cost.and_then(|cost| cost.total)),
+        },
+    })
 }
 
 /// Map the typed `prompt_result` status onto a domain turn status.
@@ -553,6 +607,63 @@ mod tests {
             panic!("expected yield");
         };
         assert!(!turn_id.is_empty());
+    }
+
+    #[test]
+    fn a_real_usage_frame_becomes_a_report() {
+        // Shape captured from a real turn_end.
+        let usage: omp_rpc::Usage = serde_json::from_value(json!({
+            "input": 16577, "output": 56, "cacheRead": 0, "cacheWrite": 0,
+            "totalTokens": 16633,
+            "cost": { "input": 0.00497, "output": 0.0000672, "cacheRead": 0, "cacheWrite": 0, "total": 0.00504 }
+        }))
+        .expect("decodes");
+        let report = usage_report(Some(&usage)).expect("a report");
+        assert_eq!(report.input_tokens, 16577);
+        assert_eq!(report.output_tokens, 56);
+        assert_eq!(report.total_tokens, 16633);
+        assert!((report.cost.total - 0.00504).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_usage_frame_with_no_counters_reports_nothing() {
+        // Reporting zeros would look like a free turn.
+        let usage: omp_rpc::Usage = serde_json::from_value(json!({})).expect("decodes");
+        assert!(usage_report(Some(&usage)).is_none());
+        assert!(usage_report(None).is_none());
+    }
+
+    #[test]
+    fn recorded_usage_is_reported_once_and_cleared() {
+        let mut translator = Translator::new();
+        translator.begin_turn();
+        translator.record_usage(Some(UsageReport {
+            input_tokens: 10,
+            output_tokens: 2,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            total_tokens: 12,
+            cost: UsageCost {
+                input: 0.0,
+                output: 0.0,
+                cache_read: 0.0,
+                cache_write: 0.0,
+                total: 0.0,
+            },
+        }));
+        let first = translator.turn_yielded(TurnStatus::Completed);
+        let RuntimeEvent::TurnYielded { usage, .. } = &first.events[0] else {
+            panic!("expected a yield");
+        };
+        assert_eq!(usage.as_ref().map(|u| u.total_tokens), Some(12));
+
+        // The next turn must not inherit the previous turn's usage.
+        translator.begin_turn();
+        let second = translator.turn_yielded(TurnStatus::Completed);
+        let RuntimeEvent::TurnYielded { usage, .. } = &second.events[0] else {
+            panic!("expected a yield");
+        };
+        assert!(usage.is_none());
     }
 
     #[test]

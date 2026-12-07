@@ -12,6 +12,7 @@ import type {
 	TurnStatus,
 	UiRequest,
 	UiRequestId,
+	UsageReport,
 } from "@minds/runtime-contract";
 
 export type ConversationPhase =
@@ -59,6 +60,42 @@ export interface ConversationState {
 	stopReason: "shutdown" | "crashed" | "restarted" | null;
 	error: string | null;
 	nextNoticeId: number;
+	/** Usage accumulated over the session, one entry per finished turn. */
+	usage: UsageTotals;
+}
+
+/** Session totals, kept separate from any single turn's report. */
+export interface UsageTotals {
+	turns: number;
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	totalTokens: number;
+	cost: number;
+}
+
+const NO_USAGE: UsageTotals = {
+	turns: 0,
+	inputTokens: 0,
+	outputTokens: 0,
+	cacheReadTokens: 0,
+	cacheWriteTokens: 0,
+	totalTokens: 0,
+	cost: 0,
+};
+
+/** Add one turn's report to the running totals. */
+export function addUsage(totals: UsageTotals, report: UsageReport): UsageTotals {
+	return {
+		turns: totals.turns + 1,
+		inputTokens: totals.inputTokens + report.inputTokens,
+		outputTokens: totals.outputTokens + report.outputTokens,
+		cacheReadTokens: totals.cacheReadTokens + report.cacheReadTokens,
+		cacheWriteTokens: totals.cacheWriteTokens + report.cacheWriteTokens,
+		totalTokens: totals.totalTokens + report.totalTokens,
+		cost: totals.cost + report.cost.total,
+	};
 }
 
 export const initialConversationState: ConversationState = {
@@ -72,6 +109,7 @@ export const initialConversationState: ConversationState = {
 	stopReason: null,
 	error: null,
 	nextNoticeId: 1,
+	usage: NO_USAGE,
 };
 
 function updateMessage(
@@ -184,6 +222,7 @@ export function reduceConversation(
 				...state,
 				phase: phaseAfterTurn(state.phase, event.status),
 				lastTurnStatus: event.status,
+				usage: event.usage ? addUsage(state.usage, event.usage) : state.usage,
 			};
 		case "session-settled":
 			return {

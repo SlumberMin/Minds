@@ -227,6 +227,29 @@ export interface SubagentEvent {
 	status: string | null;
 }
 
+/**
+ * Token usage and cost for one completed turn.
+ *
+ * Adapters report what the runtime actually measured. Cache counters are
+ * separate from plain input because a cache miss is often the dominant cost —
+ * keeping them apart is what makes the attribution useful.
+ */
+export interface UsageReport {
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	totalTokens: number;
+	/** Costs in the provider's currency units, usually USD. */
+	cost: {
+		input: number;
+		output: number;
+		cacheRead: number;
+		cacheWrite: number;
+		total: number;
+	};
+}
+
 /** Normalised runtime event. This is the only event shape the UI ever sees. */
 export type RuntimeEvent =
 	| { type: "bound"; session: SessionRef }
@@ -239,7 +262,7 @@ export type RuntimeEvent =
 	  }
 	| { type: "tool-call"; event: ToolCallEvent }
 	| { type: "ui-requested"; request: UiRequest }
-	| { type: "turn-yielded"; turnId: TurnId; status: TurnStatus }
+	| { type: "turn-yielded"; turnId: TurnId; status: TurnStatus; usage: UsageReport | null }
 	| { type: "session-settled" }
 	| { type: "subagent"; event: SubagentEvent }
 	| { type: "notice"; notice: Notice }
