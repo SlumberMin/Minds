@@ -71,11 +71,46 @@ function token(name: string, fallback: string): string {
 }
 
 /**
+ * A design token expressed as a colour Monaco will accept.
+ *
+ * Monaco's tokenizer matches theme colours against `/^#?([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?$/`
+ * — hex only. Neither `oklch()` nor `rgb()` is accepted, and an accepted-looking
+ * but unsupported value throws `Illegal value for token color`, which aborts the
+ * mount and blanks the view. The tokens are authored in OKLCH, so each one is
+ * painted into a 1×1 canvas and read back as channels — the canvas compositor is
+ * the only reliable conversion here, because `getComputedStyle().color` hands
+ * OKLCH straight back in WebView2.
+ */
+function color(name: string, fallback: string): string {
+	const raw = token(name, fallback);
+	if (typeof document === "undefined") return fallback;
+	if (!raw.includes("oklch") && !raw.includes("rgb")) return raw;
+	const canvas = document.createElement("canvas");
+	canvas.width = 1;
+	canvas.height = 1;
+	const context = canvas.getContext("2d");
+	if (!context) return fallback;
+	// Start transparent so a value with alpha keeps it.
+	context.clearRect(0, 0, 1, 1);
+	context.fillStyle = raw;
+	// An unparseable colour leaves `fillStyle` at its default black.
+	context.fillRect(0, 0, 1, 1);
+	const data = context.getImageData(0, 0, 1, 1).data;
+	const red = data[0] ?? 0;
+	const green = data[1] ?? 0;
+	const blue = data[2] ?? 0;
+	const alpha = data[3] ?? 255;
+	if (red === 0 && green === 0 && blue === 0 && alpha === 0) return fallback;
+	const hex = `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+	return alpha === 255 ? hex : `${hex}${alpha.toString(16).padStart(2, "0")}`;
+}
+
+/**
  * Define the Light and Dark editor themes from the design tokens.
  *
- * `oklch()` values are passed through unchanged: Monaco's theme colours are CSS
- * colours, and the browser resolves them, so the editor matches exactly rather
- * than approximating with hand-picked hex values.
+ * Colours go through `color()` because Monaco cannot parse `oklch()`. Converting
+ * at the boundary keeps one source of truth: the tokens stay OKLCH everywhere
+ * else, and the editor receives the same colour the rest of the UI renders.
  */
 export function defineMindsThemes(monaco: typeof import("monaco-editor")): void {
 	monaco.editor.defineTheme("minds-light", {
@@ -83,17 +118,17 @@ export function defineMindsThemes(monaco: typeof import("monaco-editor")): void 
 		inherit: true,
 		rules: [],
 		colors: {
-			"editor.background": token("--background", "#fbfbfb"),
-			"editor.foreground": token("--foreground", "#2a2a2a"),
-			"editorLineNumber.foreground": token("--muted-foreground", "#6b6b6b"),
-			"editorLineNumber.activeForeground": token("--foreground", "#2a2a2a"),
-			"editor.selectionBackground": token("--selection", "rgba(0,0,0,0.12)"),
-			"editor.lineHighlightBackground": token("--accent", "#f0f0f0"),
-			"editorCursor.foreground": token("--foreground", "#2a2a2a"),
-			"editorWidget.background": token("--popover", "#ffffff"),
-			"editorWidget.border": token("--border", "#e5e5e5"),
-			"editorIndentGuide.background1": token("--border", "#e5e5e5"),
-			"scrollbarSlider.background": token("--border", "rgba(0,0,0,0.1)"),
+			"editor.background": color("--background", "#fbfbfb"),
+			"editor.foreground": color("--foreground", "#2a2a2a"),
+			"editorLineNumber.foreground": color("--muted-foreground", "#6b6b6b"),
+			"editorLineNumber.activeForeground": color("--foreground", "#2a2a2a"),
+			"editor.selectionBackground": color("--selection", "rgba(0,0,0,0.12)"),
+			"editor.lineHighlightBackground": color("--accent", "#f0f0f0"),
+			"editorCursor.foreground": color("--foreground", "#2a2a2a"),
+			"editorWidget.background": color("--popover", "#ffffff"),
+			"editorWidget.border": color("--border", "#e5e5e5"),
+			"editorIndentGuide.background1": color("--border", "#e5e5e5"),
+			"scrollbarSlider.background": color("--border", "rgba(0,0,0,0.1)"),
 		},
 	});
 
@@ -102,17 +137,17 @@ export function defineMindsThemes(monaco: typeof import("monaco-editor")): void 
 		inherit: true,
 		rules: [],
 		colors: {
-			"editor.background": token("--background", "#252525"),
-			"editor.foreground": token("--foreground", "#ededed"),
-			"editorLineNumber.foreground": token("--muted-foreground", "#9e9e9e"),
-			"editorLineNumber.activeForeground": token("--foreground", "#ededed"),
-			"editor.selectionBackground": token("--selection", "rgba(255,255,255,0.16)"),
-			"editor.lineHighlightBackground": token("--accent", "#454545"),
-			"editorCursor.foreground": token("--foreground", "#ededed"),
-			"editorWidget.background": token("--popover", "#303030"),
-			"editorWidget.border": token("--border", "rgba(255,255,255,0.09)"),
-			"editorIndentGuide.background1": token("--border", "rgba(255,255,255,0.09)"),
-			"scrollbarSlider.background": token("--border", "rgba(255,255,255,0.1)"),
+			"editor.background": color("--background", "#252525"),
+			"editor.foreground": color("--foreground", "#ededed"),
+			"editorLineNumber.foreground": color("--muted-foreground", "#9e9e9e"),
+			"editorLineNumber.activeForeground": color("--foreground", "#ededed"),
+			"editor.selectionBackground": color("--selection", "rgba(255,255,255,0.16)"),
+			"editor.lineHighlightBackground": color("--accent", "#454545"),
+			"editorCursor.foreground": color("--foreground", "#ededed"),
+			"editorWidget.background": color("--popover", "#303030"),
+			"editorWidget.border": color("--border", "rgba(255,255,255,0.09)"),
+			"editorIndentGuide.background1": color("--border", "rgba(255,255,255,0.09)"),
+			"scrollbarSlider.background": color("--border", "rgba(255,255,255,0.1)"),
 		},
 	});
 }
