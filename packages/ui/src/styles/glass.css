@@ -3,9 +3,31 @@
  *
  * A glass surface is five things: tint, blur, edge highlight, soft shadow and
  * transparency. Base rules here are solid surfaces; the @supports block adds
- * the blur + translucency enhancement. Environments without backdrop-filter,
- * or users with "reduce transparency", get the solid fallback automatically.
+ * blur + translucency. Users can pick `classic` (solid) or a blur strength on
+ * <html data-glass="..." data-glass-strength="...">; reduced transparency and
+ * reduced motion are honoured automatically. No appearance is forced on a
+ * machine that cannot render it.
  */
+
+.glass-nav,
+.glass-float,
+.glass-modal {
+	position: relative;
+	isolation: isolate;
+}
+
+/* Specular sheen: a top-down sheen that reads as a lit glass surface.
+   pointer-events: none so it never intercepts clicks on the content. */
+.glass-float::before,
+.glass-modal::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: inherit;
+	background: linear-gradient(to bottom, var(--glass-specular), transparent 40%);
+	pointer-events: none;
+}
 
 .glass-nav {
 	background: var(--surface-nav);
@@ -15,40 +37,66 @@
 .glass-float {
 	background: var(--surface-float);
 	box-shadow:
-		inset 0 1px 0 var(--glass-edge),
-		inset 0 -1px 0 var(--glass-edge),
+		inset 0 1px 0 var(--glass-edge-bright),
+		inset 0 -1px 0 var(--glass-edge-dark),
 		0 8px 24px var(--glass-shadow);
 }
 
 .glass-modal {
 	background: var(--surface-modal);
 	box-shadow:
-		inset 0 1px 0 var(--glass-edge),
+		inset 0 1px 0 var(--glass-edge-bright),
+		inset 0 -1px 0 var(--glass-edge-dark),
 		0 24px 64px var(--glass-shadow);
 }
 
 @supports (backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px)) {
-	.glass-nav {
+	:root:not([data-glass="classic"]) .glass-nav {
 		background: color-mix(in oklab, var(--surface-nav) 82%, transparent);
-		backdrop-filter: blur(18px) saturate(1.4);
-		-webkit-backdrop-filter: blur(18px) saturate(1.4);
+		backdrop-filter: blur(var(--glass-blur-nav)) saturate(1.4);
+		-webkit-backdrop-filter: blur(var(--glass-blur-nav)) saturate(1.4);
 	}
 
-	.glass-float {
+	:root:not([data-glass="classic"]) .glass-float {
 		background: color-mix(in oklab, var(--surface-float) 66%, transparent);
-		backdrop-filter: blur(28px) saturate(1.6);
-		-webkit-backdrop-filter: blur(28px) saturate(1.6);
+		backdrop-filter: blur(var(--glass-blur-float)) saturate(1.6);
+		-webkit-backdrop-filter: blur(var(--glass-blur-float)) saturate(1.6);
 	}
 
-	.glass-modal {
+	:root:not([data-glass="classic"]) .glass-modal {
 		background: color-mix(in oklab, var(--surface-modal) 88%, transparent);
-		backdrop-filter: blur(36px) saturate(1.5);
-		-webkit-backdrop-filter: blur(36px) saturate(1.5);
+		backdrop-filter: blur(var(--glass-blur-modal)) saturate(1.5);
+		-webkit-backdrop-filter: blur(var(--glass-blur-modal)) saturate(1.5);
+	}
+
+	/* Strength is a user choice, not a hidden device heuristic: three steps
+	   between "barely there" and the full material. */
+	:root[data-glass-strength="subtle"] {
+		--glass-blur-nav: 10px;
+		--glass-blur-float: 14px;
+		--glass-blur-modal: 20px;
+	}
+
+	:root[data-glass-strength="vivid"] {
+		--glass-blur-nav: 26px;
+		--glass-blur-float: 40px;
+		--glass-blur-modal: 52px;
 	}
 }
 
+/* Classic means what it says: no translucency at all, no sheen, no blur.
+   The edges and shadow stay so the surface still reads as a layer. */
+:root[data-glass="classic"] .glass-float::before,
+:root[data-glass="classic"] .glass-modal::before {
+	display: none;
+}
+
+/* Reduced transparency wins over the user's choice — an accessibility
+   preference is not a setting we get to override. */
 @media (prefers-reduced-transparency: reduce) {
-	.glass-nav {
+	.glass-nav,
+	.glass-float,
+	.glass-modal {
 		background: var(--surface-nav);
 		backdrop-filter: none;
 		-webkit-backdrop-filter: none;
@@ -56,13 +104,24 @@
 
 	.glass-float {
 		background: var(--surface-float);
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
 	}
 
 	.glass-modal {
 		background: var(--surface-modal);
-		backdrop-filter: none;
-		-webkit-backdrop-filter: none;
+	}
+
+	.glass-float::before,
+	.glass-modal::before {
+		display: none;
+	}
+}
+
+/* Tier D: no decorative transitions when the OS asks for less motion. State
+   changes still happen, they just do not animate. */
+@media (prefers-reduced-motion: reduce) {
+	.glass-nav,
+	.glass-float,
+	.glass-modal {
+		transition-duration: 0ms !important;
 	}
 }

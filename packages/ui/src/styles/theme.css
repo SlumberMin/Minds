@@ -57,7 +57,13 @@
 	--surface-float: oklch(1 0 0);
 	--surface-modal: oklch(0.985 0 0);
 	--glass-edge: oklch(0% 0 0 / 0.08);
+	--glass-edge-bright: oklch(100% 0 0 / 0.6);
+	--glass-edge-dark: oklch(0% 0 0 / 0.07);
+	--glass-specular: oklch(100% 0 0 / 0.06);
 	--glass-shadow: oklch(20% 0 0 / 0.1);
+	--glass-blur-nav: 18px;
+	--glass-blur-float: 28px;
+	--glass-blur-modal: 36px;
 
 	/* type (docs/design/README.md §5) */
 	--font-sans:
@@ -116,6 +122,9 @@
 	--surface-float: oklch(0.19 0 0);
 	--surface-modal: oklch(0.18 0 0);
 	--glass-edge: oklch(100% 0 0 / 0.09);
+	--glass-edge-bright: oklch(100% 0 0 / 0.16);
+	--glass-edge-dark: oklch(0% 0 0 / 0.42);
+	--glass-specular: oklch(100% 0 0 / 0.09);
 	--glass-shadow: oklch(0% 0 0 / 0.55);
 }
 

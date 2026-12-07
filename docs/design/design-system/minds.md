@@ -41,6 +41,12 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 | `--surface-float`              | `oklch(1 0 0)`              | 玻璃-浮层（实色兜底）   |
 | `--surface-modal`              | `oklch(0.985 0 0)`          | 玻璃-模态（实色兜底）   |
 | `--glass-edge`                 | `oklch(0% 0 0 / 0.08)`      | 玻璃边缘高光            |
+| `--glass-edge-bright`          | `oklch(100% 0 0 / 0.6)`     | 玻璃顶边高光            |
+| `--glass-edge-dark`            | `oklch(0% 0 0 / 0.07)`      | 玻璃底边阴影            |
+| `--glass-specular`             | `oklch(100% 0 0 / 0.06)`    | 玻璃顶部镜面渐变        |
+| `--glass-blur-nav`             | `18px`                      | 导航层模糊半径          |
+| `--glass-blur-float`           | `28px`                      | 浮层模糊半径            |
+| `--glass-blur-modal`           | `36px`                      | 模态模糊半径            |
 | `--glass-shadow`               | `oklch(20% 0 0 / 0.1)`      | 玻璃投影                |
 | `--sidebar`                    | `oklch(0.975 0 0)`          | 侧栏表面                |
 | `--sidebar-foreground`         | `oklch(0.185 0 0)`          | 侧栏文字                |

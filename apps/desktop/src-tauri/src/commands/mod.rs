@@ -4,6 +4,7 @@
 pub mod git;
 pub mod mcp;
 pub mod runtime;
+pub mod skills;
 pub mod runtime_download;
 pub mod session;
 pub mod settings;

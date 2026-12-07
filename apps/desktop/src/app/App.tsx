@@ -19,6 +19,7 @@ import { useSessionListStore } from "../features/sessions/model/session-list-sto
 import { BranchTreeView } from "../features/sessions/ui/branch-tree-view";
 import { SessionList } from "../features/sessions/ui/session-list";
 import { SessionSearch } from "../features/sessions/ui/session-search";
+import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
 import { SettingsView } from "../features/settings/ui/settings-view";
 import { installCommand } from "../features/setup/model/wizard-state";
 import {
@@ -102,6 +103,10 @@ function useHasCompletedSetup(): boolean {
 
 export function App() {
 	useThemeSync();
+
+	// Restore material preference before first paint of the shell. CSS keys off
+	// these attributes, so nothing here touches element styles.
+	applyAppearance(readAppearance());
 
 	const completed = useHasCompletedSetup();
 	const open = useConversationStore((state) => state.open);

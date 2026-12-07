@@ -10,16 +10,9 @@ import {
 import { savedApprovalMode } from "../../setup/model/wizard-store";
 import { configAgrees, describeApproval, warningFor } from "../model/approval-model";
 import { coverage, hintFor, isRecommended, labelFor } from "../model/curated";
-import {
-	displayValue,
-	editorFor,
-	filterSettings,
-	formatTokens,
-	groupSettings,
-	modelsByProvider,
-} from "../model/settings-model";
+import { displayValue, editorFor, filterSettings, groupSettings } from "../model/settings-model";
 import { DiagnosticsSection } from "./diagnostics-section";
-import { McpSection } from "./mcp-section";
+import { ManagementSections } from "./management-sections";
 
 type Phase =
 	| { state: "loading" }
@@ -135,14 +128,7 @@ export function SettingsView() {
 					}
 				/>
 
-				<section className="border-b border-border px-4 py-4">
-					<h2 className="mb-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-						模型
-					</h2>
-					<ModelList models={phase.models} />
-				</section>
-
-				<McpSection />
+				<ManagementSections models={phase.models} />
 
 				{groups.map((group) => (
 					<section key={group.label} className="border-b border-border px-4 py-4">
@@ -175,42 +161,6 @@ export function SettingsView() {
 
 				<DiagnosticsSection />
 			</div>
-		</div>
-	);
-}
-
-function ModelList({ models }: { models: ModelEntry[] }) {
-	if (models.length === 0) {
-		return <p className="text-2xs text-muted-foreground">没有可用的模型。</p>;
-	}
-	return (
-		<div className="space-y-3">
-			{modelsByProvider(models).map((group) => (
-				<div key={group.provider}>
-					<p className="mb-1 font-mono text-2xs text-muted-foreground">{group.provider}</p>
-					<ul className="space-y-0.5">
-						{group.models.map((model) => (
-							<li
-								key={model.selector}
-								className="flex items-center gap-3 rounded-md px-2 py-1 text-2xs hover:bg-accent/50"
-							>
-								<span className="min-w-0 flex-1 truncate font-mono">{model.name || model.id}</span>
-								{model.reasoning && (
-									<span className="shrink-0 text-muted-foreground" title="支持推理档位">
-										{model.thinking.join("/") || "推理"}
-									</span>
-								)}
-								<span className="w-14 shrink-0 text-right text-muted-foreground">
-									{formatTokens(model.contextWindow)}
-								</span>
-								<span className="w-20 shrink-0 text-right text-muted-foreground">
-									{model.input.includes("image") ? "文本+图像" : "文本"}
-								</span>
-							</li>
-						))}
-					</ul>
-				</div>
-			))}
 		</div>
 	);
 }

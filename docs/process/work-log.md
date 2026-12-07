@@ -1022,3 +1022,25 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - 桌面真机验证：添加/编辑/启停/删除后重启会话，确认 OMP 读到配置。
 - 4.4 Skills 管理：OMP 有 `omp skills` CLI 通道，优先复用而非重写文件逻辑。
+
+---
+
+## 2026-12-07 · 4.4 Skills 管理 + 液态玻璃外观
+
+### 完成
+
+- 4.4：`crates/runtime-omp/src/skills.rs` 走 OMP 官方 `omp skill list --json` 发现技能，`skills.ignoredSkills` 从 `config.yml` 快读、写回走 `omp config set`；两个 Tauri 命令 + bridge + 设置页技能区（列表/禁用/启用/警告/空态）。真实 OMP 集成探针 `--ignored` PASS：发现 67 个技能、0 警告，字段完整。
+- 设置页拆分：`settings-view.tsx` 超过 400 行门禁，把模型列表 / MCP / Skills 抽到 `management-sections.tsx`，规范恢复。
+- 液态玻璃（参照 QuotaView 截图与 `docs/specs/island-glass-appearance.md`）：`glass.css` 补镜面渐变、上下双边缘、三档模糊强度、经典纯色回退、`prefers-reduced-transparency` / `prefers-reduced-motion`；新增 6 个 token 并登记 `design-system/minds.md`。
+- 外观偏好：`features/settings/model/appearance.ts` 存 localStorage、写 `<html data-glass>` / `data-glass-strength`，启动时恢复；设置页新增外观区。QuotaView 的系统级材质由既有 `material.rs`（Mica/Acrylic/vibrancy）承担，不重复造折射；其蓝色强调色按 ADR-0007 不引入。
+- `bun run check:all` EXIT 0（前端 259 测试、设计 0 违规、架构 0 违规、Rust 门禁全绿）；浏览器真机验证：外观切换改属性、经典模式下强度按钮禁用、无预览报错。
+
+### 发现
+
+- QuotaView 是 Swift 原生应用，光学高光交给系统玻璃；其规范明确"不引入私有 API、截图、祖先遮罩或定时器"——与本项目 §7.1 的克制路线一致，所以不搬自制 SVG 折射。
+- 用户截图的蓝色主题属于 QuotaView 品牌，与 ADR-0007 单色决策冲突；本轮只借鉴材质层次与信息组织。
+
+### 下一步
+
+- 桌面真机验证 4.4：禁用/启用技能后，确认 `omp skill list --json` 与会话解析一致。
+- 4.5 Agent / Harness 管理；4.7 用量图表前必须先定 `--chart-*` 与单色决策的冲突。

@@ -28,6 +28,7 @@ pub mod offline_history;
 pub mod search;
 pub mod session_index;
 pub mod settings;
+pub mod skills;
 pub mod startup;
 pub mod translate;
 pub mod ui;

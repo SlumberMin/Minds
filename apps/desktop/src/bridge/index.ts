@@ -54,6 +54,13 @@ export {
 	sessionTree,
 } from "./sessions";
 export {
+	parseSkillsSnapshot,
+	type SkillSummary,
+	type SkillsSnapshot,
+	skillsSetIgnored,
+	skillsSnapshot,
+} from "./skills";
+export {
 	closeTerminal,
 	onTerminalOutput,
 	openTerminal,
