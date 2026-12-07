@@ -92,6 +92,10 @@ impl WarmRuntime {
     }
 
     /// Whether an adapter is already waiting.
+    ///
+    /// Only the tests ask: production code takes the adapter and does not care
+    /// whether it was warm, because the fallback is the cold path either way.
+    #[cfg(test)]
     pub fn is_ready(&self) -> bool {
         self.ready
             .lock()

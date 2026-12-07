@@ -5,8 +5,10 @@
 //! 1. an explicit override (env var `MINDS_OMP_BIN`) — fail-closed: if it is
 //!    set but unusable, discovery returns `None` instead of silently falling
 //!    back to some other binary;
-//! 2. a `PATH` scan;
-//! 3. well-known install locations used by the official installers.
+//! 2. a runtime Minds downloaded itself (env var `MINDS_DOWNLOADED_OMP`), so a
+//!    user with no system install is not sent back to the wizard on every launch;
+//! 3. a `PATH` scan;
+//! 4. well-known install locations used by the official installers.
 //!
 //! The version probe parses `omp --version` output tolerantly. Anything that
 //! looks like a `MAJOR.MINOR.PATCH` token is accepted; unparseable output
@@ -21,6 +23,29 @@ use std::time::{Duration, Instant};
 /// absolute path of an `omp` executable to force Minds to use it.
 pub const OVERRIDE_ENV_VAR: &str = "MINDS_OMP_BIN";
 
+/// Where the shell says it downloaded a runtime, when it knows.
+///
+/// A process-global rather than an environment variable: `std::env::set_var` is
+/// `unsafe` in Rust 2024 (another thread may be reading the environment), and
+/// this crate forbids `unsafe`. The shell sets it once during single-threaded
+/// startup, before any runtime thread exists.
+static DOWNLOADED: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Tell discovery about a runtime the app downloaded itself.
+///
+/// Call once, before the first `locate`. It is preferred over a system install —
+/// an update bundled with Minds should take effect — and ignored when the file is
+/// missing, because the system install is still a valid answer.
+pub fn set_downloaded_runtime(path: Option<PathBuf>) {
+    if let Ok(mut slot) = DOWNLOADED.lock() {
+        *slot = path;
+    }
+}
+
+fn downloaded_runtime() -> Option<PathBuf> {
+    DOWNLOADED.lock().ok().and_then(|slot| slot.clone())
+}
+
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +56,8 @@ pub enum DiscoverySource {
     SystemPath,
     /// Found in a well-known install location.
     KnownLocation,
+    /// Downloaded by Minds itself into its data directory.
+    Downloaded,
 }
 
 impl DiscoverySource {
@@ -39,6 +66,7 @@ impl DiscoverySource {
             Self::Override => "override",
             Self::SystemPath => "system-path",
             Self::KnownLocation => "known-location",
+            Self::Downloaded => "downloaded",
         }
     }
 }
@@ -82,6 +110,13 @@ pub fn locate() -> Option<RuntimeInfo> {
         } else {
             None
         };
+    }
+    // A runtime this app downloaded, when the shell announced one.
+    if let Some(path) = downloaded_runtime()
+        && path.is_file()
+        && let Some(info) = probe(&path, DiscoverySource::Downloaded)
+    {
+        return Some(info);
     }
     CACHE
         .get_or_init(|| locate_with(None, &candidate_paths()))

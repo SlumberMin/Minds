@@ -3,6 +3,7 @@
 
 pub mod git;
 pub mod runtime;
+pub mod runtime_download;
 pub mod session;
 pub mod settings;
 pub mod terminal;

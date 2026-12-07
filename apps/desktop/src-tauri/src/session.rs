@@ -121,6 +121,8 @@ impl SessionManager {
     ///
     /// Spawns one thread per session: it owns the pump loop and the event
     /// receiver, so the lock is never held while runtime work happens.
+    /// Open without a pre-started adapter. Kept for tests, which have none.
+    #[allow(dead_code)]
     pub fn open(
         &self,
         session_id: String,

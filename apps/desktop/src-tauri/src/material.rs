@@ -17,6 +17,11 @@ pub enum Applied {
     /// Windows 10/11 Acrylic: a blurred backdrop that works with other windows.
     Acrylic,
     /// macOS vibrancy.
+    ///
+    /// Not constructed on Windows, where the value still has to exist for the
+    /// enum to describe every platform — the same reason `Applied::None` exists
+    /// everywhere.
+    #[allow(dead_code)]
     Vibrancy,
     /// No window material; the CSS glass is all that renders.
     None,

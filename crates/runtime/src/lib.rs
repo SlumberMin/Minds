@@ -14,6 +14,7 @@ pub mod backoff;
 pub mod console;
 pub mod discovery;
 pub mod domain;
+pub mod download;
 pub mod generation;
 pub mod pump;
 pub mod slots;
@@ -22,7 +23,10 @@ pub mod supervisor;
 
 pub use adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
 pub use backoff::{Backoff, BackoffPolicy, RestartDecision};
-pub use discovery::{DiscoverySource, RuntimeInfo, RuntimeVersion, locate, parse_version, probe};
+pub use discovery::{
+    DiscoverySource, RuntimeInfo, RuntimeVersion, locate, parse_version, probe,
+    set_downloaded_runtime,
+};
 pub use generation::GenerationCounter;
 pub use pump::{EventBatch, EventPump, PumpConfig};
 pub use slots::{SessionSlots, SlotError, SlotOwner};
