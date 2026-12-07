@@ -13,8 +13,10 @@ export {
 	listSettings,
 	logFromRenderer,
 	type ModelEntry,
+	modelsSnapshot,
 	type SettingEntry,
 	setSetting,
+	settingsSnapshot,
 } from "./settings";
 export const isTauriHost: boolean =
 	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

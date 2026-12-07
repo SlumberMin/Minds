@@ -12,10 +12,18 @@ const GROUPS: ReadonlyArray<{ id: string; label: string; prefix: string }> = [
 	{ id: "model", label: "模型", prefix: "model" },
 	{ id: "providers", label: "Provider", prefix: "providers." },
 	{ id: "tools", label: "工具与审批", prefix: "tools." },
-	{ id: "theme", label: "外观", prefix: "theme." },
+	{ id: "bash", label: "工具与审批", prefix: "bash." },
+	{ id: "git", label: "工具与审批", prefix: "git." },
+	{ id: "skills", label: "工具与审批", prefix: "skills." },
+	{ id: "mcp", label: "工具与审批", prefix: "mcp." },
 	{ id: "compaction", label: "上下文压缩", prefix: "compaction." },
+	{ id: "retry", label: "可靠性与重试", prefix: "retry." },
+	{ id: "read", label: "读取与上下文", prefix: "read." },
+	{ id: "theme", label: "外观", prefix: "theme." },
 	{ id: "tasks", label: "任务", prefix: "task" },
 	{ id: "usage", label: "用量", prefix: "usage." },
+	{ id: "telemetry", label: "诊断与遥测", prefix: "telemetry." },
+	{ id: "update", label: "更新", prefix: "update." },
 ];
 
 /** A key with no matching prefix, or one needing a closer look. */

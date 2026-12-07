@@ -18,6 +18,7 @@ function setting(overrides: Partial<SettingEntry> = {}): SettingEntry {
 		value: "yolo",
 		description: "",
 		choices: ["yolo", "write"],
+		source: null,
 		...overrides,
 	};
 }

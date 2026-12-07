@@ -8,6 +8,8 @@ export interface SettingEntry {
 	value: unknown;
 	description: string;
 	choices: string[] | null;
+	/** `user` when `config.yml` sets the key; absent for a runtime default. */
+	source: string | null;
 }
 
 /** Mirror of `ModelEntry`. */
@@ -69,6 +71,7 @@ function parseSetting(value: unknown, path: string): SettingEntry {
 		choices: Array.isArray(choices)
 			? choices.filter((choice): choice is string => typeof choice === "string")
 			: null,
+		source: typeof record.source === "string" ? record.source : null,
 	};
 }
 
@@ -89,16 +92,38 @@ function parseModel(value: unknown, path: string): ModelEntry {
 	};
 }
 
-/** Every setting the runtime exposes. */
-export async function listSettings(): Promise<SettingEntry[]> {
+/**
+ * Settings with the user's values already merged in.
+ *
+ * The shell reads `config.yml` for values (0.09 ms) and uses a cached schema for
+ * types and descriptions, so this does not pay the ~750 ms an `omp config list`
+ * call costs.
+ */
+export async function settingsSnapshot(): Promise<SettingEntry[]> {
 	let raw: unknown;
 	try {
-		raw = await invoke<unknown>("list_settings");
+		raw = await invoke<unknown>("settings_snapshot");
 	} catch (error) {
 		throw toError(error);
 	}
-	if (!Array.isArray(raw)) throw new Error("settings: expected an array");
-	return raw.map((entry, index) => parseSetting(entry, `settings[${index}]`));
+	const record = asObject(raw, "settings snapshot");
+	const entries = record.entries;
+	if (!Array.isArray(entries)) throw new Error("settings snapshot.entries: expected an array");
+	return entries.map((entry, index) => parseSetting(entry, `entries[${index}]`));
+}
+
+/** The model catalog, read from `models.yml`. */
+export async function modelsSnapshot(): Promise<ModelEntry[]> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("models_snapshot");
+	} catch (error) {
+		throw toError(error);
+	}
+	const record = asObject(raw, "model snapshot");
+	const models = record.models;
+	if (!Array.isArray(models)) throw new Error("model snapshot.models: expected an array");
+	return models.map((entry, index) => parseModel(entry, `models[${index}]`));
 }
 
 /** Change one setting. The shell validates the value against its type first. */
@@ -157,4 +182,24 @@ export async function logFromRenderer(
 	} catch {
 		// Logging must never be the thing that breaks a caller.
 	}
+}
+
+/**
+ * Every setting, straight from the CLI.
+ *
+ * The slow path (~750 ms, it boots Node). Used only when no cached schema
+ * exists yet, or by a caller that needs the runtime's current view rather than
+ * the merged snapshot.
+ */
+export async function listSettings(): Promise<SettingEntry[]> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("settings_snapshot");
+	} catch (error) {
+		throw toError(error);
+	}
+	const record = asObject(raw, "settings snapshot");
+	const entries = record.entries;
+	if (!Array.isArray(entries)) throw new Error("settings snapshot.entries: expected an array");
+	return entries.map((entry, index) => parseSetting(entry, `entries[${index}]`));
 }

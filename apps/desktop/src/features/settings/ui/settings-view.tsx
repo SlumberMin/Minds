@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
 	isTauriHost,
-	listModels,
-	listSettings,
 	type ModelEntry,
+	modelsSnapshot,
 	type SettingEntry,
 	setSetting,
+	settingsSnapshot,
 } from "../../../bridge";
 import { savedApprovalMode } from "../../setup/model/wizard-store";
 import { configAgrees, describeApproval, warningFor } from "../model/approval-model";
+import { coverage, hintFor, isRecommended, labelFor } from "../model/curated";
 import {
 	displayValue,
 	editorFor,
@@ -35,6 +36,9 @@ type Phase =
 export function SettingsView() {
 	const [phase, setPhase] = useState<Phase>({ state: "loading" });
 	const [query, setQuery] = useState("");
+	// The runtime exposes ~688 keys, most of them terminal-rendering internals.
+	// The default view is the curated handful; "全部" is opt-in.
+	const [showAll, setShowAll] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -46,7 +50,7 @@ export function SettingsView() {
 				return;
 			}
 			try {
-				const [settings, models] = await Promise.all([listSettings(), listModels()]);
+				const [settings, models] = await Promise.all([settingsSnapshot(), modelsSnapshot()]);
 				if (!cancelled) setPhase({ state: "ready", settings, models });
 			} catch (failure) {
 				if (!cancelled) {
@@ -64,8 +68,11 @@ export function SettingsView() {
 
 	const groups = useMemo(() => {
 		if (phase.state !== "ready") return [];
-		return groupSettings(filterSettings(phase.settings, query));
-	}, [phase, query]);
+		const visible = showAll
+			? phase.settings
+			: phase.settings.filter((entry) => isRecommended(entry.key));
+		return groupSettings(filterSettings(visible, query));
+	}, [phase, query, showAll]);
 
 	if (phase.state === "loading") {
 		return (
@@ -97,8 +104,20 @@ export function SettingsView() {
 					className="h-7 w-64 rounded-md border border-border bg-transparent px-2 text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					onChange={(event) => setQuery(event.target.value)}
 				/>
+				<button
+					type="button"
+					aria-pressed={showAll}
+					className={
+						showAll
+							? "rounded-md bg-accent px-2 py-0.5 text-2xs"
+							: "rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent"
+					}
+					onClick={() => setShowAll((current) => !current)}
+				>
+					{showAll ? "只看常用" : "显示全部"}
+				</button>
 				<span className="ml-auto text-2xs text-muted-foreground">
-					{phase.models.length} 个模型 · {phase.settings.length} 项设置
+					{phase.models.length} 个模型 · {coverage(phase.settings.length)}
 				</span>
 			</div>
 
@@ -226,10 +245,25 @@ function SettingRow({
 	return (
 		<li className="flex items-center gap-3 py-1.5">
 			<div className="min-w-0 flex-1">
-				<p className="truncate font-mono text-2xs">{entry.key}</p>
-				{entry.description && (
+				<div className="flex items-baseline gap-2">
+					<p className="truncate text-2xs">{labelFor(entry.key) ?? entry.key}</p>
+					{/* The raw key stays visible for anything the user might search for
+					    in the runtime's own docs. */}
+					{labelFor(entry.key) && (
+						<span className="truncate font-mono text-2xs text-muted-foreground">{entry.key}</span>
+					)}
+					{entry.source === "user" && (
+						<span
+							className="shrink-0 text-2xs text-muted-foreground"
+							title="你在 config.yml 里设置过"
+						>
+							已改
+						</span>
+					)}
+				</div>
+				{(hintFor(entry.key) ?? entry.description) && (
 					<p className="mt-0.5 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
-						{entry.description}
+						{hintFor(entry.key) ?? entry.description}
 					</p>
 				)}
 			</div>

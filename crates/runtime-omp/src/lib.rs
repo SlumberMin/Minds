@@ -20,6 +20,7 @@ use minds_runtime::adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
 use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent, StopReason};
 
 pub mod approval;
+pub mod config_file;
 pub mod history;
 pub mod offline_history;
 pub mod session_index;

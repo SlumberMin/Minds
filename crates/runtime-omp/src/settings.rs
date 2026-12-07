@@ -27,6 +27,11 @@ pub struct SettingEntry {
     pub description: String,
     /// Allowed values for an `enum`; absent otherwise.
     pub choices: Option<Vec<String>>,
+    /// `user` when `config.yml` sets this key, absent when the value is the
+    /// runtime's default. The UI needs the distinction: 688 rows that all look
+    /// deliberate is not a settings page, it is a dump.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// Why a settings operation failed.
@@ -77,8 +82,15 @@ fn run(executable: &std::path::Path, args: &[&str]) -> Result<String, SettingsEr
 /// The list is the schema: the settings UI is generated from it rather than
 /// from a hand-maintained copy that would drift from the runtime.
 pub fn list(executable: &std::path::Path) -> Result<Vec<SettingEntry>, SettingsError> {
-    let raw = run(executable, &["list", "--json"])?;
-    parse_list(&raw)
+    parse_list(&raw_list(executable)?)
+}
+
+/// The CLI's raw `list` output, for caching.
+///
+/// Returned unparsed so a snapshot can be written without a second round trip,
+/// and re-parsed later without caring which version produced it.
+pub fn raw_list(executable: &std::path::Path) -> Result<String, SettingsError> {
+    run(executable, &["list", "--json"])
 }
 
 /// Parse `omp config list --json`.
@@ -112,6 +124,7 @@ pub fn parse_list(raw: &str) -> Result<Vec<SettingEntry>, SettingsError> {
                 } else {
                     None
                 },
+                source: None,
                 kind,
                 value: value.get("value").cloned(),
                 description,
@@ -392,6 +405,7 @@ mod tests {
             value: None,
             description: "no quoted options here".into(),
             choices: None,
+            source: None,
         };
         assert!(validate(&unknown, "anything").is_ok());
     }

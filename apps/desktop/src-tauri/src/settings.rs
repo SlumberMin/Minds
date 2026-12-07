@@ -18,6 +18,19 @@ pub struct ShellSettings {
     /// Absolute paths of the folders the user opened, newest last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workspaces: Vec<String>,
+
+    /// `omp config list --json` output, cached.
+    ///
+    /// The schema (types and descriptions for ~688 keys) only changes when the
+    /// runtime does, and fetching it costs ~750 ms because it boots Node. Values
+    /// are *not* taken from here: those are read from `config.yml`, which holds
+    /// only what the user changed and reads in 0.09 ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_schema: Option<String>,
+
+    /// Runtime version the cached schema came from, so an upgrade invalidates it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings_schema_version: Option<String>,
 }
 
 impl ShellSettings {
