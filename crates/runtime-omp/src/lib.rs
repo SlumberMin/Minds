@@ -20,6 +20,7 @@ use minds_runtime::adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
 use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent, StopReason};
 
 pub mod approval;
+pub mod history;
 pub mod session_index;
 pub mod startup;
 pub mod translate;
@@ -306,6 +307,31 @@ fn run_session(
 ) {
     let mut translator = translate::Translator::new();
     let mut open = true;
+
+    // Replay the transcript before anything else, so opening an existing session
+    // shows its history instead of an empty view. A failure here is reported but
+    // not fatal: a fresh session legitimately has no history, and a read error
+    // must not stop the user from talking.
+    match history::read_history(&client) {
+        Ok(history) if !history.is_empty() => {
+            for event in history {
+                if events.send(event).is_err() {
+                    let _ = client.close();
+                    return;
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(message) => {
+            let _ = events.send(RuntimeEvent::Notice {
+                notice: minds_runtime::domain::Notice {
+                    level: minds_runtime::domain::NoticeLevel::Warning,
+                    message: format!("无法读取会话历史：{message}"),
+                    code: Some("omp.history".into()),
+                },
+            });
+        }
+    }
 
     while open {
         // Commands from the host.
