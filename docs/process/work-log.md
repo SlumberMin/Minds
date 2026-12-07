@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-07 · A8 流式 Markdown
+
+### 完成
+
+- 移植 omp GUI `streaming-markdown.ts` 的"稳定块 + 尾块"思路：空白行（且不在围栏 / 列表 / 公式内）是晋级点，闭合围栏立即晋级，列表要等到后面某行证明它结束了才晋级；稳定块对象原样复用，memo 渲染直接跳过。
+- 拆成四个模块，各自都远低于 400 行：`markdown-lex`（逐行扫描器）、`markdown-inline`（行内）、`markdown-blocks`（块级）、`markdown-model`（类型）。渲染器 `ui/markdown-block.tsx` 只吃类型模型，没有任何注入 HTML 的路径；链接限定 `http(s)` / `mailto` / `#`。
+- `presentStreamingTail` 处理"尾块这一刻怎么渲染"：补齐未闭合围栏、扣住只有 `#`/`-` 的半行、表格等到分隔行完整才显示、闭合未配对的强调符 —— 目标是尾块永远不要闪成原始标记。
+- 新增 `markdown-showcase` 剧本（`?script=markdown`），浏览器确认标题、粗斜体、列表、带语言的代码块、对齐表格、链接全部正确渲染。
+
+### 决定
+
+- **没有做 Streamdown 基准对比**：对比前提不成立（完整 CommonMark vs 对话子集），理由与边界写进迁移计划 §3.1.1。这是一次有意的偏离计划，不是遗漏。
+
+### 发现
+
+- **新测试抓到真 bug**：共享的 `ORDERED_ITEM_RE` 在抽取到 `markdown-lex` 时丢了捕获组，导致 `3.` 永远渲染成 `1.`。这是"测试先行于浏览器"唯一抓到的一处逻辑错误。
+- 我曾把子 agent 的工作一起 `git add -A` 提交，造成两个 commit 夹带未完成的 `streaming-markdown.ts` / `markdown-parse.ts`，`HEAD` 无法通过 typecheck。已用 `git reset --soft` 重排为三个干净提交，并逐个 checkout 验证可构建。教训：**在有并行写入者时不要用 `git add -A`**。
+- 子 agent 与我在同一批文件上反复覆盖（它删掉我依赖的辅助模块，我重建它的解析器）。并行写同一目录的代价大于收益；这类任务应当串行，或事先划清文件边界。
+
+### 下一步
+
+1. 线 B：安装 OMP → vendoring `omp-rpc` → `crates/runtime-omp` → 把监督器接进 `SessionManager`（见 runtime-adapter §4.3）。
+2. 线 A 退出标准逐条勾验（对话、流式、工具、审批、中止、崩溃恢复；未装机器走完向导）。
+
 ## 2026-12-07 · 线 A 收尾：交互卡片、首次启动向导、设计门禁
 
 ### 完成

@@ -50,7 +50,12 @@
 - 窗口隐藏时（Tauri 窗口事件）暂停发送、只合并。
 - 测试：用一个故意不 ack 的假消费者，验证队列长度有上界、不可合并事件一个不少、顺序不变。
 
-## 3. 流式 Markdown（任务 A6 / A8）
+## 3. 流式 Markdown（任务 A6 / A8，已落地）
+
+> 落地形态与下面思路一致，但拆成了四个文件：`markdown-lex`（逐行扫描器）、`markdown-inline`
+> （行内 span）、`markdown-blocks`（块级解析）、`markdown-model`（类型）；流式切分留在
+> `streaming-markdown.ts`。渲染器是 `ui/markdown-block.tsx`。未做 Streamdown 对比，理由见
+> 迁移计划 §3.1.1。下面保留最初的设计意图，便于日后回看取舍。
 
 核心思路是"稳定块 + 尾块"，omp GUI 的 `streaming-markdown.ts` 已实现，优先搬运：
 
