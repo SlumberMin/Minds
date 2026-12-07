@@ -4,6 +4,65 @@
 
 ---
 
+## 2026-12-07 · 交互延迟：从 12 秒到 0.24 秒，切换会话 9 毫秒
+
+用户反馈「连接 runtime 太慢」「切会话每次都要等」。先测量再改，三个数字都来自真机窗口。
+
+### 首屏 12 秒 → 0.24 秒
+
+- **入口 chunk 是 3.5 MB**：`App.tsx` 静态 import 了 `WorkspaceView`，它一路拉进 Monaco（3.2 MB）与 xterm。每次启动都要先解析完整个编辑器才能画第一帧。
+- 改成 `React.lazy` 后入口降到 **358 kB（gzip 111 kB）**，工作区那块只在点开时才下载。
+- `omp --version` 每次探测要 0.64 秒（起一个完整 Node）。三个调用点各跑一次：状态点、`list_runtimes`、`open_session` 的工厂。加了进程内缓存，并在窗口创建时后台预热。
+- `detect_runtime` / `list_runtimes` 改为 async 命令，探测不再阻塞驱动窗口的线程。
+- 实测：UI 绘制 **0.07 秒**（看不到白屏），连接完成约 2.5 秒。
+
+### 连接期间不再空白
+
+- 原来整块替换成「正在连接 Runtime…」。现在输入框照常渲染，只在占位文字里说明状态 —— 布局不跳动，等待读起来是「正在启动」而不是「加载失败」。
+
+### 切换会话 1231 毫秒 → 9 毫秒
+
+- 原流程：`close()`（关旧 Runtime）→ `open()`（起新进程 1.2 秒）→ `get_messages`。用户点完要盯着空白。
+- **会话文件里本来就有完整消息**（`type: "message"`，含正文、思考、usage）。新增 `offline_history.rs` 直接读文件转成与实时流相同的领域事件。
+- `open()` 先画文件历史，Runtime 后台连接；`switchTo()` 等新转录上屏后才释放旧 handle，关闭过程不挡点击。
+- 顺手修了一个双份渲染：Runtime 连上后会重放一遍历史，与文件画的重复。`OmpLaunch.replay_history = false` 让壳在已有文件历史时跳过重放。
+
+### Monaco 一直是坏的（真因不是 CDN）
+
+- 之前以为是 loader 未配置导致去 CDN。真正的错误是 `Illegal value for token color`：**Monaco 的 tokenizer 只接受 `#rrggbb` / `#rrggbbaa`**（`/^#?([0-9A-Fa-f]{6})([0-9A-Fa-f]{2})?$/`），既不认 `oklch()` 也不认 `rgb()`。
+- 设计 token 是 OKLCH，直接传给 `defineTheme` 就抛异常，整个视图崩掉。
+- `getComputedStyle().color` 也没用：WebView2 会把 OKLCH **原样返回**，不做转换。
+- 可靠做法：把颜色画进 1×1 canvas 再读通道，输出十六进制。已在 `monaco-setup.ts` 写明。
+- 这次能定位，靠的是上一批加的错误边界 —— 否则只是又一次黑屏。
+
+### 工作区与终端
+
+- **修了工作区永远空的 bug**：`onClick={() => void pickFolder()}` 把返回值丢了，目录注册成功但视图从不更新。
+- 工作区列表持久化到 `%APPDATA%/app.minds.desktop/settings.json`，重启自动恢复；消失的目录跳过而不是整表失败。
+- 终端默认 cwd 跟随当前工作区。路径来自 `canonicalize`，Windows 下是 `\\?\D:\...`，`cmd.exe` 当作 UNC 路径拒绝 —— 在 `crates/terminal` 层剥掉前缀。
+
+### 工具与方法
+
+- 合成鼠标点击在这台机器上不可靠（窗口常被其它程序遮挡，`SetForegroundWindow` 抢不到前台）。改用 **WebView2 远程调试**：以 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` 启动，用 CDP 直接读写真实应用的 DOM。所有后续测量都在真实应用里完成，不再靠猜坐标。
+- `PrintWindow(hwnd, dc, 2)` 可以直接抓窗口位图，不受前台影响。
+
+### 验证
+
+| 检查                   | 结果                                            |
+| ---------------------- | ----------------------------------------------- |
+| `bun run check:all`    | 通过                                            |
+| Rust 测试              | runtime-omp 87、workspace 16、terminal 9、壳 15 |
+| 前端测试               | 181                                             |
+| 首屏绘制               | 0.07 s                                          |
+| 切换会话               | 9 ms                                            |
+| 工作区 / Monaco / 终端 | 真机全部实测通过                                |
+
+### 下一步
+
+1. Monaco 可编辑 + 保存（尊重工作区边界）。
+2. 3.5 Git 与 Worktree。
+3. 把 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 的调试用法写进开发文档 —— 它是目前唯一可靠的 GUI 验收手段。
+
 ## 2026-12-07 · 真机 GUI 走查：会话崩溃的两个真因
 
 用 PowerShell 截图 + `SetCursorPos`/`mouse_event` 合成点击走完首次启动向导后，主界面报「Runtime 已停止（crashed）」。查下去是两个独立缺陷，都只有真机才会暴露。

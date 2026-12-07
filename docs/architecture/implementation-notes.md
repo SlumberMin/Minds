@@ -166,3 +166,30 @@
 - `.dark` 块在 lint 前被抹掉：`minds.md` 有意只记录 Light 值，避免双源；否则所有暗色覆盖都会报未知颜色。
 - `--chart-*` 同时被两个脚本跳过：它们带色相，与单色品牌决策冲突，且目前无消费者。冲突记在 `minds.md` 的 Usage 里，做用量图表前必须先定（灰阶梯度或 ADR 例外）。
 - `--color-*` / `--text-*` 不参与漂移比对：它们是语义 token 的 Tailwind 别名，不是新值。
+
+## 14. 在真机上验收 GUI
+
+合成鼠标事件（`SetCursorPos` + `mouse_event`）在多显示器、窗口常被遮挡的机器上不可靠：`SetForegroundWindow` 抢不到前台时，点击会落到别的窗口。**不要把坐标点击当作验收手段。**
+
+可靠做法是 WebView2 的远程调试：
+
+```sh
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222" \
+  ./target/debug/minds-desktop.exe
+```
+
+之后 `http://127.0.0.1:9222/json/list` 给出页面目标，用 CDP 直接执行 JavaScript：点按钮、读 DOM、计时、截图。这样量到的是**真实应用**里的真实数字，而且不受窗口焦点影响。
+
+需要看像素时用 `PrintWindow(hwnd, dc, 2)`，它抓的是窗口自身内容，不需要前台。
+
+调试端口只在开发时开启；发布构建不带这个环境变量，因此不会有对外监听。
+
+### 性能测量要落到真实窗口
+
+几个都是靠真机才发现的：
+
+- 入口 chunk 3.5 MB 时，窗口 43 ms 就出现了，但**内容 12 秒后才绘制** —— 只看进程或窗口标题会得出完全相反的结论。
+- 切换会话看着像"等 Runtime"，实际 1.2 秒全花在「关旧进程 → 起新进程」上，而转录一直在磁盘里。
+- Monaco 的 `Illegal value for token color` 只在挂载时抛；没有错误边界时表现为整窗黑屏，看起来像"加载慢"而不是"崩溃"。
+
+结论：**先量，再改，改完再量**。`offline_history` 与 `replay_history` 这类开关都是测量的产物，不是设计时的猜测。
