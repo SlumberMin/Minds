@@ -37,3 +37,26 @@ pub async fn detect_runtime() -> RuntimeInfoDto {
         },
     }
 }
+
+/// Where the local log is, for a "diagnostics" action.
+///
+/// Returned rather than opened: the renderer decides how to present it, and the
+/// shell stays free of UI policy.
+#[tauri::command]
+pub fn diagnostics_path() -> Option<String> {
+    crate::logging::log_path().map(|path| path.display().to_string())
+}
+
+/// Note a renderer-side failure in the same log.
+///
+/// The renderer cannot write files, and a crash there is exactly what a bug
+/// report needs; keeping one log for both sides means the timeline is in one
+/// place instead of two.
+#[tauri::command]
+pub fn log_from_renderer(level: String, scope: String, message: String) {
+    match level.as_str() {
+        "error" => crate::logging::error(&scope, &message),
+        "warn" => crate::logging::warn(&scope, &message),
+        _ => crate::logging::info(&scope, &message),
+    }
+}

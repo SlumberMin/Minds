@@ -8,8 +8,10 @@ export {
 } from "./git";
 export {
 	cacheSettings,
+	diagnosticsPath,
 	listModels,
 	listSettings,
+	logFromRenderer,
 	type ModelEntry,
 	type SettingEntry,
 	setSetting,

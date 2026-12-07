@@ -5,6 +5,7 @@
 //! commands, events. Commands live in `commands/` and must stay this small.
 
 mod commands;
+mod logging;
 mod session;
 mod settings;
 
@@ -25,6 +26,27 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Start logging before anything else, so a failure during startup is
+            // in the file rather than only on a screen nobody can read later.
+            if let Ok(directory) = app.path().app_data_dir() {
+                logging::init(&directory);
+            }
+            logging::info(
+                "app",
+                &format!(
+                    "OMP {}",
+                    minds_runtime::locate()
+                        .map(|info| {
+                            let version = info
+                                .version
+                                .map(|version| format!(" v{version}"))
+                                .unwrap_or_default();
+                            format!("{}{version}", info.path.display())
+                        })
+                        .unwrap_or_else(|| "not found".to_string())
+                ),
+            );
+
             // Reopen the folders from the previous run. Restoring before the
             // first `list_workspaces` is what makes the workspace view show
             // something instead of asking for a directory again.
@@ -45,6 +67,8 @@ pub fn run() {
         .manage(std::sync::Mutex::new(minds_terminal::TerminalRegistry::new()))
         .invoke_handler(tauri::generate_handler![
             commands::runtime::detect_runtime,
+            commands::runtime::diagnostics_path,
+            commands::runtime::log_from_renderer,
             commands::session::list_runtimes,
             commands::session::open_session,
             commands::session::submit_command,

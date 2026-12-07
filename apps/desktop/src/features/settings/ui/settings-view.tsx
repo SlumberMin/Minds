@@ -17,6 +17,7 @@ import {
 	groupSettings,
 	modelsByProvider,
 } from "../model/settings-model";
+import { DiagnosticsSection } from "./diagnostics-section";
 
 type Phase =
 	| { state: "loading" }
@@ -149,6 +150,8 @@ export function SettingsView() {
 				{groups.length === 0 && (
 					<p className="px-4 py-8 text-center text-2xs text-muted-foreground">没有匹配的设置项。</p>
 				)}
+
+				<DiagnosticsSection />
 			</div>
 		</div>
 	);

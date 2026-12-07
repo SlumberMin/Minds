@@ -142,9 +142,19 @@ pub fn open_session(
         }
     };
 
-    sessions
-        .open(session_id, factory, sink, PumpConfig::default())
-        .map_err(RpcError::from)
+    // The session id and the choice, never a path or a key: this is the line a
+    // bug report needs to say which runtime was asked for what.
+    crate::logging::info(
+        "session",
+        &format!("opening {:?} on {:?}", session_id, runtime),
+    );
+    match sessions.open(session_id, factory, sink, PumpConfig::default()) {
+        Ok(descriptor) => Ok(descriptor),
+        Err(error) => {
+            crate::logging::error("session", &format!("open failed: {error}"));
+            Err(RpcError::from(error))
+        }
+    }
 }
 
 /// Submit one host command to an open session.

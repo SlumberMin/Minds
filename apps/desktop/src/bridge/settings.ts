@@ -130,3 +130,31 @@ export async function listModels(): Promise<ModelEntry[]> {
 	if (!Array.isArray(raw)) throw new Error("models: expected an array");
 	return raw.map((entry, index) => parseModel(entry, `models[${index}]`));
 }
+
+/** Where the local log lives, or null when logging is off. */
+export async function diagnosticsPath(): Promise<string | null> {
+	try {
+		const raw = await invoke<unknown>("diagnostics_path");
+		return typeof raw === "string" ? raw : null;
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/**
+ * Write a renderer-side problem into the same log.
+ *
+ * The renderer cannot touch files, and a crash here is exactly what a bug
+ * report needs; one log for both sides keeps the timeline in one place.
+ */
+export async function logFromRenderer(
+	level: "info" | "warn" | "error",
+	scope: string,
+	message: string,
+): Promise<void> {
+	try {
+		await invoke("log_from_renderer", { level, scope, message });
+	} catch {
+		// Logging must never be the thing that breaks a caller.
+	}
+}

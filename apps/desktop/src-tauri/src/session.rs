@@ -292,6 +292,10 @@ fn pump_loop(
             let action = supervisor.process_exited(1, started_at.elapsed());
             match action {
                 SupervisorAction::RestartAfter { delay, generation: next } => {
+                    crate::logging::warn(
+                        "supervisor",
+                        &format!("runtime exited; restarting in {delay:?} as generation {next}"),
+                    );
                     sink(restart_notice(delay));
                     std::thread::sleep(delay);
                     match factory() {
@@ -308,17 +312,23 @@ fn pump_loop(
                                 continue 'session;
                             }
                             None => {
+                                crate::logging::error("supervisor", "restart produced no event stream");
                                 sink(failure_notice("新进程没有事件流"));
                                 break 'session;
                             }
                         },
                         Err(message) => {
+                            crate::logging::error(
+                                "supervisor",
+                                &format!("restart failed: {message}"),
+                            );
                             sink(failure_notice(&message.to_string()));
                             break 'session;
                         }
                     }
                 }
                 SupervisorAction::GiveUp => {
+                    crate::logging::error("supervisor", "giving up after repeated start failures");
                     sink(failure_notice(
                         "Runtime 连续多次启动失败，已停止自动重启。请手动重试。",
                     ));
