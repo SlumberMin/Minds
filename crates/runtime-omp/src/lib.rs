@@ -796,20 +796,17 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
 
     match command {
         HostCommand::Prompt { text, images } => {
-            // Image attachments are not wired yet: OMP's `ImageContent` needs
-            // provider-side metadata this adapter does not collect, so a
-            // fabricated payload would fail after the prompt was accepted.
-            // Refusing before sending keeps the failure visible and local.
-            if !images.is_empty() {
-                return Err("暂不支持带图片的消息（图像通道尚未接线）".into());
-            }
+            // The wire takes `{ type: "image", data: <base64>, mimeType }`, with
+            // no provider metadata at all — an earlier note here claimed
+            // otherwise and made this look unimplementable.
+            let wire_images = translate_images(images)?;
             // `call`, not `prompt_and_wait`: the latter blocks until the whole
             // turn finishes, which would stall the event loop that has to
             // deliver the turn's frames — including approval requests.
             client
                 .call(&omp_rpc::PromptCommand {
                     message: text.clone(),
-                    images: None,
+                    images: wire_images,
                     streaming_behavior: None,
                 })
                 .map(|_| ())
@@ -972,6 +969,60 @@ pub fn login_providers(client: &omp_rpc::Client) -> Result<Vec<omp_rpc::LoginPro
         .map_err(|error| error.to_string())
 }
 
+/// Convert host image references into the wire's `ImageContent`.
+///
+/// A `data:` URL carries its own base64 and mime type, so it passes through. A
+/// path or a bare `http(s)` URL is sent as `url` — the runtime fetches the latter
+/// and rejects the former, which is the runtime's call to make rather than a
+/// refusal here that would hide which case it was.
+fn translate_images(
+    images: &[minds_runtime::domain::ImageRef],
+) -> Result<Option<Vec<omp_rpc::ImageContent>>, String> {
+    if images.is_empty() {
+        return Ok(None);
+    }
+    let mut out = Vec::with_capacity(images.len());
+    for image in images {
+        let source = image.source.trim();
+        if let Some(rest) = source.strip_prefix("data:") {
+            // `data:<mime>;base64,<payload>`
+            let (header, payload) = rest
+                .split_once(',')
+                .ok_or_else(|| "图片的 data URL 缺少逗号".to_string())?;
+            let mime = header.strip_suffix(";base64").unwrap_or(header);
+            out.push(omp_rpc::ImageContent {
+                r#type: Some(omp_rpc::LitImage),
+                data: Some(payload.to_string()),
+                mime_type: image
+                    .mime_type
+                    .clone()
+                    .or_else(|| (!mime.is_empty()).then(|| mime.to_string())),
+                detail: None,
+                url: None,
+                provider_file: None,
+                extra: Default::default(),
+            });
+            continue;
+        }
+        if source.starts_with("http://") || source.starts_with("https://") {
+            out.push(omp_rpc::ImageContent {
+                r#type: Some(omp_rpc::LitImage),
+                data: None,
+                mime_type: image.mime_type.clone(),
+                detail: None,
+                url: Some(source.to_string()),
+                provider_file: None,
+                extra: Default::default(),
+            });
+            continue;
+        }
+        // A local path would need reading and base64-encoding here, which the
+        // host does not do today; saying so beats sending an unusable payload.
+        return Err(format!("暂不支持本地图片路径：{source}"));
+    }
+    Ok(Some(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1001,6 +1052,53 @@ mod tests {
             .map(|index| args[index + 1].clone());
         // `rpc` emits no tool approvals, so the whole write path would fail closed.
         assert_eq!(mode.as_deref(), Some("rpc-ui"));
+    }
+
+    /// A data URL carries its own base64 and mime type; both must survive,
+    /// because the runtime has no other way to know what the bytes are.
+    #[test]
+    fn a_data_url_image_becomes_wire_base64() {
+        let images = vec![minds_runtime::domain::ImageRef {
+            source: "data:image/png;base64,iVBORw0KGgo=".into(),
+            mime_type: None,
+        }];
+        let wire = translate_images(&images)
+            .expect("translates")
+            .expect("some");
+        assert_eq!(wire.len(), 1);
+        assert_eq!(wire[0].data.as_deref(), Some("iVBORw0KGgo="));
+        assert_eq!(wire[0].mime_type.as_deref(), Some("image/png"));
+        assert!(wire[0].url.is_none());
+    }
+
+    #[test]
+    fn an_http_image_is_sent_as_a_url() {
+        let images = vec![minds_runtime::domain::ImageRef {
+            source: "https://example.com/cat.png".into(),
+            mime_type: Some("image/png".into()),
+        }];
+        let wire = translate_images(&images)
+            .expect("translates")
+            .expect("some");
+        assert_eq!(wire[0].url.as_deref(), Some("https://example.com/cat.png"));
+        assert!(wire[0].data.is_none());
+    }
+
+    /// A local path is not read here, and saying so is better than sending a
+    /// payload the runtime cannot use.
+    #[test]
+    fn a_local_path_is_refused_with_a_reason() {
+        let images = vec![minds_runtime::domain::ImageRef {
+            source: "C:/tmp/cat.png".into(),
+            mime_type: None,
+        }];
+        let error = translate_images(&images).expect_err("must refuse");
+        assert!(error.contains("本地图片路径"));
+    }
+
+    #[test]
+    fn no_images_means_no_field_on_the_wire() {
+        assert_eq!(translate_images(&[]).expect("ok"), None);
     }
 
     #[test]

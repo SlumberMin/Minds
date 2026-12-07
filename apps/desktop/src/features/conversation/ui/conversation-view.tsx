@@ -1,3 +1,4 @@
+import type { ImageRef } from "@minds/runtime-contract";
 import { useState } from "react";
 import { currentRequest } from "../model/conversation-state";
 import { canAbort, useConversationStore } from "../model/conversation-store";
@@ -21,6 +22,13 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 	const abort = useConversationStore((state) => state.abort);
 	const busy = useConversationStore((state) => canAbort(state)) || connecting;
 	const slashCommands = useConversationStore((state) => state.slashCommands);
+	/**
+	 * Images attached to the message being written, as data URLs.
+	 *
+	 * Each carries an id because two pastes of the same screenshot are two
+	 * attachments: keying on content would collapse them and lose one.
+	 */
+	const [attachments, setAttachments] = useState<Array<{ id: number; image: ImageRef }>>([]);
 
 	// The menu is open exactly while the draft is an unfinished slash command.
 	const menuOpen = isSlashQuery(draft) && slashCommands.length > 0;
@@ -34,9 +42,12 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 
 	const submit = (): void => {
 		const text = draft.trim();
-		if (!text || busy) return;
+		// An image with no text is a valid prompt: "look at this" needs no words.
+		if ((!text && attachments.length === 0) || busy) return;
+		const images = attachments.map((entry) => entry.image);
 		setDraft("");
-		void send(text);
+		setAttachments([]);
+		void send(text, images);
 	};
 
 	return (
@@ -47,6 +58,32 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 				submit();
 			}}
 		>
+			{attachments.length > 0 && (
+				<div className="mb-1.5 flex flex-wrap gap-1.5">
+					{attachments.map((entry, index) => (
+						<div key={entry.id} className="relative">
+							<img
+								src={entry.image.source}
+								alt={`附件 ${index + 1}`}
+								className="size-12 rounded-md border border-border object-cover"
+							/>
+							<button
+								type="button"
+								aria-label={`移除附件 ${index + 1}`}
+								className="absolute -top-1 -right-1 rounded-full border border-border bg-background px-1 text-2xs leading-none"
+								onClick={() =>
+									setAttachments((current) =>
+										current.filter((candidate) => candidate.id !== entry.id),
+									)
+								}
+							>
+								×
+							</button>
+						</div>
+					))}
+				</div>
+			)}
+
 			{menuOpen && matches.length > 0 && (
 				<div
 					role="listbox"
@@ -98,6 +135,26 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 				onChange={(event) => {
 					setDraft(event.target.value);
 					setHighlighted(0);
+				}}
+				onPaste={(event) => {
+					// Pasting a screenshot is the common case on a desktop; read it
+					// here and keep it as a data URL, so nothing depends on a file
+					// that a later save might move.
+					const files = [...event.clipboardData.files].filter((file) =>
+						file.type.startsWith("image/"),
+					);
+					if (files.length === 0) return;
+					event.preventDefault();
+					for (const file of files) {
+						void readAsDataUrl(file).then((source) => {
+							if (source) {
+								setAttachments((current) => [
+									...current,
+									{ id: nextAttachmentId(), image: { source, mimeType: file.type || null } },
+								]);
+							}
+						});
+					}
 				}}
 				onKeyDown={(event) => {
 					// The menu owns the arrows and Enter while it is open, so a
@@ -302,4 +359,21 @@ export function ConversationView() {
 			<Composer connecting={connecting} />
 		</div>
 	);
+}
+
+/** Monotonic id for an attachment; only identity matters, not the value. */
+let attachmentCounter = 0;
+function nextAttachmentId(): number {
+	attachmentCounter += 1;
+	return attachmentCounter;
+}
+
+/** Read a pasted file as a data URL. */
+function readAsDataUrl(file: File): Promise<string | null> {
+	return new Promise((resolve) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+		reader.onerror = () => resolve(null);
+		reader.readAsDataURL(file);
+	});
 }

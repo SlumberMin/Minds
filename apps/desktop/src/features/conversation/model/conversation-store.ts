@@ -11,6 +11,7 @@
 
 import type {
 	HostCommand,
+	ImageRef,
 	RuntimeEvent,
 	RuntimeHandle,
 	SessionRef,
@@ -33,7 +34,7 @@ interface ConversationStore extends ConversationState {
 	switchTo: (session: SessionRef, runtimeId: string) => Promise<void>;
 	/** Reopen the last target after a failure, without losing what it was. */
 	retry: () => Promise<void>;
-	send: (text: string) => Promise<void>;
+	send: (text: string, images?: ImageRef[]) => Promise<void>;
 	abort: () => Promise<void>;
 	answer: (answer: UiAnswer) => Promise<void>;
 	close: () => Promise<void>;
@@ -218,7 +219,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			await useConversationStore.getState().open(session, runtimeId);
 		},
 
-		send: async (text) => {
+		send: async (text, images = []) => {
 			const userEvent: RuntimeEvent = {
 				type: "message-updated",
 				messageId: `local-${Date.now()}`,
@@ -237,7 +238,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			const handle = activeHandle;
 			if (!handle) return;
 
-			const command: HostCommand = { kind: "prompt", text, images: [] };
+			const command: HostCommand = { kind: "prompt", text, images };
 			try {
 				await handle.submit(command);
 			} catch (error) {
