@@ -152,11 +152,10 @@ export function defineMindsThemes(monaco: typeof import("monaco-editor")): void 
 	});
 }
 
-/** Shared editor options: read-only by default until editing lands (3.3). */
+/** Shared editor options. */
 export function editorOptions(): editor.IStandaloneEditorConstructionOptions {
 	return {
-		readOnly: true,
-		domReadOnly: true,
+		readOnly: false,
 		minimap: { enabled: false },
 		lineNumbersMinChars: 3,
 		scrollBeyondLastLine: false,

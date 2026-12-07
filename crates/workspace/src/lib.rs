@@ -272,6 +272,42 @@ impl WorkspaceRegistry {
             reason: "not valid UTF-8 (binary file)".into(),
         })
     }
+
+    /// Replace a file's contents.
+    ///
+    /// Same containment rules as `read_file`: the target must already exist as a
+    /// file inside the workspace, so a save cannot create files elsewhere or
+    /// turn a directory into one. Writing through a temp file in the same
+    /// directory keeps a crash from truncating the original.
+    pub fn write_file(&self, id: &str, relative: &str, text: &str) -> Result<(), WorkspaceError> {
+        let root = self.root(id)?;
+        let relative = normalise_relative(relative)?;
+        if relative.is_empty() {
+            return Err(WorkspaceError::InvalidPath {
+                path: relative,
+                reason: "a directory is not a file".into(),
+            });
+        }
+        // Resolving first runs the canonical containment check before anything
+        // touches the filesystem.
+        let target = resolve_inside(root, &relative)?;
+        let metadata =
+            std::fs::metadata(&target).map_err(|error| WorkspaceError::Io(error.to_string()))?;
+        if !metadata.is_file() {
+            return Err(WorkspaceError::InvalidPath {
+                path: relative,
+                reason: "not a file".into(),
+            });
+        }
+        let temp = target.with_extension("minds-save");
+        std::fs::write(&temp, text.as_bytes())
+            .map_err(|error| WorkspaceError::Io(error.to_string()))?;
+        std::fs::rename(&temp, &target).map_err(|error| {
+            // A failed rename must not leave the scratch file behind.
+            let _ = std::fs::remove_file(&temp);
+            WorkspaceError::Io(error.to_string())
+        })
+    }
 }
 
 /// Validate a workspace-relative path.
@@ -541,5 +577,49 @@ mod tests {
         let listing = registry.list_dir(&id, "src/").unwrap();
         assert_eq!(listing.path, "src");
         assert_eq!(listing.entries.len(), 1);
+    }
+
+    #[test]
+    fn writing_a_file_replaces_its_contents() {
+        let (_dir, registry, id) = temp_workspace("write");
+        registry.write_file(&id, "README.md", "# changed").unwrap();
+        assert_eq!(
+            registry.read_file(&id, "README.md", 1024).unwrap(),
+            "# changed"
+        );
+    }
+
+    /// Saving must not become a way out of the workspace.
+    #[test]
+    fn writing_outside_the_workspace_is_refused() {
+        let (_dir, registry, id) = temp_workspace("write-escape");
+        assert!(matches!(
+            registry.write_file(&id, "../outside.txt", "x"),
+            Err(WorkspaceError::EscapesWorkspace { .. })
+        ));
+        assert!(matches!(
+            registry.write_file(&id, "/etc/passwd", "x"),
+            Err(WorkspaceError::InvalidPath { .. })
+        ));
+    }
+
+    /// A save only replaces an existing file; it never creates one.
+    #[test]
+    fn writing_a_missing_file_is_refused() {
+        let (_dir, registry, id) = temp_workspace("write-missing");
+        assert!(matches!(
+            registry.write_file(&id, "nope.txt", "x"),
+            Err(WorkspaceError::Io(_))
+        ));
+    }
+
+    /// A directory is not a file, even though the path is inside the workspace.
+    #[test]
+    fn writing_over_a_directory_is_refused() {
+        let (_dir, registry, id) = temp_workspace("write-dir");
+        assert!(matches!(
+            registry.write_file(&id, "src", "x"),
+            Err(WorkspaceError::InvalidPath { .. })
+        ));
     }
 }

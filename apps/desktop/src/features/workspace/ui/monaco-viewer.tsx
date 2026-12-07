@@ -1,7 +1,16 @@
 import { useThemeStore } from "@minds/ui";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { useEffect, useState } from "react";
-import { readWorkspaceFile } from "../../../bridge";
+import { readWorkspaceFile, writeWorkspaceFile } from "../../../bridge";
+import {
+	canSave,
+	failed,
+	initialSaveState,
+	isDirty,
+	type SaveState,
+	saved,
+	saveLabel,
+} from "../model/save-model";
 import { configureMonaco } from "./monaco-loader";
 import { defineMindsThemes, editorOptions, languageFor } from "./monaco-setup";
 
@@ -30,7 +39,30 @@ type State =
  */
 export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 	const [state, setState] = useState<State>({ phase: "empty" });
+	const [save, setSave] = useState<SaveState>(initialSaveState);
 	const mode = useThemeStore((store) => store.mode);
+
+	/** Push the editor contents into the model. */
+	const setDraft = (draft: string): void => {
+		setSave((current) => ({ ...current, draft, phase: "idle", error: null }));
+	};
+
+	const saveNow = async (): Promise<void> => {
+		if (!path) return;
+		const draft = save.draft;
+		setSave((current) => ({ ...current, phase: "saving", error: null }));
+		try {
+			await writeWorkspaceFile(workspaceId, path, draft);
+			// The baseline moves only once the disk accepted the write, so the dot
+			// cannot clear on a save that failed.
+			setSave((current) => saved({ ...current, draft }));
+			setState({ phase: "ready", text: draft });
+		} catch (error) {
+			setSave((current) => failed(current, error instanceof Error ? error.message : String(error)));
+		}
+	};
+
+	const dirty = isDirty(save);
 
 	useEffect(() => {
 		if (!path) {
@@ -39,10 +71,14 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 		}
 		let cancelled = false;
 		setState({ phase: "loading" });
+		setSave(initialSaveState);
 		void (async () => {
 			try {
 				const text = await readWorkspaceFile(workspaceId, path);
-				if (!cancelled) setState({ phase: "ready", text });
+				if (!cancelled) {
+					setState({ phase: "ready", text });
+					setSave({ draft: text, saved: text, phase: "idle", error: null });
+				}
 			} catch (error) {
 				if (!cancelled) {
 					setState({
@@ -56,6 +92,18 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 			cancelled = true;
 		};
 	}, [workspaceId, path]);
+
+	// Ctrl/Cmd+S saves, which is what every editor muscle memory expects.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent): void => {
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+				event.preventDefault();
+				if (dirty) void saveNow();
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	});
 
 	// `system` follows the OS; the `.dark` class is what the theme store sets.
 	const dark =
@@ -103,16 +151,36 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
 				<span className="truncate font-mono text-2xs">{path}</span>
-				<span className="ml-auto shrink-0 text-2xs text-muted-foreground">只读</span>
+				{dirty && (
+					<span className="shrink-0 text-2xs text-muted-foreground" title="有未保存的修改">
+						●
+					</span>
+				)}
+				<span className="ml-auto shrink-0 text-2xs text-muted-foreground">{saveLabel(save)}</span>
+				<button
+					type="button"
+					disabled={!canSave(save)}
+					title="保存 (Ctrl+S)"
+					className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-2xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+					onClick={() => void saveNow()}
+				>
+					保存
+				</button>
 			</div>
+			{save.error && (
+				<p role="alert" className="border-b border-destructive/40 px-3 py-1 text-2xs">
+					{save.error}
+				</p>
+			)}
 			<div className="min-h-0 flex-1">
 				<Editor
 					key={`${workspaceId}:${path}`}
-					value={state.text}
+					value={save.draft || state.text}
 					language={path ? languageFor(path) : "plaintext"}
 					theme={dark ? "minds-dark" : "minds-light"}
 					loading={<span className="text-2xs text-muted-foreground">正在加载编辑器…</span>}
 					onMount={onMount}
+					onChange={(value) => setDraft(value ?? "")}
 				/>
 			</div>
 		</div>

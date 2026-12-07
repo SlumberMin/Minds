@@ -56,6 +56,7 @@ pub fn run() {
             commands::workspace::list_workspaces,
             commands::workspace::list_workspace_dir,
             commands::workspace::read_workspace_file,
+            commands::workspace::write_workspace_file,
             commands::terminal::open_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,

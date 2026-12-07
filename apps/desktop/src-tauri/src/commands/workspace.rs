@@ -108,6 +108,19 @@ pub fn read_workspace_file(
     Ok(registry.read_file(&workspace_id, &path, MAX_READ_BYTES)?)
 }
 
+/// Replace a file's text. The size limit is the caller's editor, not this
+/// boundary: a save is always the size of what the user was editing.
+#[tauri::command]
+pub fn write_workspace_file(
+    registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    path: String,
+    text: String,
+) -> Result<(), WorkspaceRpcError> {
+    let registry = registry.lock().expect("workspace registry lock");
+    Ok(registry.write_file(&workspace_id, &path, &text)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

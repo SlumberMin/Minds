@@ -24,4 +24,5 @@ export {
 	listWorkspaces,
 	readWorkspaceFile,
 	type WorkspaceDto,
+	writeWorkspaceFile,
 } from "./workspace";

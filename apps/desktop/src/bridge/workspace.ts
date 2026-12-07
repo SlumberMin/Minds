@@ -60,6 +60,20 @@ export async function listWorkspaceDir(workspaceId: string, path: string): Promi
 	return parseListing(raw, "listing");
 }
 
+/**
+ * Replace a file's text.
+ *
+ * The shell enforces the workspace boundary, so a save can only ever touch a
+ * file that is already inside the open folder.
+ */
+export async function writeWorkspaceFile(
+	workspaceId: string,
+	path: string,
+	text: string,
+): Promise<void> {
+	await call<void>("write_workspace_file", { workspaceId, path, text });
+}
+
 export async function readWorkspaceFile(workspaceId: string, path: string): Promise<string> {
 	const raw = await call<unknown>("read_workspace_file", { workspaceId, path });
 	if (typeof raw !== "string") throw new Error("file content: expected a string");
