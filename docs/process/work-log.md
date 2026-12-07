@@ -1225,3 +1225,27 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - `RuntimePort.reattach?` 契约已加（纯增量、全门禁过）；TauriRuntimePort 实现与
   conversation-store 的 recoverExisting/AlreadyOpen 降级未写完，下批收尾。
+
+## 2026-12-08（凌晨续）：reattach 收尾——webview 重载后接回存活会话
+
+### 完成（commit 337ca7c）
+
+上批的半成品闭环。关键事实链（全部核实后设计才成立）：
+
+1. `BatchSink` 是 `app.emit` **广播**：webview 重载不破坏事件流，Rust 侧零改动；
+2. `RuntimeHandle` 只靠 sessionId 工作——submit/ack/listen 都按 id 寻址，不需要 open；
+3. 唯一障碍是 `open_session` 对已持有会话报 `session-already-open`，而这是**正确行为**，不该绕过。
+
+实现：
+
+- `RuntimePort.reattach?(sessionId)`：可选方法（replay port 天然不实现）；Tauri 实现跳过
+  open_session，从 `list_runtimes` 取描述符（优先 omp）直接构造 handle。
+- `toError` 保留 RPC 的 `code` 字段——`ensureOpen` 的 catch 用 `code === "session-already-open"`
+  识别"shell 已持有"并自动降级为 attachDirect（reattach + consume），用户发消息无感接回。
+- store 新动作 `recoverExisting()`：`list_open_sessions` → 离线读历史铺屏 → attachDirect 接回流。
+- App 启动 effect：先 recoverExisting，false 才 open(NEW_SESSION)——reload 后不再凭空开新对话。
+
+### 发现
+
+- 设计会话恢复时最容易走偏的方向是「Rust 加 rebind 命令」——先核实事件流的传输语义
+  （广播 vs 绑定）再动手，这一步省掉了整个 rebind 设计。
