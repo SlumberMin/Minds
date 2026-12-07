@@ -1172,3 +1172,35 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - 桌面真机：发起一次 OAuth（如 anthropic）走完整浏览器流程；在 git 面板暂存/提交一次核对摘要行。
 - 3.5 剩余：分支切换、discard、push 等破坏性/网络操作，需要独立设计确认流。
+
+## 2026-12-08：命令审计（56 个 Tauri 命令 vs 前端调用方）
+
+### 完成（commit 0994eb3）
+
+按新立的审计规则「命令存在 ≠ 已接入」做全量对账：Rust 侧 56 个命令逐一 grep 前端调用方。
+第一轮误报严重（invoke 调用分散在组件与跨行），放宽为全仓字符串字面量搜索后，真零引用只剩 4 个：
+`list_open_sessions` / `save_diagnostics` / `warm_omp` / `warm_settings`。逐个定性：
+
+- **`warm_settings`（已接，改法在 Rust 侧）**：setup 的后台线程只调 `settings::list` 并丢弃结果——
+  schema 没落盘、内存缓存没填，设置页首访照样付 ~750 ms。改为 `tauri::async_runtime::spawn`
+  调完整 `warm_settings`（写 schema 到磁盘 + 填缓存）。前端无需改动。
+- **`save_diagnostics`（已接，前端入口）**：诊断区新增「保存报告…」——`plugin-dialog` 选目录后写入
+  `minds-diagnostics.txt`，路径行内显示。动态 import 与 workspace 文件夹选择器同法，浏览器预览不触插件。
+- **`warm_omp`（非缺口）**：setup 已通过 `app.manage(warm_omp())` 自动启动；命令注册是冗余但无害，
+  前端不调它反而是对的（再调会起新进程）。
+- **`list_open_sessions`（真缺口，记录不实现）**：注释说的「reload 后对账」需要会话 rebind——
+  pump 线程的事件通道绑着旧 webview 的 batch sink，且 `open_with` 对已持有会话直接报
+  `AlreadyOpen`。恢复语义（take over：换 sink、重绑事件转发）是独立设计项，不做半吊子实现。
+
+### 发现
+
+- 审计方法：第一轮用 bridge/*.ts 搜 `invoke("...")` 误报 41 个——调用点分散在组件里、且有跨行
+  字面量。对账必须用「全仓字符串字面量 ∩ 命令名」而不是「bridge 文件里的 invoke 调用」。
+- 昨晚用 Python 改 migration-plan.md 引入 CRLF + 表格列不对齐，Biome md formatter 当场拦下——
+  文档写入后跑 lint 不只是代码的事。
+
+### 下一步
+
+- 会话 rebind 设计：webview reload 后 take over 已持有会话（换 sink、重绑事件转发），
+  `list_open_sessions` 的价值在那之后才兑现。
+- 桌面真机：设置页首开延迟对比；OAuth 全流程；git 提交摘要核对。
