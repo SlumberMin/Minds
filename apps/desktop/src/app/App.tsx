@@ -237,7 +237,7 @@ export function App() {
 					// Two columns as in the design doc §12.1: the session list, then the
 					// conversation. The list is read-only over the runtime's own files.
 					<div className="flex min-h-0 flex-1">
-						<aside className="flex w-60 shrink-0 flex-col border-r border-border">
+						<aside className="flex w-48 shrink-0 flex-col border-r border-border xl:w-60">
 							<div className="flex items-center gap-1 px-3 pt-3 pb-1.5">
 								<button
 									type="button"
@@ -311,7 +311,7 @@ export function App() {
 							</div>
 						</aside>
 						<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
-							<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col">
+							<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col px-1">
 								<ConversationView />
 							</div>
 						</main>
