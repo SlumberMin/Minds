@@ -171,7 +171,6 @@ impl OmpAdapter {
 
         let descriptor = OmpLaunch::descriptor(version);
         let worker_descriptor = descriptor.clone();
-        let launch_executable_display = launch.executable.display().to_string();
         let worker = std::thread::Builder::new()
             .name("omp-runtime".into())
             .spawn(move || {
