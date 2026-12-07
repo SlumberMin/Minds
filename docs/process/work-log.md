@@ -1139,3 +1139,14 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - 桌面真机：确认 delta 模式下长会话流式渲染无回归；统计面板数字与 `omp` CLI 对账。
 - OAuth 发起入口（`HostCommand::Login` 已存在，缺的是设置/向导侧的会话内 UI 面）。
+
+## 2026-12-07（深夜）：消息列表窗口化
+
+### 完成
+
+- `conversation/model/message-window.ts`：`windowOf` 纯函数（尾部切片 + 隐藏计数）与 `useMessageWindow` hook（双列表窗口、会话切换时渲染期重置、`expand` 步进 50），3 个单测。
+- `conversation-view.tsx`：消息与工具调用只渲染尾部窗口；有隐藏项时顶部出现「加载更早的记录（还有 N 条）」。不引入虚拟化库——与项目「测量优先、不无谓加依赖」一致；FollowScroll 不受影响（revision 用全量长度，窗口展开不触发跳底）。
+
+### 下一步
+
+- 长会话真机对比：窗口化前后流式补丁的 CPU 占用（预期 O(窗口) 而非 O(全量)）。

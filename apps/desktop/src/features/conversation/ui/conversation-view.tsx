@@ -2,6 +2,7 @@ import type { ImageRef } from "@minds/runtime-contract";
 import { useState } from "react";
 import { currentRequest } from "../model/conversation-state";
 import { canAbort, useConversationStore } from "../model/conversation-store";
+import { useMessageWindow } from "../model/message-window";
 import {
 	commandLabel,
 	isCompleteCommand,
@@ -275,9 +276,11 @@ export function ConversationView() {
 	const stopReason = useConversationStore((state) => state.stopReason);
 	const pendingRequests = useConversationStore((state) => state.pendingRequests);
 	const subagents = useConversationStore((state) => state.subagents);
+	const sessionId = useConversationStore((state) => state.sessionId);
 	const request = useConversationStore(currentRequest);
 	const answer = useConversationStore((state) => state.answer);
 	const retry = useConversationStore((state) => state.retry);
+	const transcript = useMessageWindow(messages, toolCalls, sessionId);
 
 	if (phase === "failed") {
 		// The runtime's own diagnosis is a notice, and the failure branch replaces
@@ -339,10 +342,19 @@ export function ConversationView() {
 					)
 				) : (
 					<>
-						{messages.map((message) => (
+						{transcript.hidden > 0 && (
+							<button
+								type="button"
+								onClick={transcript.expand}
+								className="mb-2 w-full rounded-md border border-border px-3 py-1.5 text-2xs text-muted-foreground hover:bg-accent"
+							>
+								加载更早的记录（还有 {transcript.hidden} 条）
+							</button>
+						)}
+						{transcript.messages.map((message) => (
 							<MessageItem key={message.id} message={message} />
 						))}
-						{toolCalls.map((call) => (
+						{transcript.toolCalls.map((call) => (
 							<ToolCallItem key={call.id} call={call} />
 						))}
 					</>
