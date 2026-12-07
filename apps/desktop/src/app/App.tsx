@@ -6,11 +6,12 @@ import { NavRail, type View } from "../components/nav-rail";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { ViewBoundary } from "../components/view-boundary";
-import { useConversationStore } from "../features/conversation/model/conversation-store";
+import { canAbort, useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
 import { newSessionId } from "../features/conversation/model/session-id";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
 import { UsagePanel } from "../features/conversation/ui/usage-panel";
+import { commands } from "../features/palette/model/command-registry";
 import { registerDefaultCommands } from "../features/palette/model/default-commands";
 import { CommandPalette } from "../features/palette/ui/command-palette";
 import { useSessionListStore } from "../features/sessions/model/session-list-store";
@@ -141,6 +142,7 @@ export function App() {
 	useEffect(() => {
 		registerDefaultCommands({
 			openPalette: () => setPaletteOpen(true),
+			navigate: setView,
 			reloadSessions: () => void useSessionListStore.getState().load(),
 			toggleTheme: () => {
 				const mode = useThemeStore.getState().mode;
@@ -150,7 +152,11 @@ export function App() {
 		});
 	}, [setTheme]);
 
-	// Ctrl/Cmd+K opens the palette; Escape closes it.
+	// Keyboard shortcuts, in one place.
+	//
+	// The palette lists `Ctrl N` and `Esc` as shortcuts; before this they were
+	// labels with nothing behind them, which is worse than no label — a user who
+	// tries the shortcut and sees nothing happen assumes the feature is broken.
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent): void => {
 			const meta = event.ctrlKey || event.metaKey;
@@ -159,9 +165,25 @@ export function App() {
 				setPaletteOpen((current) => !current);
 				return;
 			}
-			if (event.key === "Escape" && paletteOpen) {
+			if (meta && event.key.toLowerCase() === "n") {
 				event.preventDefault();
-				setPaletteOpen(false);
+				// Routed through the registry rather than a second copy: the palette
+				// entry owns the behaviour, so the shortcut cannot drift from it.
+				void commands.run("session.new");
+				return;
+			}
+			if (event.key === "Escape") {
+				if (paletteOpen) {
+					event.preventDefault();
+					setPaletteOpen(false);
+					return;
+				}
+				// Escape aborts a running turn, which is the muscle memory every
+				// terminal agent trains — but only while one is running.
+				if (canAbort(useConversationStore.getState())) {
+					event.preventDefault();
+					void useConversationStore.getState().abort();
+				}
 			}
 		};
 		window.addEventListener("keydown", onKey);

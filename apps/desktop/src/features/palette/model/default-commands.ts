@@ -7,15 +7,22 @@
  */
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../../conversation/model/runtime-port";
-import { savedApprovalMode } from "../../setup/model/wizard-store";
+import { newSessionId } from "../../conversation/model/session-id";
 import { type CommandDefinition, commands, notifyCommandsChanged } from "../model/command-registry";
 
-/** Open a fresh session on the same runtime the current one uses. */
+/**
+ * Open a fresh session on the same runtime the current one uses.
+ *
+ * The id must be a lowercase UUID: OMP rejects anything else on `--session-id`
+ * and exits before the handshake, which surfaces as "the runtime stopped" with
+ * no reason. `newSessionId()` is the same generator the app uses for its first
+ * conversation.
+ */
 async function startNewSession(): Promise<void> {
 	const port = getRuntimePort();
 	const runtimes = await port.listRuntimes();
 	const runtimeId = runtimes[0]?.id ?? getDemoRuntimeId();
-	const sessionId = `session-${Date.now().toString(36)}`;
+	const sessionId = newSessionId();
 	await useConversationStore.getState().close();
 	await useConversationStore.getState().open({ sessionId, cwd: null, title: null }, runtimeId);
 }
@@ -24,7 +31,9 @@ export function registerDefaultCommands(handlers: {
 	openPalette: () => void;
 	reloadSessions: () => void;
 	toggleTheme: () => void;
+	navigate: (view: "conversation" | "workspace" | "settings") => void;
 }): void {
+	const navigateToSettings = (): void => handlers.navigate("settings");
 	const definitions: CommandDefinition[] = [
 		{
 			id: "session.new",
@@ -66,12 +75,10 @@ export function registerDefaultCommands(handlers: {
 			group: "设置",
 			keywords: ["approval", "mode", "permission", "yolo"],
 			run: () => {
-				// The mode is chosen in the wizard and stored; the command reports it
-				// rather than pretending it can change it mid-session, which would
-				// require restarting the runtime.
-				const mode = savedApprovalMode();
-				const label = mode === "yolo" ? "全部放行" : mode === "read-only" ? "只读" : "写操作需审批";
-				window.alert(`当前审批模式：${label}\n修改后需要重新打开会话。`);
+				// Jumps to the settings page, where the mode is explained in full.
+				// `alert` would block the webview and say less: that panel states which
+				// `--approval-mode` the choice becomes and what OMP's own config holds.
+				navigateToSettings();
 			},
 		},
 		{
