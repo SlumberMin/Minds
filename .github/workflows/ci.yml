@@ -29,6 +29,9 @@ jobs:
       # The vendored RPC client and the OMP runtime are a matched pair; this
       # checks the pinned versions and that the vendored source is untouched.
       - run: bun run check:runtime-lock
+      # Layer boundaries: file length, package import direction, and OMP
+      # vocabulary kept out of the renderer.
+      - run: bun run check:arch
 
   # Only the domain crates (crates/*) run here. The Tauri app crate needs the
   # built frontend and platform libraries; it is verified with `bun run tauri build`.

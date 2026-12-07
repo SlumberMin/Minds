@@ -13,6 +13,7 @@ use std::time::Duration;
 use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent};
 use minds_runtime::pump::{EventBatch, EventPump, PumpConfig};
 use minds_runtime::slots::{SessionSlots, SlotError};
+use minds_runtime::stuck::StuckDetector;
 use minds_runtime::supervisor::{Supervisor, SupervisorAction};
 use minds_runtime::{RuntimeAdapter, ShutdownMode};
 
@@ -227,6 +228,9 @@ fn pump_loop(
     factory: AdapterFactory,
 ) {
     let mut pump = EventPump::with_config(config);
+    // Watches for loops a model can get trapped in. It never aborts; a notice
+    // with an abort button is offered instead (implementation notes §9).
+    let mut stuck = StuckDetector::default();
     let mut supervisor = Supervisor::default();
     let mut generation = match supervisor.start() {
         SupervisorAction::Spawn { generation } => generation,
@@ -252,7 +256,18 @@ fn pump_loop(
         let mut crashed = false;
         loop {
             match events.try_recv() {
-                Ok(event) => pump.push(event),
+                Ok(event) => {
+                    if let Some(pattern) = stuck.observe(&event) {
+                        pump.push(RuntimeEvent::Notice {
+                            notice: minds_runtime::domain::Notice {
+                                level: minds_runtime::domain::NoticeLevel::Warning,
+                                message: pattern.message(),
+                                code: Some(pattern.code().to_string()),
+                            },
+                        });
+                    }
+                    pump.push(event);
+                }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     crashed = true;

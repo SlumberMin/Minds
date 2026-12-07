@@ -16,6 +16,7 @@ pub mod domain;
 pub mod generation;
 pub mod pump;
 pub mod slots;
+pub mod stuck;
 pub mod supervisor;
 
 pub use adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
@@ -24,4 +25,5 @@ pub use discovery::{DiscoverySource, RuntimeInfo, RuntimeVersion, locate, parse_
 pub use generation::GenerationCounter;
 pub use pump::{EventBatch, EventPump, PumpConfig};
 pub use slots::{SessionSlots, SlotError, SlotOwner};
+pub use stuck::{StuckConfig, StuckDetector, StuckPattern};
 pub use supervisor::{Supervisor, SupervisorAction, SupervisorPhase};
