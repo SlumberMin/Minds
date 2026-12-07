@@ -117,11 +117,12 @@
 }
 
 /* Tier D: no decorative transitions when the OS asks for less motion. State
-   changes still happen, they just do not animate. */
+   changes still happen, they just do not animate. Specific selectors here win
+   over the plain transition utility without needing !important. */
 @media (prefers-reduced-motion: reduce) {
-	.glass-nav,
-	.glass-float,
-	.glass-modal {
-		transition-duration: 0ms !important;
+	.glass-float.glass-float,
+	.glass-modal.glass-modal,
+	.glass-nav.glass-nav {
+		transition: none;
 	}
 }
