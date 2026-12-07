@@ -23,6 +23,9 @@ use crate::translate::{self, usage_report};
 /// as pairs.
 pub fn history_events(messages: &[omp_rpc::AgentMessage]) -> Vec<RuntimeEvent> {
     let mut events = Vec::new();
+    // Built once: looking each call's result up by scanning the whole transcript
+    // made this quadratic, and a long session is exactly where it would hurt.
+    let results = tool_results_by_call(messages);
     let mut index = 0usize;
 
     while index < messages.len() {
@@ -98,7 +101,7 @@ pub fn history_events(messages: &[omp_rpc::AgentMessage]) -> Vec<RuntimeEvent> {
                         },
                     });
 
-                    if let Some(result) = find_tool_result(messages, &call_id) {
+                    if let Some(result) = results.get(call_id.as_str()) {
                         events.push(RuntimeEvent::ToolCall {
                             event: ToolCallEvent {
                                 call_id,
@@ -127,19 +130,24 @@ pub fn history_events(messages: &[omp_rpc::AgentMessage]) -> Vec<RuntimeEvent> {
     events
 }
 
-/// Find the tool result that answers `call_id`, anywhere after the call.
-fn find_tool_result<'a>(
-    messages: &'a [omp_rpc::AgentMessage],
-    call_id: &str,
-) -> Option<&'a omp_rpc::ToolResultMessage> {
-    messages.iter().find_map(|message| match message {
-        omp_rpc::AgentMessage::ToolResult(result)
-            if result.tool_call_id.as_deref() == Some(call_id) =>
+/// Index every tool result by the call it answers.
+///
+/// One pass instead of one scan per call. A result without a `tool_call_id`
+/// cannot be matched and is skipped rather than guessed at.
+fn tool_results_by_call(
+    messages: &[omp_rpc::AgentMessage],
+) -> std::collections::HashMap<&str, &omp_rpc::ToolResultMessage> {
+    let mut results = std::collections::HashMap::new();
+    for message in messages {
+        if let omp_rpc::AgentMessage::ToolResult(result) = message
+            && let Some(call_id) = result.tool_call_id.as_deref()
         {
-            Some(result)
+            // First wins: a retried call reuses its id, and the earlier result is
+            // the one the transcript recorded first.
+            results.entry(call_id).or_insert(result);
         }
-        _ => None,
-    })
+    }
+    results
 }
 
 fn user_text(message: &omp_rpc::UserMessage) -> String {

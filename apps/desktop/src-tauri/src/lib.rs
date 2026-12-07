@@ -99,6 +99,9 @@ pub fn run() {
             Ok(())
         })
         .manage(session::SessionManager::new())
+        // One index for every command: its cache is keyed by file size and mtime,
+        // so a shared instance turns a full re-read into a stat per session.
+        .manage(session::SessionIndexState::new())
         .manage(std::sync::Mutex::new(Vec::<minds_runtime_omp::settings::SettingEntry>::new()))
         .manage(std::sync::Mutex::new(minds_workspace::WorkspaceRegistry::new()))
         .manage(std::sync::Mutex::new(minds_terminal::TerminalRegistry::new()))

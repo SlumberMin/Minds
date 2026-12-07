@@ -216,16 +216,13 @@ pub fn open_session(
 /// problem to save time nobody can perceive. `MAX_SCANNED_BYTES` bounds the worst
 /// case so that stays true as sessions grow.
 #[tauri::command]
-pub fn search_sessions(needle: String) -> Vec<minds_runtime_omp::search::SearchHit> {
+pub fn search_sessions(
+    index: State<'_, crate::session::SessionIndexState>,needle: String) -> Vec<minds_runtime_omp::search::SearchHit> {
     let trimmed = needle.trim();
     if trimmed.is_empty() {
         return Vec::new();
     }
-    let Some(root) = minds_runtime_omp::default_sessions_root() else {
-        return Vec::new();
-    };
-    let mut index = minds_runtime_omp::SessionIndex::new();
-    let report = index.refresh(&root);
+    let report = index.with_report(|report| report);
 
     let mut budget = minds_runtime_omp::search::MAX_SCANNED_BYTES;
     let mut hits = Vec::new();
@@ -419,18 +416,15 @@ mod tests {
 /// in the same file. A flat transcript throws that away, which is why the tree is
 /// read separately and rendered with indentation.
 #[tauri::command]
-pub fn session_tree(session_id: String) -> minds_runtime_omp::branch_tree::BranchTree {
+pub fn session_tree(
+    index: State<'_, crate::session::SessionIndexState>,session_id: String) -> minds_runtime_omp::branch_tree::BranchTree {
     let empty = minds_runtime_omp::branch_tree::BranchTree::default();
-    let Some(root) = minds_runtime_omp::default_sessions_root() else {
-        return empty;
-    };
-    let mut index = minds_runtime_omp::SessionIndex::new();
-    let report = index.refresh(&root);
-    let Some(session) = report
-        .sessions
-        .iter()
-        .find(|session| session.id == session_id)
-    else {
+    let Some(session) = index.with_report(|report| {
+        report
+            .sessions
+            .into_iter()
+            .find(|session| session.id == session_id)
+    }) else {
         return empty;
     };
     minds_runtime_omp::branch_tree::read_tree(&session.path).unwrap_or(empty)
@@ -452,22 +446,19 @@ pub struct SessionHistoryDto {
 /// runtime attach in the background. A session written by a newer version, or
 /// one whose file has vanished, yields an empty transcript rather than an error.
 #[tauri::command]
-pub fn read_session_history(session_id: String) -> SessionHistoryDto {
+pub fn read_session_history(
+    index: State<'_, crate::session::SessionIndexState>,session_id: String) -> SessionHistoryDto {
     let empty = SessionHistoryDto {
         events: Vec::new(),
         usage: None,
         malformed_lines: 0,
     };
-    let Some(root) = minds_runtime_omp::default_sessions_root() else {
-        return empty;
-    };
-    let mut index = minds_runtime_omp::SessionIndex::new();
-    let report = index.refresh(&root);
-    let Some(session) = report
-        .sessions
-        .iter()
-        .find(|session| session.id == session_id)
-    else {
+    let Some(session) = index.with_report(|report| {
+        report
+            .sessions
+            .into_iter()
+            .find(|session| session.id == session_id)
+    }) else {
         return empty;
     };
     match minds_runtime_omp::offline_history::read_session_file(&session.path) {
@@ -500,12 +491,9 @@ pub struct SessionSummaryDto {
 /// directory read-only. A missing directory yields an empty list rather than an
 /// error: a fresh install has no sessions.
 #[tauri::command]
-pub fn list_sessions() -> Vec<SessionSummaryDto> {
-    let Some(root) = minds_runtime_omp::default_sessions_root() else {
-        return Vec::new();
-    };
-    let mut index = minds_runtime_omp::SessionIndex::new();
-    let report = index.refresh(&root);
+pub fn list_sessions(
+    index: State<'_, crate::session::SessionIndexState>,) -> Vec<SessionSummaryDto> {
+    let report = index.with_report(|report| report);
     report
         .sessions
         .into_iter()

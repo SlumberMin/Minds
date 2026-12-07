@@ -113,6 +113,18 @@ impl SessionIndex {
         Self::default()
     }
 
+    /// Scan the default sessions root.
+    ///
+    /// The convenience every caller wants: the root comes from the environment
+    /// and a missing one is an empty list rather than an error, because a fresh
+    /// install has no sessions.
+    pub fn refresh_default(&mut self) -> IndexReport {
+        match default_sessions_root() {
+            Some(root) => self.refresh(&root),
+            None => IndexReport::default(),
+        }
+    }
+
     /// Scan `root` for sessions. Unreadable directories are reported as skipped,
     /// not as errors: an index that throws away the whole list because one
     /// directory is locked is worse than one that shows the rest.

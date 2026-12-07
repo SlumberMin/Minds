@@ -977,3 +977,26 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 1. **等待迁移计划确认**（`docs/process/migration-plan.md`，ADR-0003 / 0004 / 0005 为提议状态）。
 2. Phase 1 前置：安装 OMP Runtime、配置一个 Provider、锁定目标 OMP 版本。
 3. Phase 1 首批任务：vendoring `omp-rpc` → `packages/runtime-contract` → `crates/runtime-omp` → 监督器 → 最小对话视图。
+
+---
+
+## 2026-12-07 · 中期审查（性能 / UI / OMP 对齐 / 待接入）
+
+### 完成
+
+- 输出 `docs/research/08-minds-audit.md`，逐项对照代码与文档给出可核对结论（含行号）。
+- 性能：百倍级提升已发生且靠换方法（读文件代替起 Node ~8000×、预热进程切会话 ~87×、扫描代替 FTS）；剩余四处真实缺陷 —— 历史回放 O(n²)、`SessionIndex` 反复冷启动、消息列表无虚拟化、流式事件全量 `set()`。
+- UI：规范完整但落地缺 Motion、响应式断点、四栏/滑出面板、材质降级、消息虚拟化；ADR-0007 已限定单色，提升方向是动效/响应式/层次/密度，不是加色。
+- OMP 对齐：31 工具 / LSP / DAP / Provider 属 Runtime 内部能力，不该在 UI 重做；缺的是宿主侧 RPC —— delta 事件、session lease、OAuth 登录、侧问/补全/压缩/导出、host tools/URI；图片附件显式拒绝、slash 命令帧被丢弃。
+- 待接入：R2 后端已完备但前端零引用（唯一发布硬缺口）；监督器文档过时（代码已接入，文档称仅测试调用）；能力位 `subagents: false` 与已实现展示矛盾；CI 不含真实 OMP 集成。
+
+### 发现
+
+- 用户目标"速度提升 100 倍 / UI 好看 100 倍 / 功能与 OMP 一样全"中，前者的百倍已用正确方式达成但常被误解为微优化，后者方向错误 —— 正确目标是接通 RPC 而非复制能力。
+- 关键卡点已从写代码转向下载接线、证书行政流程与文档状态收口。
+
+### 下一步
+
+1. P0：接通 R2 前端（`obtaining` → `download_runtime` → 进度事件），修过时状态文案；`SessionIndex` 单例化 + 历史 O(n²) + 能力位对齐。
+2. P1：`set_event_filter` delta 与 `get_session_lease`；UI 按规范补齐（守 ADR-0007）；定公开版是否支持登录与图片附件。
+3. P2：MCP/Skills/Agent 管理与第二适配器放发布后。
