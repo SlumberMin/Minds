@@ -152,6 +152,8 @@ pub fn run() {
             commands::mcp::mcp_set_enabled,
             commands::skills::skills_snapshot,
             commands::skills::skills_set_ignored,
+            commands::agents::agents_snapshot,
+            commands::agents::agents_set_disabled,
             commands::terminal::open_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,

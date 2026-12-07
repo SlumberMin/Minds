@@ -1044,3 +1044,26 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - 桌面真机验证 4.4：禁用/启用技能后，确认 `omp skill list --json` 与会话解析一致。
 - 4.5 Agent / Harness 管理；4.7 用量图表前必须先定 `--chart-*` 与单色决策的冲突。
+
+## 2026-12-07 · 4.5 Agent 管理
+
+### 完成
+
+- 后端 `crates/runtime-omp/src/agents.rs`：扫描 `<omp config dir>/agents/*.md` 与 `<workspace>/.omp/agents/*.md`，
+  只解析渲染所需 frontmatter（name/description/tools/model/spawns），嵌套映射的 description 不覆盖顶层；
+  项目 > 用户 > 内置 first-wins 去重，保留内置 5 个（reviewer/scout/security-reviewer/sonic/task）。
+  启停写 `task.disabledAgents`，走 `omp config set`，不写定义文件。8 个单测。
+- 命令层 `commands/agents.rs` + 前端 `bridge/agents.ts`、`agents-section.tsx`，接进设置页智能体区；
+  浏览器预览下按钮禁用，不误调 `invoke`。5 个前端边界校验测试。
+- `tests/live_agents.rs`：真实 OMP 19.4.6 的 `omp agents unpack --json` 校验内置清单，PASS。
+
+### 发现
+
+- OMP 没有 `omp agents list`；`omp agents` 只有 `unpack` 动作。内置 agent 只能通过展开官方定义看到。
+- `omp agent --help` 会被解析成 `omp launch` 的 prompt，不是子命令——不要以此为发现通道。
+- 内置清单硬编码会随 OMP 升级漂移，所以用默认 `#[ignore]` 的真机探针做门禁，而不是靠人工记忆。
+
+### 下一步
+
+- 桌面真机：禁用内置 agent 后开新会话，确认 OMP 的 task 工具描述同步移除该 agent。
+- 4.7 用量图表开工前先拍板 `--chart-*` 彩色 token 与 ADR-0007 单色决策的冲突。

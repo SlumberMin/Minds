@@ -19,6 +19,7 @@ use std::thread::JoinHandle;
 use minds_runtime::adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
 use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent, StopReason};
 
+pub mod agents;
 pub mod approval;
 pub mod branch_tree;
 pub mod config_file;

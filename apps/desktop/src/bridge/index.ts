@@ -1,4 +1,11 @@
 export {
+	type AgentSummary,
+	type AgentsSnapshot,
+	agentsSetDisabled,
+	agentsSnapshot,
+	parseAgentsSnapshot,
+} from "./agents";
+export {
 	type GitFileChange,
 	type GitWorktree,
 	gitDiff,
