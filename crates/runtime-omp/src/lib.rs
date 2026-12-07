@@ -140,7 +140,10 @@ impl OmpLaunch {
                 ui_requests: true,
                 approvals: true,
                 session_list: false,
-                subagents: false,
+                // OMP emits subagent lifecycle and progress frames, and the
+                // conversation view renders them; saying `false` here would make
+                // a capability-driven UI hide a panel that works.
+                subagents: true,
                 model_switch: true,
             },
         }

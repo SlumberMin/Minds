@@ -94,7 +94,9 @@ fn fallback_descriptor() -> RuntimeDescriptor {
             ui_requests: true,
             approvals: true,
             session_list: false,
-            subagents: false,
+            // The renderer handles the event, so the capability is honest even
+            // for the demo runtime; the fixture simply never emits one.
+            subagents: true,
             model_switch: false,
         },
     }

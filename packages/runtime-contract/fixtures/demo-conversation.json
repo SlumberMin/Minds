@@ -14,7 +14,7 @@
 			"uiRequests": true,
 			"approvals": true,
 			"sessionList": false,
-			"subagents": false,
+			"subagents": true,
 			"modelSwitch": false
 		}
 	},
