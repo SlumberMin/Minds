@@ -1807,7 +1807,9 @@ name = "minds-desktop"
 version = "0.0.1"
 dependencies = [
  "minds-runtime",
+ "minds-runtime-synthetic",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]
@@ -1815,6 +1817,19 @@ dependencies = [
 [[package]]
 name = "minds-runtime"
 version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "minds-runtime-synthetic"
+version = "0.0.1"
+dependencies = [
+ "minds-runtime",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "miniz_oxide"

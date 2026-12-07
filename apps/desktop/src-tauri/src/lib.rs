@@ -5,10 +5,20 @@
 //! commands, events. Commands live in `commands/` and must stay this small.
 
 mod commands;
+mod session;
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![commands::runtime::detect_runtime])
+        .manage(session::SessionManager::new())
+        .invoke_handler(tauri::generate_handler![
+            commands::runtime::detect_runtime,
+            commands::session::list_runtimes,
+            commands::session::open_session,
+            commands::session::submit_command,
+            commands::session::ack_batch,
+            commands::session::close_session,
+            commands::session::list_open_sessions
+        ])
         .run(tauri::generate_context!())
         .expect("Minds failed to start");
 }

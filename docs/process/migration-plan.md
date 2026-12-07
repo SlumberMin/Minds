@@ -40,15 +40,17 @@
 
 ### 3.1 线 A · 契约与合成 Runtime（无需 OMP，立即开始）
 
+> 2026-12-07：A1–A6 已完成，见 [工作日志](work-log.md)。剩余 A7–A10。
+
 | #   | 任务                                                                                    | 来源                                                               | 说明                                                                                        |
 | --- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| A1  | 创建 `packages/runtime-contract`：领域类型 + `RuntimePort` + 边界校验                   | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §4     | IPC 入口处校验，不写 `any`                                                                  |
-| A2  | 事件剧本格式（JSON 时间线）与回放器                                                     | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §3.6   | 同一份剧本驱动 Rust 合成适配器与 TS 内存版 `RuntimePort`                                    |
-| A3  | `crates/runtime`：`RuntimeAdapter` trait、监督器、事件泵（含背压）                      | 移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` / `event-batcher.ts` | 每个行为配一个测试：崩溃退避、generation、槽位占用、背压合并                                |
-| A4  | `crates/runtime-synthetic`：实现 `RuntimeAdapter` 的合成适配器                          | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 无凭证、无模型；可注入崩溃、慢消费者、未知事件                                              |
-| A5  | Tauri 侧：会话槽位管理、类型化命令、合批事件                                            | 新写                                                               | `bridge/` 封装                                                                              |
-| A6  | 最小对话视图：输入区、流式消息、工具调用占位、中止                                      | 新写；[设计总纲](../design/README.md) §12                          | 在合成剧本上开发，五种状态全覆盖                                                            |
-| A7  | 交互卡片原型：审批 / 提问 / 表单                                                        | 参考 OMP Studio `InteractionDeck.tsx`                              | 先在剧本上验证排队与键盘操作；Phase 2 补齐失败重试                                          |
+| A1  | ✅ 创建 `packages/runtime-contract`：领域类型 + `RuntimePort` + 边界校验                | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §4     | 已落地；校验按关注点拆为四个模块，失败带 JSON 路径                                          |
+| A2  | ✅ 事件剧本格式（JSON 时间线）与回放器                                                  | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §3.6   | 剧本在 `packages/runtime-contract/fixtures/`，TS 与 Rust 共用                               |
+| A3  | ✅ `crates/runtime`：`RuntimeAdapter` trait、监督器、事件泵（含背压）                   | 移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` / `event-batcher.ts` | 39 个单测：崩溃退避、generation、槽位占用、背压合并                                         |
+| A4  | ✅ `crates/runtime-synthetic`：实现 `RuntimeAdapter` 的合成适配器                       | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 可注入崩溃、慢消费者、未知事件；7 个契约测试                                                |
+| A5  | ✅ Tauri 侧：会话槽位管理、类型化命令、合批事件                                         | 新写                                                               | `session.rs` + `commands/session.rs` + `bridge/runtime-port.ts`                             |
+| A6  | ✅ 最小对话视图：输入区、流式消息、工具调用占位、中止                                   | 新写；[设计总纲](../design/README.md) §12                          | 五种状态全覆盖；浏览器实测跑通完整一轮                                                      |
+| A7  | 交互卡片原型：审批 / 提问 / 表单                                                        | 参考 OMP Studio `InteractionDeck.tsx`                              | 审批 / 选择 / 确认已可用；文本类（input / editor / ask / form）待补编辑与校验               |
 | A8  | Streamdown 对比验证                                                                     | 目标栈                                                             | 与搬运的 `streaming-markdown.ts` 在大段代码 / 表格 / 公式下对比重解析开销与滚动稳定性，择一 |
 | A9  | 首次启动向导骨架：Runtime 检测 → 安装引导 → Provider 引导 → 审批模式选择（默认非 yolo） | 风险 R6；[ADR-0007](adr/0007-public-release-scope.md)              | 未安装状态在本线就能完整演示                                                                |
 | A10 | design lint 接入 CI（已支持 OKLCH）                                                     | [07](../research/07-mechanisms-to-adopt.md) F6                     | `bun run design:lint` 对交付的 HTML 产物跑 token 校验                                       |

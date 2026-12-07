@@ -1,0 +1,245 @@
+/**
+ * Conversation view-model reducer.
+ *
+ * Pure: `(state, event) -> state`. The store below wires it to the runtime
+ * port; tests exercise the reducer directly with fixture events, which is why
+ * it holds no timers, no async and no global state.
+ * See docs/design/README.md §12.5.
+ */
+import type {
+	RuntimeEvent,
+	ToolCallEvent,
+	TurnStatus,
+	UiRequest,
+	UiRequestId,
+} from "@minds/runtime-contract";
+
+export type ConversationPhase =
+	| "idle"
+	| "opening"
+	| "ready"
+	| "streaming"
+	| "awaiting-input"
+	| "settled"
+	| "failed";
+
+export interface ConversationMessage {
+	id: string;
+	role: "user" | "assistant" | "system";
+	text: string;
+	reasoning: string;
+	status: "streaming" | "complete" | "error";
+}
+
+export interface ToolCallEntry {
+	id: string;
+	tool: string;
+	phase: "started" | "updated" | "finished";
+	output: string;
+	exitCode: number | null;
+	error: string | null;
+}
+
+export interface NoticeEntry {
+	id: number;
+	level: "info" | "warning" | "error";
+	message: string;
+	code: string | null;
+}
+
+export interface ConversationState {
+	phase: ConversationPhase;
+	sessionTitle: string | null;
+	messages: ConversationMessage[];
+	toolCalls: ToolCallEntry[];
+	pendingRequests: UiRequest[];
+	notices: NoticeEntry[];
+	lastTurnStatus: TurnStatus | null;
+	/** Fatal stop reason; once set the view offers a restart. */
+	stopReason: "shutdown" | "crashed" | "restarted" | null;
+	error: string | null;
+	nextNoticeId: number;
+}
+
+export const initialConversationState: ConversationState = {
+	phase: "idle",
+	sessionTitle: null,
+	messages: [],
+	toolCalls: [],
+	pendingRequests: [],
+	notices: [],
+	lastTurnStatus: null,
+	stopReason: null,
+	error: null,
+	nextNoticeId: 1,
+};
+
+function updateMessage(
+	messages: ConversationMessage[],
+	messageId: string,
+	role: ConversationMessage["role"],
+	patch: Extract<RuntimeEvent, { type: "message-updated" }>["patch"],
+): ConversationMessage[] {
+	const index = messages.findIndex((message) => message.id === messageId);
+	const existing: ConversationMessage =
+		index >= 0
+			? (messages[index] as ConversationMessage)
+			: { id: messageId, role, text: "", reasoning: "", status: "streaming" };
+
+	let text = existing.text;
+	if (patch.replaceText !== undefined) text = patch.replaceText;
+	if (patch.appendText !== undefined) text += patch.appendText;
+
+	const reasoning =
+		patch.appendReasoning !== undefined
+			? existing.reasoning + patch.appendReasoning
+			: existing.reasoning;
+
+	const updated: ConversationMessage = {
+		...existing,
+		text,
+		reasoning,
+		status: patch.status ?? existing.status,
+	};
+
+	if (index >= 0) {
+		const next = messages.slice();
+		next[index] = updated;
+		return next;
+	}
+	return [...messages, updated];
+}
+
+function updateToolCall(toolCalls: ToolCallEntry[], event: ToolCallEvent): ToolCallEntry[] {
+	const index = toolCalls.findIndex((call) => call.id === event.callId);
+	const existing: ToolCallEntry =
+		index >= 0
+			? (toolCalls[index] as ToolCallEntry)
+			: {
+					id: event.callId,
+					tool: event.tool,
+					phase: event.phase,
+					output: "",
+					exitCode: null,
+					error: null,
+				};
+
+	const updated: ToolCallEntry = {
+		...existing,
+		tool: event.tool || existing.tool,
+		phase: event.phase,
+		output:
+			event.output === undefined
+				? existing.output
+				: event.phase === "finished"
+					? event.output
+					: existing.output + event.output,
+		exitCode: event.exitCode === undefined ? existing.exitCode : event.exitCode,
+		error: event.error === undefined ? existing.error : event.error,
+	};
+
+	if (index >= 0) {
+		const next = toolCalls.slice();
+		next[index] = updated;
+		return next;
+	}
+	return [...toolCalls, updated];
+}
+
+/** Does this event end the current turn's "busy" phase? */
+function phaseAfterTurn(phase: ConversationPhase, status: TurnStatus): ConversationPhase {
+	if (status === "failed") return "failed";
+	return phase === "awaiting-input" ? phase : "settled";
+}
+
+export function reduceConversation(
+	state: ConversationState,
+	event: RuntimeEvent,
+): ConversationState {
+	switch (event.type) {
+		case "bound":
+			return { ...state, phase: "ready", sessionTitle: event.session.title };
+		case "turn-started":
+			return { ...state, phase: "streaming", lastTurnStatus: null };
+		case "message-updated":
+			return {
+				...state,
+				messages: updateMessage(state.messages, event.messageId, event.role, event.patch),
+			};
+		case "tool-call":
+			return { ...state, toolCalls: updateToolCall(state.toolCalls, event.event) };
+		case "ui-requested":
+			return {
+				...state,
+				phase: "awaiting-input",
+				pendingRequests: [
+					...state.pendingRequests.filter(
+						(request) => request.requestId !== event.request.requestId,
+					),
+					event.request,
+				],
+			};
+		case "turn-yielded":
+			return {
+				...state,
+				phase: phaseAfterTurn(state.phase, event.status),
+				lastTurnStatus: event.status,
+			};
+		case "session-settled":
+			return {
+				...state,
+				phase: state.pendingRequests.length > 0 ? "awaiting-input" : "settled",
+			};
+		case "notice":
+			return {
+				...state,
+				notices: [
+					...state.notices,
+					{
+						id: state.nextNoticeId,
+						level: event.notice.level,
+						message: event.notice.message,
+						code: event.notice.code,
+					},
+				],
+				nextNoticeId: state.nextNoticeId + 1,
+			};
+		case "stopped":
+			return { ...state, phase: "failed", stopReason: event.reason };
+		case "subagent":
+			// Subagent cards arrive in Phase 2; the event is accepted, not shown.
+			return state;
+		case "unknown":
+			return {
+				...state,
+				notices: [
+					...state.notices,
+					{
+						id: state.nextNoticeId,
+						level: "warning",
+						message: `收到未识别的事件：${event.wireType}`,
+						code: "runtime.unknown-event",
+					},
+				],
+				nextNoticeId: state.nextNoticeId + 1,
+			};
+	}
+}
+
+/** Remove a request once the user answered it. */
+export function removeRequest(state: ConversationState, requestId: UiRequestId): ConversationState {
+	const pendingRequests = state.pendingRequests.filter(
+		(request) => request.requestId !== requestId,
+	);
+	return {
+		...state,
+		pendingRequests,
+		phase:
+			pendingRequests.length === 0 && state.phase === "awaiting-input" ? "streaming" : state.phase,
+	};
+}
+
+/** The single request the inline card currently shows, if any. */
+export function currentRequest(state: ConversationState): UiRequest | null {
+	return state.pendingRequests[0] ?? null;
+}

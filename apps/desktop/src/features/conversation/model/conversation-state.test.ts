@@ -1,0 +1,134 @@
+import type { RuntimeEvent, UiRequest } from "@minds/runtime-contract";
+import { describe, expect, it } from "vitest";
+import {
+	type ConversationState,
+	initialConversationState,
+	reduceConversation,
+	removeRequest,
+} from "./conversation-state";
+
+function replay(events: RuntimeEvent[], state: ConversationState = initialConversationState) {
+	return events.reduce(reduceConversation, state);
+}
+
+const TEXT = (text: string): RuntimeEvent => ({
+	type: "message-updated",
+	messageId: "m1",
+	role: "assistant",
+	patch: { appendText: text },
+});
+
+const APPROVAL: UiRequest = {
+	kind: "approval",
+	requestId: "r1",
+	title: "Allow tool: shell",
+	tool: "shell",
+	callId: "c1",
+	choices: [
+		{ id: "allow", label: "允许" },
+		{ id: "deny", label: "拒绝" },
+	],
+	paths: [{ path: "/repo", access: "write" }],
+	confidence: "exact",
+};
+
+describe("conversation reducer", () => {
+	it("starts idle and becomes ready when bound", () => {
+		expect(initialConversationState.phase).toBe("idle");
+		const state = replay([
+			{ type: "bound", session: { sessionId: "s", cwd: "/repo", title: "演示" } },
+		]);
+		expect(state.phase).toBe("ready");
+		expect(state.sessionTitle).toBe("演示");
+	});
+
+	it("accumulates text deltas in order", () => {
+		const state = replay([TEXT("你"), TEXT("好")]);
+		expect(state.messages).toHaveLength(1);
+		expect(state.messages[0]?.text).toBe("你好");
+	});
+
+	it("applies replacement before appending", () => {
+		const state = replay([
+			TEXT("draft"),
+			{
+				type: "message-updated",
+				messageId: "m1",
+				role: "assistant",
+				patch: { replaceText: "final", appendText: "!" },
+			},
+		]);
+		expect(state.messages[0]?.text).toBe("final!");
+	});
+
+	it("keeps tool calls, merging output deltas", () => {
+		const state = replay([
+			{
+				type: "tool-call",
+				event: { callId: "c1", phase: "started", tool: "shell" },
+			},
+			{
+				type: "tool-call",
+				event: { callId: "c1", phase: "updated", tool: "shell", output: "line 1\n" },
+			},
+			{
+				type: "tool-call",
+				event: { callId: "c1", phase: "finished", tool: "shell", output: "done", exitCode: 0 },
+			},
+		]);
+		expect(state.toolCalls).toHaveLength(1);
+		expect(state.toolCalls[0]).toMatchObject({ phase: "finished", output: "done", exitCode: 0 });
+	});
+
+	it("queues UI requests and returns to streaming after the answer", () => {
+		const state = replay([{ type: "ui-requested", request: APPROVAL }]);
+		expect(state.phase).toBe("awaiting-input");
+		expect(state.pendingRequests).toHaveLength(1);
+
+		const answered = removeRequest(state, "r1");
+		expect(answered.pendingRequests).toHaveLength(0);
+		expect(answered.phase).toBe("streaming");
+	});
+
+	it("ignores a duplicated UI request instead of queueing it twice", () => {
+		const state = replay([
+			{ type: "ui-requested", request: APPROVAL },
+			{ type: "ui-requested", request: APPROVAL },
+		]);
+		expect(state.pendingRequests).toHaveLength(1);
+	});
+
+	it("reaches settled after a completed turn", () => {
+		const state = replay([
+			{ type: "turn-started", turnId: "t1" },
+			{ type: "turn-yielded", turnId: "t1", status: "completed" },
+			{ type: "session-settled" },
+		]);
+		expect(state.phase).toBe("settled");
+		expect(state.lastTurnStatus).toBe("completed");
+	});
+
+	it("stays awaiting-input when the turn yields with a pending request", () => {
+		const state = replay([
+			{ type: "ui-requested", request: APPROVAL },
+			{ type: "turn-yielded", turnId: "t1", status: "aborted" },
+		]);
+		expect(state.phase).toBe("awaiting-input");
+	});
+
+	it("marks a crash as failed and records the stop reason", () => {
+		const state = replay([
+			{ type: "turn-started", turnId: "t1" },
+			{ type: "stopped", reason: "crashed" },
+		]);
+		expect(state.phase).toBe("failed");
+		expect(state.stopReason).toBe("crashed");
+	});
+
+	it("turns unknown frames into visible, non-fatal notices", () => {
+		const state = replay([{ type: "unknown", wireType: "mystery", payload: { x: 1 } }]);
+		expect(state.phase).toBe("idle");
+		expect(state.notices).toHaveLength(1);
+		expect(state.notices[0]?.message).toContain("mystery");
+	});
+});

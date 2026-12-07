@@ -1,0 +1,385 @@
+//! Minds domain model for agent runtimes.
+//!
+//! These types mirror `packages/runtime-contract/src/domain.ts` exactly on the
+//! wire (serde renames are part of the contract). No adapter-specific wire
+//! names may appear here: adapters normalise their protocol into these shapes
+//! at their own boundary. See `docs/architecture/runtime-adapter.md` §3.1.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub type SessionId = String;
+pub type MessageId = String;
+pub type ToolCallId = String;
+pub type TurnId = String;
+pub type UiRequestId = String;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuntimeKind {
+    Omp,
+    Custom,
+    ThirdParty,
+}
+
+/// Where a runtime binary came from. `synthetic` is the in-repo test runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RuntimeSource {
+    System,
+    Managed,
+    Bundled,
+    Synthetic,
+}
+
+/// Capability bits are reported by the adapter, never inferred from versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    pub streaming: bool,
+    pub tool_calls: bool,
+    pub interrupt: bool,
+    pub ui_requests: bool,
+    pub approvals: bool,
+    pub session_list: bool,
+    pub subagents: bool,
+    pub model_switch: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuntimeDescriptor {
+    pub id: String,
+    pub kind: RuntimeKind,
+    pub display_name: String,
+    pub version: Option<String>,
+    pub source: RuntimeSource,
+    pub capabilities: Capabilities,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRef {
+    pub session_id: SessionId,
+    /// Working directory the session was opened for, when the runtime reports it.
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageRole {
+    User,
+    Assistant,
+    System,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageStatus {
+    Streaming,
+    Complete,
+    Error,
+}
+
+/// Incremental patch applied to a single message. Ordering is guaranteed by
+/// the event pump, which coalesces consecutive patches for the same message.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessagePatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub append_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replace_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub append_reasoning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<MessageStatus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolCallPhase {
+    Started,
+    Updated,
+    Finished,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCallEvent {
+    pub call_id: ToolCallId,
+    pub phase: ToolCallPhase,
+    /// Tool name as the runtime reports it. Displayed verbatim, never translated.
+    pub tool: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    Exact,
+    Partial,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathAccess {
+    pub path: String,
+    pub access: PathAccessKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PathAccessKind {
+    Read,
+    Write,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalChoice {
+    /// Opaque id the runtime expects back.
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum UiRequest {
+    Approval {
+        request_id: UiRequestId,
+        title: String,
+        tool: String,
+        call_id: Option<ToolCallId>,
+        choices: Vec<ApprovalChoice>,
+        paths: Vec<PathAccess>,
+        confidence: Confidence,
+    },
+    Select {
+        request_id: UiRequestId,
+        title: String,
+        choices: Vec<String>,
+    },
+    Confirm {
+        request_id: UiRequestId,
+        title: String,
+        message: Option<String>,
+    },
+    Input {
+        request_id: UiRequestId,
+        title: String,
+        placeholder: Option<String>,
+        default_value: Option<String>,
+    },
+    Editor {
+        request_id: UiRequestId,
+        title: String,
+        initial_text: Option<String>,
+    },
+    Ask {
+        request_id: UiRequestId,
+        title: String,
+        questions: Vec<String>,
+    },
+    Form {
+        request_id: UiRequestId,
+        title: String,
+        fields: Vec<String>,
+    },
+}
+
+impl UiRequest {
+    pub fn request_id(&self) -> &UiRequestId {
+        match self {
+            Self::Approval { request_id, .. }
+            | Self::Select { request_id, .. }
+            | Self::Confirm { request_id, .. }
+            | Self::Input { request_id, .. }
+            | Self::Editor { request_id, .. }
+            | Self::Ask { request_id, .. }
+            | Self::Form { request_id, .. } => request_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum UiAnswer {
+    Choice {
+        request_id: UiRequestId,
+        value: String,
+    },
+    Confirm {
+        request_id: UiRequestId,
+        value: bool,
+    },
+    Text {
+        request_id: UiRequestId,
+        value: String,
+    },
+    Ask {
+        request_id: UiRequestId,
+        answers: Vec<String>,
+    },
+    Form {
+        request_id: UiRequestId,
+        values: std::collections::BTreeMap<String, String>,
+    },
+    Cancel {
+        request_id: UiRequestId,
+    },
+}
+
+impl UiAnswer {
+    pub fn request_id(&self) -> &UiRequestId {
+        match self {
+            Self::Choice { request_id, .. }
+            | Self::Confirm { request_id, .. }
+            | Self::Text { request_id, .. }
+            | Self::Ask { request_id, .. }
+            | Self::Form { request_id, .. }
+            | Self::Cancel { request_id } => request_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageRef {
+    /// Data URL or absolute path; the adapter decides what the runtime accepts.
+    pub source: String,
+    pub mime_type: Option<String>,
+}
+
+/// Minds' own host command. Unrelated to any runtime's wire format.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum HostCommand {
+    Prompt { text: String, images: Vec<ImageRef> },
+    Steer { text: String },
+    Abort,
+    AnswerUi { answer: UiAnswer },
+    SwitchModel { provider: String, model_id: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TurnStatus {
+    Completed,
+    Aborted,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StopReason {
+    Shutdown,
+    Crashed,
+    Restarted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoticeLevel {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notice {
+    pub level: NoticeLevel,
+    pub message: String,
+    /// Machine-readable tag for UI grouping; free-form and adapter-owned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubagentPhase {
+    Started,
+    Updated,
+    Finished,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentEvent {
+    pub subagent_id: String,
+    pub phase: SubagentPhase,
+    pub title: Option<String>,
+    pub status: Option<String>,
+}
+
+/// Normalised runtime event. This is the only event shape the UI ever sees.
+///
+/// Note: the fixture files in `packages/runtime-contract/fixtures/` are the
+/// shared wire contract; a test in this crate parses them to keep the two sides
+/// in lockstep.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RuntimeEvent {
+    Bound {
+        session: SessionRef,
+    },
+    TurnStarted {
+        turn_id: TurnId,
+    },
+    MessageUpdated {
+        message_id: MessageId,
+        role: MessageRole,
+        patch: MessagePatch,
+    },
+    ToolCall {
+        event: ToolCallEvent,
+    },
+    UiRequested {
+        request: UiRequest,
+    },
+    TurnYielded {
+        turn_id: TurnId,
+        status: TurnStatus,
+    },
+    SessionSettled,
+    Subagent {
+        event: SubagentEvent,
+    },
+    Notice {
+        notice: Notice,
+    },
+    Stopped {
+        reason: StopReason,
+    },
+    /// A frame the adapter did not recognise. Kept as data so the UI can show a
+    /// diagnostic instead of crashing; the raw payload never enters components.
+    Unknown {
+        wire_type: String,
+        payload: Value,
+    },
+}

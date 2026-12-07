@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import crash from "../fixtures/crash-recovery.json";
+import demo from "../fixtures/demo-conversation.json";
+import { ContractViolation, parseEventScript, parseHostCommand, parseRuntimeEvent } from "./index";
+
+describe("parseEventScript", () => {
+	it("accepts the committed demo fixture", () => {
+		const script = parseEventScript(demo);
+		expect(script.name).toBe("demo-conversation");
+		expect(script.steps[0]?.kind).toBe("emit");
+		expect(script.runtime.capabilities.streaming).toBe(true);
+	});
+
+	it("accepts the crash fixture with a fault step", () => {
+		const script = parseEventScript(crash);
+		expect(script.steps.at(-1)).toEqual({ kind: "fault", fault: "crash" });
+	});
+
+	it("rejects unknown step kinds with a path", () => {
+		const broken = {
+			name: "x",
+			description: "x",
+			runtime: demo.runtime,
+			steps: [{ kind: "teleport" }],
+		};
+		expect(() => parseEventScript(broken)).toThrow(ContractViolation);
+		expect(() => parseEventScript(broken)).toThrow(/steps\[0\]\.kind/);
+	});
+
+	it("rejects negative delays", () => {
+		const broken = {
+			name: "x",
+			description: "x",
+			runtime: demo.runtime,
+			steps: [{ kind: "delay", ms: -1 }],
+		};
+		expect(() => parseEventScript(broken)).toThrow(/non-negative/);
+	});
+
+	it("rejects a malformed emitted event", () => {
+		const broken = {
+			name: "x",
+			description: "x",
+			runtime: demo.runtime,
+			steps: [{ kind: "emit", event: { type: "turn-started" } }],
+		};
+		expect(() => parseEventScript(broken)).toThrow(/steps\[0\]\.event\.turnId/);
+	});
+});
+
+describe("parseRuntimeEvent", () => {
+	it("keeps tool-call optional fields absent when omitted", () => {
+		const event = parseRuntimeEvent({
+			type: "tool-call",
+			event: { callId: "c1", phase: "started", tool: "shell" },
+		});
+		expect(event.type).toBe("tool-call");
+		if (event.type === "tool-call") {
+			expect(event.event).toEqual({ callId: "c1", phase: "started", tool: "shell" });
+		}
+	});
+
+	it("rejects an approval request without a tool name", () => {
+		expect(() =>
+			parseRuntimeEvent({
+				type: "ui-requested",
+				request: {
+					kind: "approval",
+					requestId: "r1",
+					title: "Allow tool: shell",
+					callId: null,
+					choices: [],
+					paths: [],
+					confidence: "exact",
+				},
+			}),
+		).toThrow(/request\.tool/);
+	});
+
+	it("rejects non-finite numbers in payloads", () => {
+		expect(() =>
+			parseRuntimeEvent({
+				type: "unknown",
+				wireType: "x",
+				payload: { value: Number.POSITIVE_INFINITY },
+			}),
+		).toThrow(/expected JSON value/);
+	});
+
+	it("rejects an unknown event type", () => {
+		expect(() => parseRuntimeEvent({ type: "teleport" })).toThrow(/event\.type/);
+	});
+});
+
+describe("parseHostCommand", () => {
+	it("accepts a prompt with images", () => {
+		expect(
+			parseHostCommand({
+				kind: "prompt",
+				text: "hi",
+				images: [{ source: "data:image/png;base64,AA", mimeType: "image/png" }],
+			}),
+		).toEqual({
+			kind: "prompt",
+			text: "hi",
+			images: [{ source: "data:image/png;base64,AA", mimeType: "image/png" }],
+		});
+	});
+
+	it("rejects an answer with a wrong value type", () => {
+		expect(() =>
+			parseHostCommand({
+				kind: "answer-ui",
+				answer: { kind: "confirm", requestId: "r1", value: "yes" },
+			}),
+		).toThrow(/answer\.value/);
+	});
+
+	it("rejects a form answer whose values are not strings", () => {
+		expect(() =>
+			parseHostCommand({
+				kind: "answer-ui",
+				answer: { kind: "form", requestId: "r1", values: { name: 42 } },
+			}),
+		).toThrow(/values\.name/);
+	});
+});

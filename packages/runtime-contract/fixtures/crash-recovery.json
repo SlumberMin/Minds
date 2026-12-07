@@ -1,0 +1,33 @@
+{
+	"name": "crash-recovery",
+	"description": "Emits a notice, then crashes mid-turn. Used to exercise the stopped/crash path in both replays.",
+	"runtime": {
+		"id": "synthetic:crashy",
+		"kind": "custom",
+		"displayName": "Synthetic Crashing Runtime",
+		"version": "0.1.0",
+		"source": "synthetic",
+		"capabilities": {
+			"streaming": true,
+			"toolCalls": false,
+			"interrupt": true,
+			"uiRequests": false,
+			"approvals": false,
+			"sessionList": false,
+			"subagents": false,
+			"modelSwitch": false
+		}
+	},
+	"steps": [
+		{ "kind": "expect", "match": { "kind": "prompt", "textContains": null } },
+		{ "kind": "emit", "event": { "type": "turn-started", "turnId": "turn-1" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "notice",
+				"notice": { "level": "warning", "message": "即将注入故障", "code": "demo.fault" }
+			}
+		},
+		{ "kind": "fault", "fault": "crash" }
+	]
+}

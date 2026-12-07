@@ -4,6 +4,84 @@
 
 ---
 
+## 2026-12-07 · Phase 1 线 A 落地：契约、合成 Runtime、事件泵、对话视图
+
+### 完成
+
+**A1 `packages/runtime-contract`**
+
+- 领域模型 `domain.ts`：不感知任何 Runtime 的 `HostCommand` / `RuntimeEvent` / `UiRequest` / `UiAnswer` / `RuntimeBatch`，与 Rust 侧 `crates/runtime/src/domain.rs` 逐字段对应（`camelCase` + `kebab-case` tag 是契约的一部分）。
+- 边界校验拆成四个模块（`validate-primitives` / `validate-runtime` / `validate-interaction` / `validate-event`），全部手写、零依赖；失败抛 `ContractViolation` 并带 JSON 路径。第一版写在一个 486 行的 `validate.ts` 里，违反 400 行限制，已按关注点拆分。
+- `port.ts`：`RuntimePort` / `RuntimeHandle`，事件以 `RuntimeBatch`（带 `seq`）投递，消费者 `ack` 是背压信号。
+- `normalize.ts`：契约测试用的归一化（id 按首次出现重编号、文本增量拼接），供 TS 回放与 Rust 合成适配器比较。
+
+**A2 事件剧本**
+
+- `script.ts` / `script-parse.ts`：JSON 时间线，四类步骤 `expect` / `delay` / `emit` / `fault`（`crash` | `hang` | `unknown-event`）。剧本只含领域事件，不含任何 Runtime wire 格式。
+- `fixtures/demo-conversation.json`：完整一轮（绑定 → 提问 → 两条增量 → 工具开始 → 审批 → 工具完成 → 收尾 → settled）；`fixtures/crash-recovery.json`：崩溃路径。
+- `replay.ts`：内存版 `RuntimePort`，浏览器预览与组件测试共用同一份剧本；`delay` 可注入虚拟时钟。
+
+**A3 `crates/runtime`**
+
+- `adapter.rs`：`RuntimeAdapter` trait（`descriptor` / `submit` / `take_events` / `shutdown`）。
+- `supervisor.rs`：崩溃退避状态机（`Spawn` / `RestartAfter` / `GiveUp` / `Idle`），generation 校验，进程退出释放会话槽位。
+- `generation.rs`：generation 0 表示"尚未启动"，任何帧都不接受；旧代 ready 与旧代退出事件都被丢弃。
+- `pump.rs`：16 ms 合批，可合并事件（同消息文本增量、同调用工具输出增量）就地拼接，不可合并事件保序不丢；未 ack 批次超过上限时间隔 ×1.5（上限 100 ms），ack 清空后复位；暂停时只合并不发送。
+- `slots.rs`：会话槽位表，同进程幂等重占、旧 generation 不能抢占、进程退出释放全部槽位。
+- `discovery.rs` 的 `RuntimeSource` 改名为 `DiscoverySource`，避免与领域 `RuntimeSource` 冲突。
+- 测试：39 个单测 + 4 个契约测试（直接读共享 fixture，Rust 序列化结果与 TS 写入的 JSON 逐字段比对）。
+
+**A4 `crates/runtime-synthetic`**
+
+- 同一份剧本在 Rust 侧回放，实现 `RuntimeAdapter`；`Clock::Real` 用于桌面演示，`Clock::Instant` 用于测试。
+- 非匹配命令延迟保存而不是丢弃（abort 可以插队）；每个脚本结尾结束事件流，等价于进程退出。
+- 7 个契约测试：共享 fixture 解析、事件流只能取一次、shutdown 幂等、崩溃/未知帧/命令延迟等路径。
+
+**A5 Tauri 装配**
+
+- `session.rs`：`SessionManager` 每会话一线程，持有适配器与事件泵；控制消息统一走一个通道（`Command` / `Ack` / `Stop`），ack 真正送达泵；槽位在会话线程结束时释放。
+- `commands/session.rs`：`list_runtimes` / `open_session` / `submit_command` / `ack_batch` / `close_session` / `list_open_sessions`，错误归一为 `{ code, message }`。
+- `bridge/runtime-port.ts`：`TauriRuntimePort` 实现 `RuntimePort`，唯一允许 import `@tauri-apps/api` 的模块；批次在边界解析后才进入 store。
+- 浏览器（`bun run dev:web`）自动落到内存回放，所以 UI 不需要桌面壳也能开发与测试。
+
+**A6 对话视图**
+
+- `conversation-state.ts`：纯 reducer（`(state, event) -> state`），无定时器、无全局状态；10 个单测覆盖增量、替换、工具调用合并、审批排队、重复请求去重、崩溃、未知帧降级。
+- `conversation-view.tsx`：加载 / 空 / 错误 / 有数据 / 边界五态齐全；工具调用折叠成一行，审批卡片显示工具名、读/写路径与置信度降级提示。
+- 旧的 `NavRail` / `HomeScreen` / `RuntimeStore` 已删除；顶栏改为会话名 + Runtime 状态点（形状区分状态，不靠颜色）+ 主题切换。
+
+**验证**
+
+| 检查                             | 结果                                                  |
+| -------------------------------- | ----------------------------------------------------- |
+| `bun run typecheck`              | 3 个 workspace 均通过                                 |
+| `bun run lint`                   | 117 个文件，0 问题                                    |
+| `bun run test`                   | 5 个文件 / 36 个测试通过                              |
+| `bun run build`                  | Vite 构建成功（JS 251 kB）                            |
+| `cargo fmt --all --check`        | 通过                                                  |
+| `cargo clippy --exclude desktop` | `-D warnings` 通过                                    |
+| `cargo test --exclude desktop`   | 39 + 4 + 3 + 7 = 53 个测试通过                        |
+| 浏览器实测（真实 WebView2 内核） | 空态 → 发问 → 流式 → 工具调用 → 审批 → 完成，连续两轮 |
+
+### 发现
+
+- **WebView 截图超时**：`backdrop-filter` 玻璃层在无头截图路径上 30 s 超时；DOM 快照正常。截图验证改为必要时手动执行，不作为门禁。
+- **Tauri 依赖树触发 `multiple_crate_versions`**：`cargo clippy --workspace` 在桌面壳上必然报 18 条重复版本告警（`windows-sys`、`schemars` 等，全部来自 Tauri 传递依赖）。项目的 `check:rust` 本来就排除 `minds-desktop`，实测该排除是必要的而不是保守。
+- **`serde(rename_all_fields)`** 让内部 tag 的枚举同时得到 `kebab-case` 外部 tag 与 `camelCase` 字段，省掉逐字段 rename；TS 侧解析器必须按这个组合写，已由 fixture 契约测试锁住。
+- **试探性测试赛跑**：会话测试先断言"批次 1 含 turn-started"，实际 `bound` 单独成批。改为"等到某批出现该事件"，不再依赖合批边界。
+- **浏览器实测抓到两个单测覆盖不到的真 bug**（都已修，都有回归测试）：
+  1. **剧本跑完后输入框变哑**：回放手柄在脚本结束时关闭事件流，store 仍持有它，之后的 `submit` 静默落进已关闭的 mailbox。改为事件流结束后丢弃句柄，下一次发送自动重开；`ensureOpen` 用共享的 in-flight promise，StrictMode 双调用不会开出两个会话。
+  2. **重开后 id 串味**：重放同一剧本会用相同 `messageId` / `requestId`，文本会续写进上一轮的旧气泡。改为每个回放手柄生成 id 命名空间后缀，同时比较匹配时去掉后缀——否则审批回答会被判成不匹配而永久卡住。第二个问题是修第一个时引入的，靠浏览器实测发现，不是靠单测。
+
+### 下一步
+
+1. 线 B：安装 OMP、vendoring `omp-rpc`、写 `crates/runtime-omp`；契约测试直接复用现有 fixture 与 `normaliseEvents`。
+2. A7 交互卡片补全文本类（input / editor / ask / form 的编辑与校验）。
+3. A8 Streamdown 对比、A9 首次启动向导、A10 design lint 进 CI。
+4. 注册表里加 `RuntimePort` 的 Tauri 实现选择逻辑（当前固定合成 Runtime）。
+
+---
+
 ## 2026-12-07 · 方案修订：公开发布、单色视觉、Phase 1 双线
 
 ### 决定

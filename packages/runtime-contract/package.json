@@ -1,0 +1,15 @@
+{
+	"name": "@minds/runtime-contract",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "Minds runtime domain contract: types, boundary validation, RuntimePort, event scripts",
+	"exports": {
+		".": "./src/index.ts",
+		"./fixtures/*": "./fixtures/*"
+	},
+	"types": "./src/index.ts",
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	}
+}
