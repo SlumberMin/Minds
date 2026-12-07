@@ -60,7 +60,7 @@ export function McpSection() {
 		<section className="border-b border-border px-4 py-4">
 			<div className="mb-1.5 flex items-center gap-2">
 				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					MCP 服务器
+					工具扩展
 				</h2>
 				<button
 					type="button"
@@ -80,8 +80,8 @@ export function McpSection() {
 				</button>
 			</div>
 			<p className="mb-2 text-2xs leading-relaxed text-muted-foreground">
-				用户级配置（{snapshot?.path ?? "~/.omp/agent/mcp.json"}）。Minds 合并写入，保留 OMP
-				与其他工具添加的字段；项目目录里的 <code>.omp/mcp.json</code> 不受影响。
+				配置保存在本机（{snapshot?.path ?? "~/.omp/agent/mcp.json"}）。Minds 只增改自己写的字段，
+				其他工具添加的内容原样保留；项目目录里的 <code>.omp/mcp.json</code> 不受影响。
 			</p>
 			{error && (
 				<p role="alert" className="mb-2 text-2xs text-foreground">
@@ -105,7 +105,9 @@ export function McpSection() {
 			)}
 
 			{snapshot?.servers.length === 0 && (
-				<p className="py-2 text-2xs text-muted-foreground">还没有用户级 MCP 服务器。</p>
+				<p className="py-2 text-2xs text-muted-foreground">
+					还没有工具扩展。添加一个，AI 就能用它查资料、跑脚本。
+				</p>
 			)}
 			<ul className="divide-y divide-border/60">
 				{snapshot?.servers.map((server) => (

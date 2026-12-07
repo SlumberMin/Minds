@@ -69,7 +69,7 @@ export function UsagePanel({ usage, sessionId }: UsagePanelProps) {
 			<section className="glass-float rounded-xl border border-border p-3">
 				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">用量</h2>
 				<p className="mt-1.5 text-2xs text-muted-foreground">
-					还没有完成的回合。Runtime 报告用量后会显示在这里。
+					还没有完成的对话回合。AI 引擎报告用量后会显示在这里。
 				</p>
 				{runtimeStats}
 			</section>
@@ -86,7 +86,7 @@ export function UsagePanel({ usage, sessionId }: UsagePanelProps) {
 		<section className="glass-float rounded-xl border border-border p-3">
 			<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">用量</h2>
 
-			<div className="mt-2" role="img" aria-label="本会话 token 构成">
+			<div className="mt-2" role="img" aria-label="本对话用量构成">
 				<div className="flex h-2 w-full overflow-hidden rounded-full border border-border">
 					{segments
 						.filter((segment) => segment.share > 0)
@@ -95,7 +95,7 @@ export function UsagePanel({ usage, sessionId }: UsagePanelProps) {
 								key={segment.kind}
 								className="h-full"
 								style={{ ...SERIES[segment.kind], width: `${segment.share * 100}%` }}
-								title={`${segment.label}：${segment.tokens} tokens（${Math.round(segment.share * 100)}%）`}
+								title={`${segment.label}：${formatTokens(segment.tokens)}（${Math.round(segment.share * 100)}%）`}
 							/>
 						))}
 				</div>
@@ -124,23 +124,23 @@ export function UsagePanel({ usage, sessionId }: UsagePanelProps) {
 				</div>
 				<div className="flex items-baseline justify-between gap-2">
 					<dt className="text-muted-foreground">输入</dt>
-					<dd className="font-mono" title={`${usage.inputTokens} tokens`}>
+					<dd className="font-mono" title={`${formatTokens(usage.inputTokens)}`}>
 						{formatTokens(usage.inputTokens)}
 					</dd>
 				</div>
 				<div className="flex items-baseline justify-between gap-2">
 					<dt className="text-muted-foreground">输出</dt>
-					<dd className="font-mono" title={`${usage.outputTokens} tokens`}>
+					<dd className="font-mono" title={`${formatTokens(usage.outputTokens)}`}>
 						{formatTokens(usage.outputTokens)}
 					</dd>
 				</div>
 				<div className="flex items-baseline justify-between gap-2">
-					<dt className="text-muted-foreground" title="命中缓存的输入 token；越高越省">
+					<dt className="text-muted-foreground" title="从缓存读取的部分；越高越省">
 						缓存命中
 					</dt>
 					<dd
 						className="font-mono"
-						title={`${usage.cacheReadTokens} tokens（占提示词 ${Math.round(cacheShare * 100)}%）`}
+						title={`${formatTokens(usage.cacheReadTokens)}（占提示词 ${Math.round(cacheShare * 100)}%）`}
 					>
 						{formatTokens(usage.cacheReadTokens)}
 					</dd>
@@ -194,7 +194,7 @@ function RuntimeStats({ sessionId }: { sessionId: string }) {
 	return (
 		<div className="mt-2 border-t border-border pt-1.5" data-runtime-stats="">
 			<div className="mb-1 flex items-baseline justify-between gap-2">
-				<span className="text-2xs text-muted-foreground">运行时会话</span>
+				<span className="text-2xs text-muted-foreground">AI 引擎统计</span>
 				<button
 					type="button"
 					onClick={() => void load()}
@@ -203,7 +203,7 @@ function RuntimeStats({ sessionId }: { sessionId: string }) {
 					刷新
 				</button>
 			</div>
-			{failed && <p className="text-2xs text-muted-foreground">Runtime 统计暂不可用。</p>}
+			{failed && <p className="text-2xs text-muted-foreground">AI 引擎统计暂不可用。</p>}
 			{stats && (
 				<dl className="space-y-1 text-2xs">
 					<div className="flex items-baseline justify-between gap-2">
@@ -223,7 +223,7 @@ function RuntimeStats({ sessionId }: { sessionId: string }) {
 						<div className="flex items-baseline justify-between gap-2">
 							<dt
 								className="text-muted-foreground"
-								title={`${context.tokens} / ${context.contextWindow} tokens`}
+								title={`已用 ${formatTokens(context.tokens)} / 窗口 ${formatTokens(context.contextWindow)}`}
 							>
 								上下文占用
 							</dt>
@@ -241,7 +241,7 @@ function RuntimeStats({ sessionId }: { sessionId: string }) {
 					<div
 						className="h-full bg-muted-foreground/60"
 						style={{ width: `${percent}%` }}
-						title={`${context.tokens} / ${context.contextWindow} tokens`}
+						title={`已用 ${formatTokens(context.tokens)} / 窗口 ${formatTokens(context.contextWindow)}`}
 					/>
 				</div>
 			)}

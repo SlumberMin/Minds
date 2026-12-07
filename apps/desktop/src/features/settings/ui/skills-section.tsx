@@ -64,7 +64,7 @@ export function SkillsSection({ workspaceId = null }: { workspaceId?: string | n
 				</button>
 			</div>
 			<p className="mb-2 text-2xs leading-relaxed text-muted-foreground">
-				由 OMP 发现的技能；禁用写入 <code>skills.ignoredSkills</code>，不影响技能文件。
+				由 AI 引擎发现的技能；停用不会删除技能文件，AI 引擎只是不再加载它。
 			</p>
 			{error && (
 				<p role="alert" className="mb-2 text-2xs text-foreground">

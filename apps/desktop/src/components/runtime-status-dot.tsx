@@ -44,8 +44,8 @@ export function RuntimeStatusDot() {
 		return (
 			<span
 				role="img"
-				aria-label={`Runtime 就绪${version}`}
-				title={`Runtime 就绪${version}`}
+				aria-label={`AI 引擎就绪${version}`}
+				title={`AI 引擎就绪${version}`}
 				className="inline-block size-2 rounded-full bg-primary"
 			/>
 		);
@@ -54,8 +54,8 @@ export function RuntimeStatusDot() {
 		return (
 			<span
 				role="img"
-				aria-label="浏览器预览：使用合成 Runtime"
-				title="浏览器预览：使用合成 Runtime，无需安装"
+				aria-label="浏览器预览：使用内置演示"
+				title="浏览器预览：使用内置演示，无需安装"
 				className="inline-block size-2 rounded-full border-2 border-primary"
 			/>
 		);
@@ -64,8 +64,8 @@ export function RuntimeStatusDot() {
 		return (
 			<span
 				role="img"
-				aria-label="未检测到 Runtime"
-				title="未检测到 Runtime"
+				aria-label="未检测到 AI 引擎"
+				title="未检测到 AI 引擎"
 				className="inline-block size-2 rounded-[2px] bg-muted-foreground/60"
 			/>
 		);
@@ -73,8 +73,8 @@ export function RuntimeStatusDot() {
 	return (
 		<span
 			role="img"
-			aria-label="正在检测 Runtime"
-			title="正在检测 Runtime"
+			aria-label="正在检测 AI 引擎"
+			title="正在检测 AI 引擎"
 			className="inline-block size-2 rounded-full border border-muted-foreground/60"
 		/>
 	);

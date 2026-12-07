@@ -71,7 +71,7 @@ export function SettingsView() {
 	if (phase.state === "loading") {
 		return (
 			<div className="flex flex-1 items-center justify-center" aria-busy="true">
-				<span className="text-2xs text-muted-foreground">正在读取 Runtime 设置…</span>
+				<span className="text-2xs text-muted-foreground">正在读取 AI 引擎设置…</span>
 			</div>
 		);
 	}
@@ -320,7 +320,7 @@ function ApprovalPanel({ runtimeConfig }: { runtimeConfig: unknown }) {
 	return (
 		<section className="border-b border-border px-4 py-4">
 			<h2 className="mb-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-				工具权限
+				AI 的操作权限
 			</h2>
 			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 				<span className="text-sm">{described.label}</span>
@@ -338,11 +338,11 @@ function ApprovalPanel({ runtimeConfig }: { runtimeConfig: unknown }) {
 			)}
 			<p className="mt-1.5 text-2xs text-muted-foreground">
 				{agrees
-					? "OMP 自己的配置与这里一致。"
-					: `OMP 自己的配置是 ${config ?? "未设置"}，但 Minds 启动时总会显式传入上面的模式，所以生效的是这里的选择。`}
+					? "AI 引擎自己的配置与这里一致。"
+					: `AI 引擎自己的配置是 ${config ?? "未设置"}，但 Minds 启动时总会显式把上面的选择传给 AI 引擎，所以生效的是这里的选择。`}
 			</p>
 			<p className="mt-1 text-2xs text-muted-foreground">
-				要修改，重新运行首次设置向导；Minds 不会在后台改动 OMP 的配置。
+				要修改，重新运行首次设置向导；Minds 不会在后台改动 AI 引擎的配置。
 			</p>
 		</section>
 	);

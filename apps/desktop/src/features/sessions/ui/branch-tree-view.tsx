@@ -162,7 +162,7 @@ export function BranchTreeView({ sessionId, onChanged, onForked }: BranchTreeVie
 					<button
 						type="button"
 						disabled={busy}
-						title="复制到这条消息为止的对话，另存为一个新会话"
+						title="复制到这条消息为止的对话，另存为一条新对话"
 						className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
 						onClick={() =>
 							void run(async () => {
@@ -171,7 +171,7 @@ export function BranchTreeView({ sessionId, onChanged, onForked }: BranchTreeVie
 								// (which describes the current one) is unchanged by design.
 								// Say so, and let the caller switch to it.
 								onForked?.();
-								setNote("已另存为新会话，可在上面的「会话」列表里找到。");
+								setNote("已另存为新对话，可在上面的「对话」列表里找到。");
 							})
 						}
 					>

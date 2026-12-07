@@ -44,8 +44,8 @@ function StepBody({ state, ...props }: WizardStepProps) {
 				<WizardFrame
 					step={1}
 					total={TOTAL_STEPS}
-					title="检测 Runtime"
-					description="Minds 会查找本机的 Oh My Pi Runtime。"
+					title="检查 AI 引擎"
+					description="Minds 会查找本机是否装有 AI 引擎（OMP）。"
 				>
 					<div className="flex items-center gap-2.5" aria-busy="true">
 						<span className="size-2 animate-pulse rounded-full bg-muted-foreground" />
@@ -64,8 +64,8 @@ function StepBody({ state, ...props }: WizardStepProps) {
 				<WizardFrame
 					step={1}
 					total={TOTAL_STEPS}
-					title="没有找到 Runtime"
-					description="安装 Oh My Pi 之后 Minds 才能开始对话。可以自动下载，也可以自己运行官方安装命令。"
+					title="没有找到 AI 引擎"
+					description="安装 AI 引擎（OMP）之后 Minds 才能开始对话。可以自动下载，也可以自己运行官方安装命令。"
 					onBack={props.onBack}
 				>
 					<div className="flex flex-wrap gap-2">
@@ -96,7 +96,7 @@ function StepBody({ state, ...props }: WizardStepProps) {
 				<WizardFrame
 					step={1}
 					total={TOTAL_STEPS}
-					title="正在下载 Runtime"
+					title="正在下载 AI 引擎"
 					description="下载完成后会自动校验并试运行一次。"
 					onBack={props.onBack}
 				>
@@ -139,8 +139,8 @@ function StepBody({ state, ...props }: WizardStepProps) {
 				<WizardFrame
 					step={2}
 					total={TOTAL_STEPS}
-					title="配置模型 Provider"
-					description="Minds 使用 Runtime 自己的模型配置，不会另存一份。"
+					title="连接模型服务商"
+					description="Minds 直接使用 AI 引擎里已配置好的模型，不会另存一份。"
 					onBack={props.onBack}
 				>
 					{state.detected && <DetectedSummary runtime={state.detected} />}
@@ -163,12 +163,12 @@ function StepBody({ state, ...props }: WizardStepProps) {
 				<WizardFrame
 					step={3}
 					total={TOTAL_STEPS}
-					title="选择审批模式"
-					description="之后随时可以在设置里修改。默认只对写操作询问。"
+					title="设置 AI 的操作权限"
+					description="之后随时可以在设置里修改。默认写入文件前会先问你。"
 					onBack={props.onBack}
 				>
 					<fieldset className="grid gap-2">
-						<legend className="sr-only">审批模式</legend>
+						<legend className="sr-only">AI 的操作权限</legend>
 						{MODES.map((mode) => {
 							const selected = state.approvalMode === mode.value;
 							return (
@@ -211,8 +211,8 @@ function StepBody({ state, ...props }: WizardStepProps) {
 						<h2 className="text-2xs font-medium">数据边界</h2>
 						<ul className="mt-1.5 space-y-1 text-2xs leading-relaxed text-muted-foreground">
 							<li>Minds 不做遥测，不上报任何使用数据。</li>
-							<li>只读 OMP 的会话目录与你打开的工作区；写文件只在你按保存时发生。</li>
-							<li>对话内容由 OMP 直接发给你配置的模型 Provider，Minds 不中转。</li>
+							<li>只读 AI 引擎的对话记录与你打开的工作区；写文件只在你按保存时发生。</li>
+							<li>对话内容由 AI 引擎直接发给你配置的模型服务商，Minds 不中转。</li>
 							<li>本地日志会按形状脱敏疑似密钥。详见 README「隐私与数据边界」。</li>
 						</ul>
 					</section>
@@ -234,11 +234,11 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					step={4}
 					total={TOTAL_STEPS}
 					title="设置完成"
-					description="可以开始新的会话了。"
+					description="可以开始新的对话了。"
 				>
 					{state.detected && <DetectedSummary runtime={state.detected} />}
 					<p className="mt-4 text-sm">
-						当前审批模式：<strong>{modeLabel(state.approvalMode)}</strong>
+						当前操作权限：<strong>{modeLabel(state.approvalMode)}</strong>
 					</p>
 				</WizardFrame>
 			);

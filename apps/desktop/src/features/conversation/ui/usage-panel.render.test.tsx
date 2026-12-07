@@ -18,8 +18,8 @@ const usage = (overrides: Partial<UsageTotals> = {}): UsageTotals => ({
 describe("UsagePanel rendering", () => {
 	it("states the empty case instead of showing a table of zeros", () => {
 		const html = renderToStaticMarkup(<UsagePanel usage={usage()} />);
-		expect(html).toContain("还没有完成的回合");
-		expect(html).not.toContain("本会话 token 构成");
+		expect(html).toContain("还没有完成的对话回合");
+		expect(html).not.toContain("本对话用量构成");
 	});
 
 	it("renders the monochrome composition bar, legend and trend", () => {
@@ -55,7 +55,7 @@ describe("UsagePanel rendering", () => {
 			/>,
 		);
 
-		expect(html).toContain("本会话 token 构成");
+		expect(html).toContain("本对话用量构成");
 		expect(html).toContain("缓存命中");
 		expect(html).toContain("最近 2 回合 token 趋势");
 		// The four series are distinguished by fills/patterns, not by --chart-*.
@@ -86,7 +86,7 @@ describe("UsagePanel rendering", () => {
 				})}
 			/>,
 		);
-		expect(html).toContain("本会话 token 构成");
+		expect(html).toContain("本对话用量构成");
 		expect(html).not.toContain("最近 1 回合 token 趋势");
 	});
 });

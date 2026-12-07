@@ -127,7 +127,7 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 				rows={2}
 				placeholder={
 					connecting
-						? "正在连接 Runtime…"
+						? "正在连接 AI 引擎…"
 						: busy
 							? "正在运行，可先中止"
 							: "输入消息，Enter 发送，Shift+Enter 换行"
@@ -227,7 +227,7 @@ function Composer({ connecting = false }: { connecting?: boolean }) {
 function ConnectingState() {
 	return (
 		<div className="flex flex-1 flex-col items-center justify-center gap-2 py-16" aria-busy="true">
-			<p className="text-sm">正在连接 Runtime…</p>
+			<p className="text-sm">正在连接 AI 引擎…</p>
 			<p className="max-w-sm text-2xs leading-relaxed text-muted-foreground">
 				Oh My Pi 启动通常需要一秒左右。连接后会自动显示这个会话的历史。
 			</p>
@@ -240,7 +240,7 @@ function EmptyState() {
 		<div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
 			<p className="text-sm">这个会话还没有消息。</p>
 			<p className="max-w-sm text-2xs leading-relaxed text-muted-foreground">
-				发出第一条消息开始对话。合成 Runtime 会流式回答、运行一次工具并请求一次审批。
+				发出第一条消息开始对话。演示模式会流式回答、运行一次工具并请求一次审批。
 			</p>
 		</div>
 	);
@@ -290,9 +290,9 @@ export function ConversationView() {
 		return (
 			<ErrorState
 				message={
-					[error ?? `Runtime 已停止（${stopReason ?? "unknown"}）。`, diagnosis?.message]
+					[error ?? `AI 引擎已停止（${stopReason ?? "unknown"}）。`, diagnosis?.message]
 						.filter((part): part is string => Boolean(part))
-						.join("\n") || "Runtime 已停止。"
+						.join("\n") || "AI 引擎已停止。"
 				}
 				onRetry={() => void retry()}
 			/>

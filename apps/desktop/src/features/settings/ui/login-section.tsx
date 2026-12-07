@@ -72,7 +72,7 @@ export function LoginSection() {
 			</div>
 			{!enabled && (
 				<p className="text-2xs text-muted-foreground">
-					打开一个会话后，这里显示支持浏览器登录的提供者及其认证状态。
+					打开一个对话后，这里显示支持网页登录的模型服务商和登录状态。
 				</p>
 			)}
 			{enabled && failed && <p className="text-2xs text-muted-foreground">登录状态暂不可用。</p>}
@@ -87,19 +87,19 @@ export function LoginSection() {
 								{provider.name || provider.id}
 							</span>
 							{provider.authenticated ? (
-								<span title="该提供者已有可用的 OAuth 凭据">已认证</span>
+								<span title="已用网页登录登录过这个模型服务商">已认证</span>
 							) : provider.available ? (
 								<>
 									<button
 										type="button"
 										onClick={() => void start(provider.id)}
 										disabled={pendingId !== null}
-										title="在当前会话发起浏览器登录；后续步骤在对话视图里完成"
+										title="发起网页登录；后续步骤在对话里完成"
 										className="rounded-md border border-border px-2 py-0.5 hover:bg-accent disabled:opacity-40"
 									>
 										{pendingId === provider.id ? "发起中…" : "登录"}
 									</button>
-									<span className="text-muted-foreground" title="支持浏览器登录，尚未认证">
+									<span className="text-muted-foreground" title="支持网页登录，还没有登录过">
 										未认证
 									</span>
 								</>
@@ -110,12 +110,12 @@ export function LoginSection() {
 					))}
 					{startedId !== null && (
 						<li className="px-2 text-2xs text-muted-foreground">
-							已在会话中发起登录——请切到对话视图完成浏览器步骤，完成后点「刷新」确认状态。
+							已在对话里发起登录——请切到对话窗口完成网页步骤，完成后点「刷新」确认状态。
 						</li>
 					)}
 					{providers.length === 0 && (
 						<li className="px-2 text-2xs text-muted-foreground">
-							Runtime 没有报告任何支持浏览器登录的提供者。
+							AI 引擎没有报告任何支持网页登录的模型服务商。
 						</li>
 					)}
 				</ul>

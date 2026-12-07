@@ -31,7 +31,7 @@ export function FormInteraction({ request, busy, onAnswer }: FormInteractionProp
 		return (
 			<>
 				<p className="mt-2 text-2xs leading-relaxed text-muted-foreground">
-					这张表单无法解析，只能跳过。跳过会让 Runtime 收到取消，而不是伪造答案。
+					这张表单无法解析，只能跳过。跳过后 AI 引擎会收到取消，而不是伪造的答案。
 				</p>
 				<InteractionActions
 					requestId={request.requestId}

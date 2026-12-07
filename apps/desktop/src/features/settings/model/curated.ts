@@ -89,8 +89,8 @@ export const CURATED: readonly CuratedEntry[] = [
 	},
 	{
 		key: "mcp.enableProjectConfig",
-		label: "允许项目内 MCP 配置",
-		hint: "开启后会读取项目目录里的 MCP 配置，这会执行项目自带的服务器。",
+		label: "允许项目自带的工具扩展",
+		hint: "开启后会读取项目目录里的工具扩展配置，并执行项目自带的扩展程序。",
 	},
 	{
 		key: "telemetry.otlpExportEnabled",
@@ -100,7 +100,7 @@ export const CURATED: readonly CuratedEntry[] = [
 	{
 		key: "update.auto",
 		label: "自动检查更新",
-		hint: "OMP 自己检查新版本。",
+		hint: "AI 引擎自己检查新版本。",
 	},
 ];
 

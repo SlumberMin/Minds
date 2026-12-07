@@ -37,7 +37,7 @@ export function registerDefaultCommands(handlers: {
 	const definitions: CommandDefinition[] = [
 		{
 			id: "session.new",
-			title: "新建会话",
+			title: "新建对话",
 			group: "会话",
 			keywords: ["new", "chat", "create"],
 			shortcut: "Ctrl N",
@@ -45,14 +45,14 @@ export function registerDefaultCommands(handlers: {
 		},
 		{
 			id: "session.reload",
-			title: "刷新会话列表",
+			title: "刷新对话列表",
 			group: "会话",
 			keywords: ["refresh", "sessions", "list"],
 			run: handlers.reloadSessions,
 		},
 		{
 			id: "session.close",
-			title: "关闭当前会话",
+			title: "关闭当前对话",
 			group: "会话",
 			keywords: ["close", "end"],
 			run: () => useConversationStore.getState().close(),
@@ -71,7 +71,7 @@ export function registerDefaultCommands(handlers: {
 		},
 		{
 			id: "settings.approval",
-			title: "查看审批模式",
+			title: "查看 AI 的操作权限",
 			group: "设置",
 			keywords: ["approval", "mode", "permission", "yolo"],
 			run: () => {

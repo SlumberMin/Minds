@@ -36,7 +36,7 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 	if (phase === "loading" || phase === "idle") {
 		return (
 			<div className="px-3 py-2" aria-busy="true">
-				<span className="text-2xs text-muted-foreground">正在读取会话…</span>
+				<span className="text-2xs text-muted-foreground">正在读取对话记录…</span>
 			</div>
 		);
 	}
@@ -45,7 +45,7 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 		return (
 			<div className="px-3 py-2">
 				<p role="alert" className="text-2xs text-destructive">
-					会话列表读取失败：{error}
+					对话记录读取失败：{error}
 				</p>
 				<button
 					type="button"
@@ -61,7 +61,7 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 	if (sessions.length === 0) {
 		return (
 			<div className="px-3 py-2">
-				<p className="text-2xs text-muted-foreground">还没有会话。发出第一条消息后会出现在这里。</p>
+				<p className="text-2xs text-muted-foreground">还没有对话。发出第一条消息后会出现在这里。</p>
 			</div>
 		);
 	}

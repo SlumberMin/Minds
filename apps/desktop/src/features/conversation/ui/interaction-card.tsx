@@ -30,7 +30,7 @@ function TimeoutHint({ timeoutMs }: { timeoutMs: number }) {
 	const seconds = Math.round(timeoutMs / 1000);
 	return (
 		<p className="mt-1 text-2xs text-muted-foreground">
-			超时后 Runtime 会自行放行默认选项（{seconds} 秒）
+			超时后 AI 引擎会自动选择默认选项（{seconds} 秒）
 		</p>
 	);
 }

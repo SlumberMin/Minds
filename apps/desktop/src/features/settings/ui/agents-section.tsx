@@ -59,7 +59,7 @@ export function AgentsSection() {
 		<section className="border-b border-border px-4 py-4">
 			<div className="mb-1.5 flex items-center gap-2">
 				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					智能体
+					自定义助手
 				</h2>
 				<span className="text-2xs text-muted-foreground">{snapshot?.agents.length ?? "—"}</span>
 				<button
@@ -72,8 +72,7 @@ export function AgentsSection() {
 				</button>
 			</div>
 			<p className="mb-2 text-2xs leading-relaxed text-muted-foreground">
-				定义来自文件（项目 &gt; 用户 &gt; 内置）；禁用写入 <code>task.disabledAgents</code>
-				，不改动定义文件。
+				助手定义来自文件（项目 &gt; 用户 &gt; 内置）；停用后 AI 引擎不再加载它 ，不改动定义文件。
 			</p>
 			{error && (
 				<p role="alert" className="mb-2 text-2xs text-foreground">
@@ -87,7 +86,9 @@ export function AgentsSection() {
 				<p className="py-2 text-2xs text-muted-foreground">正在读取…</p>
 			)}
 			{snapshot?.agents.length === 0 && (
-				<p className="py-2 text-2xs text-muted-foreground">没有发现智能体定义。</p>
+				<p className="py-2 text-2xs text-muted-foreground">
+					还没有自定义助手。你可以在项目或用户目录里用文件定义一个。
+				</p>
 			)}
 			<ul className="divide-y divide-border/60">
 				{snapshot?.agents.map((agent) => (
