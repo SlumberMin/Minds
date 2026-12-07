@@ -6,6 +6,7 @@ import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
+import { newSessionId } from "../features/conversation/model/session-id";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
 import { UsagePanel } from "../features/conversation/ui/usage-panel";
 import { registerDefaultCommands } from "../features/palette/model/default-commands";
@@ -21,8 +22,14 @@ import {
 import { SetupWizard } from "../features/setup/ui/setup-wizard";
 import { WorkspaceView } from "../features/workspace/ui/workspace-view";
 
-/** Demo session until the session index lands (Phase 2). */
-const DEMO_SESSION = { sessionId: "demo-session", cwd: null, title: "演示会话" } as const;
+/**
+ * The conversation a launch starts on.
+ *
+ * A fresh UUID, because OMP refuses `--session-id` values that are not one and
+ * exits before the RPC handshake. The synthetic runtime does not care, so the
+ * same id works in the browser preview.
+ */
+const NEW_SESSION = { sessionId: newSessionId(), cwd: null, title: null } as const;
 
 /**
  * Pick the runtime to open.
@@ -89,7 +96,7 @@ export function App() {
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
-		void open(DEMO_SESSION, runtimeId);
+		void open(NEW_SESSION, runtimeId);
 	}, [completed, open, runtimeId]);
 
 	// Commands are registered once; the palette reads the registry at open time.

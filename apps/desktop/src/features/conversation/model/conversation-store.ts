@@ -29,6 +29,8 @@ interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
 	sessionId: string | null;
 	open: (session: SessionRef, runtimeId: string) => Promise<void>;
+	/** Reopen the last target after a failure, without losing what it was. */
+	retry: () => Promise<void>;
 	send: (text: string) => Promise<void>;
 	abort: () => Promise<void>;
 	answer: (answer: UiAnswer) => Promise<void>;
@@ -121,6 +123,16 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			} catch {
 				// `ensureOpen` already recorded the failure in state.
 			}
+		},
+
+		retry: async () => {
+			// The last target survives a failure, so retrying asks the same
+			// runtime for the same session instead of inventing a new one.
+			const session = activeSession;
+			const runtimeId = activeRuntimeId;
+			if (!session || !runtimeId) return;
+			await useConversationStore.getState().close();
+			await useConversationStore.getState().open(session, runtimeId);
 		},
 
 		send: async (text) => {

@@ -84,7 +84,9 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
 			className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center"
 		>
 			<p className="text-sm">会话无法继续。</p>
-			<p className="max-w-md text-2xs leading-relaxed text-muted-foreground">{message}</p>
+			<p className="max-w-md text-2xs leading-relaxed whitespace-pre-line text-muted-foreground">
+				{message}
+			</p>
 			<button
 				type="button"
 				className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -106,18 +108,21 @@ export function ConversationView() {
 	const pendingRequests = useConversationStore((state) => state.pendingRequests);
 	const request = useConversationStore(currentRequest);
 	const answer = useConversationStore((state) => state.answer);
-	const close = useConversationStore((state) => state.close);
-	const open = useConversationStore((state) => state.open);
+	const retry = useConversationStore((state) => state.retry);
 
 	if (phase === "failed") {
+		// The runtime's own diagnosis is a notice, and the failure branch replaces
+		// the transcript, so it has to be surfaced here or the user sees only
+		// "crashed" with no cause.
+		const diagnosis = [...notices].reverse().find((notice) => notice.level === "error");
 		return (
 			<ErrorState
-				message={error ?? `Runtime 已停止（${stopReason ?? "unknown"}）。`}
-				onRetry={() => {
-					void close().then(() =>
-						open({ sessionId: "demo-session", cwd: null, title: null }, "synthetic:demo"),
-					);
-				}}
+				message={
+					[error ?? `Runtime 已停止（${stopReason ?? "unknown"}）。`, diagnosis?.message]
+						.filter((part): part is string => Boolean(part))
+						.join("\n") || "Runtime 已停止。"
+				}
+				onRetry={() => void retry()}
 			/>
 		);
 	}

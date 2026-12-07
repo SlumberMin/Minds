@@ -21,6 +21,8 @@ pub enum StartupProblem {
     NotExecutable { path: String, detail: String },
     /// Credentials exist but were rejected.
     AuthRejected { detail: String },
+    /// The runtime refused one of the arguments the host passed.
+    RejectedArguments { detail: String },
     /// Something we have no specific guidance for.
     Unknown { detail: String },
 }
@@ -35,6 +37,7 @@ impl StartupProblem {
             }
             Self::NotExecutable { path, .. } => format!("无法运行 {path}"),
             Self::AuthRejected { .. } => "模型凭证被拒绝".to_string(),
+            Self::RejectedArguments { .. } => "Runtime 拒绝了启动参数".to_string(),
             Self::Unknown { .. } => "Runtime 启动失败".to_string(),
         }
     }
@@ -57,6 +60,9 @@ impl StartupProblem {
             Self::AuthRejected { .. } => {
                 "检查 Provider 的 API key 是否有效，或重新运行 `omp setup` 登录。".to_string()
             }
+            Self::RejectedArguments { .. } => {
+                "这是 Minds 传参的问题，不是配置问题；请把下面的原文发给我们。".to_string()
+            }
             Self::Unknown { .. } => "重试一次；若仍然失败，请把下面的原文发给我们。".to_string(),
         }
     }
@@ -67,6 +73,7 @@ impl StartupProblem {
             Self::MissingProvider { detail }
             | Self::NotExecutable { detail, .. }
             | Self::AuthRejected { detail }
+            | Self::RejectedArguments { detail }
             | Self::Unknown { detail } => detail,
             Self::VersionMismatch { found, expected } => {
                 let _ = (found, expected);
@@ -116,6 +123,14 @@ pub fn classify_startup_failure(stderr: &str, stdout: &str) -> StartupProblem {
             found: "unknown".to_string(),
             expected: detail,
         };
+    }
+    // Verbatim from OMP 19.4.6:
+    // `Error: Session id "demo-session" is not a lowercase UUID.`
+    if haystack.contains("is not a lowercase UUID")
+        || haystack.contains("invalid session id")
+        || haystack.contains("Invalid session id")
+    {
+        return StartupProblem::RejectedArguments { detail };
     }
 
     StartupProblem::Unknown { detail }
@@ -200,5 +215,15 @@ mod tests {
     fn an_empty_stderr_and_stdout_is_still_classified() {
         let problem = classify_startup_failure("", "");
         assert!(matches!(problem, StartupProblem::Unknown { .. }));
+    }
+
+    /// Captured verbatim: OMP validates `--session-id` before opening the RPC
+    /// channel and exits 0, which used to look like a bare crash.
+    #[test]
+    fn a_non_uuid_session_id_is_a_rejected_argument() {
+        let text = "Error: Session id \"demo-session\" is not a lowercase UUID.\n--session-id opens the session carrying a lowercase UUID, or starts one under it; `--fork` and `--no-session` only start one.";
+        let problem = classify_startup_failure(text, "");
+        assert!(matches!(problem, StartupProblem::RejectedArguments { .. }));
+        assert!(problem.notice().contains("UUID") || problem.detail().contains("UUID"));
     }
 }

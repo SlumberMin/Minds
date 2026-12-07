@@ -4,6 +4,59 @@
 
 ---
 
+## 2026-12-07 · 真机 GUI 走查：会话崩溃的两个真因
+
+用 PowerShell 截图 + `SetCursorPos`/`mouse_event` 合成点击走完首次启动向导后，主界面报「Runtime 已停止（crashed）」。查下去是两个独立缺陷，都只有真机才会暴露。
+
+### 缺陷一：`--session-id` 只接受小写 UUID
+
+- 直接跑 `omp --mode rpc-ui --session-id demo-session` 得到：
+  `Error: Session id "demo-session" is not a lowercase UUID.`，**退出码 0**。
+- 宿主把请求里的会话 id 原样透传给 `--session-id`，而宿主 id 是不透明字符串，于是每次开新会话 OMP 都在握手前就退出。
+- 修复分两处：
+  1. `OmpLaunch::command()` 只在 id 是合法小写 UUID 时才传 `--session-id`（`is_lowercase_uuid`，不引第三方 crate）；否则不传，由 OMP 自己新建会话。新增 2 个测试锁定该行为，原来断言"传 abc"的测试随之改为断言"非 UUID 不传"。
+  2. 前端新建会话改用 `newSessionId()`（`crypto.randomUUID`，非安全上下文退回 `getRandomValues`），并补 2 个测试校验 UUID v4 形状与不重复。
+
+### 缺陷二：崩溃原因被丢掉
+
+- 适配器只在**握手失败**分支读 stderr。但 `--session-id` 这类参数校验是在打开 RPC 通道**之前**完成的，进程以 0 退出、事件流断开，走的是"流断开"分支 —— 那里只发了一个裸的 `Stopped{Crashed}`。
+- 修复：`run_session` 现在持有 `Child` 与 stderr；流断开时 kill + wait + 读 stderr，交给 `classify_startup_failure` 分类。新增 `StartupProblem::RejectedArguments`（"Runtime 拒绝了启动参数" + "这是 Minds 传参的问题，不是配置问题"），并捕获 OMP 的原话 `is not a lowercase UUID`。
+- 前端 `ErrorState` 现在把最后一条 error 级 notice 一起显示（`whitespace-pre-line`），否则错误分支替换掉整个转录后用户仍然只看到 "crashed"。
+
+### 顺带修的两个噪声帧
+
+- `available_commands_update`（斜杠命令目录，启动必发）与 `extension_ui_request:set_widget`（TUI 侧边组件，GUI 无对应表面）都被当成"未识别事件"刷在对话顶部。前者改为已知帧静默处理（命令菜单是 Phase 3 的事），后者归入新增的 `UiOutcome::Ignored`。
+
+### 另一个隐藏缺陷：OMP 从不发 `bound`
+
+- 领域契约有 `bound` 事件，reducer 靠它把 `phase` 从 `opening` 推到 `ready`（输入框只在 `ready` 之后渲染）。**OMP 适配器此前一次都没发过**，所以即便会话不崩，界面也会永远停在"正在连接 Runtime…"。
+- 现在连接建立后调用 `get_state`，用运行时自己报告的 `sessionId` 与 `sessionName` 发 `bound`；调用失败也照发（空 id），因为缺事件会让对话卡死。
+
+### 真机验证
+
+| 步骤 | 结果 |
+| --- | --- |
+| 重建并启动 `minds-desktop.exe` | 窗口正常，向导显示 `v19.4.6` |
+| 走完 4 步向导 | 主界面出现，会话列表读出 8 条真实 OMP 会话 |
+| 顶部提示 | 两条噪声清除，界面干净 |
+| 输入 "Say HELLO and nothing else" 并回车 | 用户气泡 → 助手流式回 "HELLO" |
+| 用量面板 | 回合 1 |
+
+第一次在真机上、真 OMP 上完成一次完整对话。
+
+### 发现
+
+- **OMP 的退出码不可信**：参数错误、缺 Provider 都以 0 退出并只写 stderr。任何"进程没了"的分支都必须读 stderr，不能靠状态码判断成败。
+- **`omp --version` 打印 `omp/19.4.6`**（无空格），`parse_version` 原来按空白切分取不到，向导显示"版本 未知"。已加 `rsplit_once('/')` 兜底 + 测试。
+- 中文输入法会把 `SendKeys` 的空格吞掉，GUI 脚本里改用剪贴板粘贴；这是脚本的限制，不是应用的问题。
+- `Stop-Process` 杀不掉仍在写盘的 Tauri 进程，重建会报 `os error 5`（拒绝访问）；用 `taskkill /F /IM` 才行。
+
+### 下一步
+
+1. 走查工作区视图：选文件夹 → 文件树 → Monaco → 终端。
+2. Monaco 可编辑 + 保存（尊重工作区边界）。
+3. 3.5 Git 与 Worktree。
+
 ## 2026-12-07 · Phase 3 前四项：工作区、文件树、Monaco、终端
 
 ### 完成

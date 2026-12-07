@@ -26,6 +26,8 @@ pub enum UiOutcome {
     },
     /// Answer immediately with `cancel` and tell the user why.
     CancelAndReport { request_id: String, reason: String },
+    /// A frame with no host-side surface; nothing to show or answer.
+    Ignored,
 }
 
 /// Translate one UI request. `pending` is the announced-tool-call list used to
@@ -120,12 +122,10 @@ pub fn translate_ui_request(
             message: title.title,
             code: Some("omp.title".to_string()),
         },
-        // A widget is a terminal UI surface with no equivalent here.
-        Wire::SetWidget(widget) => UiOutcome::Notice {
-            level: minds_runtime::domain::NoticeLevel::Info,
-            message: format!("Runtime 更新了侧边组件 {}", widget.widget_key),
-            code: Some("omp.widget".to_string()),
-        },
+        // A widget is a terminal UI surface with no equivalent here. Dropped
+        // silently: OMP pushes widgets on its own schedule, and a notice per
+        // push would cover the conversation with noise.
+        Wire::SetWidget(_) => UiOutcome::Ignored,
         Wire::SetEditorText(text) => UiOutcome::Notice {
             level: minds_runtime::domain::NoticeLevel::Info,
             message: text.text,
@@ -162,6 +162,7 @@ pub fn apply(translator: &Translator, outcome: UiOutcome) -> (Vec<RuntimeEvent>,
                 .events;
             (events, Some(request_id))
         }
+        UiOutcome::Ignored => (Vec::new(), None),
     }
 }
 

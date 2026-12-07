@@ -87,7 +87,13 @@ impl OmpLaunch {
             command.args(["--model", model]);
         }
         if let Some(session_id) = &self.session_id {
-            command.args(["--session-id", session_id]);
+            // OMP validates this as a lowercase UUID and exits 0 with a message
+            // on stderr otherwise (verified against 19.4.6). Host ids are opaque
+            // strings, so a non-UUID is simply not passed: the runtime then
+            // starts a fresh session and reports its own id through `bound`.
+            if is_lowercase_uuid(session_id) {
+                command.args(["--session-id", session_id]);
+            }
         }
         command.args(["--approval-mode", self.approval_mode.as_str()]);
         // Title generation costs an extra model call and the host shows its own.
@@ -119,6 +125,21 @@ impl OmpLaunch {
             },
         }
     }
+}
+
+/// Whether `id` is a lowercase UUID as OMP requires for `--session-id`.
+///
+/// Written out rather than pulled from a crate: the check is positional and
+/// exact, and the only consumer is argument construction.
+pub fn is_lowercase_uuid(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.len() != 36 {
+        return false;
+    }
+    bytes.iter().enumerate().all(|(index, byte)| match index {
+        8 | 13 | 18 | 23 => *byte == b'-',
+        _ => byte.is_ascii_digit() || (b'a'..=b'f').contains(byte),
+    })
 }
 
 /// Why the adapter could not start.
@@ -213,14 +234,22 @@ impl OmpAdapter {
                 };
 
                 match omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default()) {
-                    Ok((client, frames)) => run_session(
-                        client,
-                        frames,
-                        worker_descriptor,
-                        command_rx,
-                        event_tx,
-                        shutdown_rx,
-                    ),
+                    Ok((client, frames)) => {
+                        // OMP only accepts a lowercase UUID on `--session-id`
+                        // and the host's ids are opaque strings, so the bind is
+                        // announced from what the runtime itself reports.
+                        announce_bound(&client, &event_tx);
+                        run_session(
+                            client,
+                            frames,
+                            worker_descriptor,
+                            command_rx,
+                            event_tx,
+                            shutdown_rx,
+                            child,
+                            stderr,
+                        )
+                    }
                     Err(error) => {
                         // The handshake failed. Give the child a moment to flush
                         // and exit, then read whatever it wrote to stderr.
@@ -285,6 +314,27 @@ impl Drop for OmpAdapter {
     }
 }
 
+/// Tell the host which session it is actually attached to.
+///
+/// The domain contract has a `bound` event precisely so the UI can leave its
+/// "connecting" state and show the runtime's own id/title. OMP reports both in
+/// `get_state`; when the call fails the bind is still announced with the empty
+/// id, because a missing event would leave the conversation stuck.
+fn announce_bound(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>) {
+    let state = client.call(&omp_rpc::GetStateCommand {});
+    let (session_id, title) = match &state {
+        Ok(state) => (state.session_id.clone(), state.session_name.clone()),
+        Err(_) => (String::new(), None),
+    };
+    let _ = events.send(RuntimeEvent::Bound {
+        session: minds_runtime::domain::SessionRef {
+            session_id,
+            cwd: None,
+            title,
+        },
+    });
+}
+
 /// A startup failure as a user-facing notice: cause, then what to do.
 fn startup_notice(problem: startup::StartupProblem) -> RuntimeEvent {
     RuntimeEvent::Notice {
@@ -297,6 +347,12 @@ fn startup_notice(problem: startup::StartupProblem) -> RuntimeEvent {
 }
 
 /// The worker loop. Split out so tests can drive it with a fake client.
+///
+/// `child` and `stderr` are kept so a stream that ends without a `shutdown` can
+/// be given a real cause: OMP validates its arguments before opening the RPC
+/// channel and then exits 0, so a bad `--session-id` looks exactly like a crash
+/// unless its stderr is read.
+#[allow(clippy::too_many_arguments)]
 fn run_session(
     client: omp_rpc::Client,
     frames: Receiver<omp_rpc::Event>,
@@ -304,9 +360,12 @@ fn run_session(
     commands: Receiver<HostCommand>,
     events: Sender<RuntimeEvent>,
     shutdown: Receiver<StopReason>,
+    mut child: std::process::Child,
+    mut stderr: Option<std::process::ChildStderr>,
 ) {
     let mut translator = translate::Translator::new();
     let mut open = true;
+    let mut exited_normally = false;
 
     // Replay the transcript before anything else, so opening an existing session
     // shows its history instead of an empty view. A failure here is reported but
@@ -367,6 +426,14 @@ fn run_session(
                 std::thread::sleep(std::time::Duration::from_millis(4));
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                // The stream ended without a shutdown, so the process is gone
+                // or is going. Read its stderr now: that is where OMP reports
+                // argument and startup problems.
+                let problem = factory_failure(&mut child, stderr.take());
+                if let Some(problem) = problem {
+                    let _ = events.send(startup_notice(problem));
+                    exited_normally = true;
+                }
                 let _ = events.send(RuntimeEvent::Stopped {
                     reason: StopReason::Crashed,
                 });
@@ -375,6 +442,37 @@ fn run_session(
         }
     }
     let _ = client.close();
+    if !exited_normally {
+        // Nothing to reap twice, but a detached child would leak.
+        let _ = child.try_wait();
+    }
+}
+
+/// Classify why the runtime stopped after its event stream ended.
+///
+/// A clean `shutdown` never reaches this. Anything else is treated as a
+/// failure, and the child's stderr is the only place a real reason can come
+/// from: validation errors exit 0, so the exit code alone says nothing.
+fn factory_failure(
+    child: &mut std::process::Child,
+    stderr: Option<std::process::ChildStderr>,
+) -> Option<startup::StartupProblem> {
+    if child.try_wait().ok().flatten().is_none() {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    let text = stderr
+        .map(|mut handle| {
+            use std::io::Read;
+            let mut buffer = String::new();
+            let _ = handle.read_to_string(&mut buffer);
+            buffer
+        })
+        .unwrap_or_default();
+    if text.trim().is_empty() {
+        return None;
+    }
+    Some(startup::classify_startup_failure(&text, ""))
 }
 
 /// Translate one wire event into zero or more domain events.
@@ -416,6 +514,11 @@ pub fn handle_frame(
                 events
             }
             RpcNotification::Ready(_) => Vec::new(),
+            // A catalog of slash commands, pushed at startup. Nothing renders it
+            // yet (that is the composer's command menu, Phase 3); it is a known
+            // frame, not protocol drift, so it produces no event rather than an
+            // "unrecognised" warning on every launch.
+            RpcNotification::AvailableCommandsUpdate(_) => Vec::new(),
             RpcNotification::ExtensionError(error) => {
                 translator
                     .notice(
@@ -775,7 +878,7 @@ mod tests {
             cwd: Some(std::path::PathBuf::from("/repo")),
             provider: Some("anthropic".into()),
             model: Some("claude".into()),
-            session_id: Some("abc".into()),
+            session_id: Some("7f3c2b1a-9d4e-4f5a-8b6c-1d2e3f4a5b6c".into()),
             extra_args: Vec::new(),
         };
         let args: Vec<_> = launch
@@ -788,7 +891,49 @@ mod tests {
                 .any(|pair| pair == ["--provider", "anthropic"])
         );
         assert!(args.windows(2).any(|pair| pair == ["--model", "claude"]));
-        assert!(args.windows(2).any(|pair| pair == ["--session-id", "abc"]));
+        assert!(
+            args.windows(2)
+                .any(|pair| { pair == ["--session-id", "7f3c2b1a-9d4e-4f5a-8b6c-1d2e3f4a5b6c"] })
+        );
+    }
+
+    /// Verified against OMP 19.4.6: a non-UUID `--session-id` makes it print
+    /// `Session id "x" is not a lowercase UUID.` and exit before the handshake,
+    /// which the host would otherwise report as a bare crash.
+    #[test]
+    fn a_non_uuid_session_id_is_not_passed_to_the_runtime() {
+        let launch = OmpLaunch {
+            executable: std::path::PathBuf::from("omp"),
+            approval_mode: ApprovalMode::AlwaysAsk,
+            cwd: None,
+            provider: None,
+            model: None,
+            session_id: Some("demo-session".into()),
+            extra_args: Vec::new(),
+        };
+        let args: Vec<_> = launch
+            .command()
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !args.iter().any(|argument| argument == "--session-id"),
+            "a non-UUID id must be dropped rather than handed to omp: {args:?}"
+        );
+    }
+
+    #[test]
+    fn only_lowercase_uuids_are_accepted_as_session_ids() {
+        assert!(is_lowercase_uuid("7f3c2b1a-9d4e-4f5a-8b6c-1d2e3f4a5b6c"));
+        for rejected in [
+            "demo-session",
+            "",
+            "7F3C2B1A-9D4E-4F5A-8B6C-1D2E3F4A5B6C",
+            "7f3c2b1a-9d4e-4f5a-8b6c-1d2e3f4a5b6",
+            "7f3c2b1a9d4e4f5a8b6c1d2e3f4a5b6c",
+        ] {
+            assert!(!is_lowercase_uuid(rejected), "{rejected} must be rejected");
+        }
     }
 
     #[test]

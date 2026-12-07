@@ -188,9 +188,21 @@ fn run_version(path: &Path) -> std::io::Result<String> {
 }
 
 /// Extract the first `MAJOR.MINOR.PATCH`-looking token from `--version`
-/// output. Tolerates `v` prefixes, pre-release suffixes and surrounding text.
+/// output.
+///
+/// Tolerates `v` prefixes, pre-release suffixes, surrounding prose, and a
+/// `name/version` prefix (`omp/19.4.6`, which is what OMP actually prints and
+/// which has no whitespace to split on).
 pub fn parse_version(raw: &str) -> Option<RuntimeVersion> {
-    raw.split_whitespace().find_map(parse_version_token)
+    raw.split_whitespace().find_map(|token| {
+        parse_version_token(token)
+            // `name/1.2.3` and `name 1.2.3` both appear in the wild.
+            .or_else(|| {
+                token
+                    .rsplit_once('/')
+                    .and_then(|(_, rest)| parse_version_token(rest))
+            })
+    })
 }
 
 fn parse_version_token(token: &str) -> Option<RuntimeVersion> {
@@ -244,6 +256,15 @@ mod tests {
             parse_version("v19.4.6").map(|v| v.raw),
             Some("19.4.6".into())
         );
+    }
+
+    #[test]
+    fn parse_version_accepts_the_slash_form_omp_prints() {
+        // Verified against the installed runtime: `omp --version` prints
+        // exactly this, with no whitespace between name and version.
+        let parsed = parse_version("omp/19.4.6").expect("parses the real output");
+        assert_eq!((parsed.major, parsed.minor, parsed.patch), (19, 4, 6));
+        assert_eq!(parsed.raw, "19.4.6");
     }
 
     #[test]
