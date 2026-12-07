@@ -189,9 +189,15 @@ pub fn open_session(
         // one being opened before the event pump starts. Without this it would
         // keep an empty session and the first prompt would land in the wrong
         // place.
-        let _ = adapter.submit(minds_runtime::domain::HostCommand::SwitchSession {
-            session_id: session_id.clone(),
-        });
+        // Only switch when that session exists on disk. A brand-new conversation
+        // has a fresh id the runtime has never written, and `switch_session`
+        // answers "not found" — which would surface as an error banner over an
+        // empty transcript that is exactly what the user expects.
+        if session_exists(&session_id) {
+            let _ = adapter.submit(minds_runtime::domain::HostCommand::SwitchSession {
+                session_id: session_id.clone(),
+            });
+        }
         crate::logging::info("session", "using the pre-started runtime");
     }
     match sessions.open_with(session_id, factory, warm, sink, PumpConfig::default()) {
@@ -201,6 +207,36 @@ pub fn open_session(
             Err(RpcError::from(error))
         }
     }
+}
+
+/// Whether the runtime has a file for this session id.
+///
+/// A new conversation is given an id before anything is written, so "not on
+/// disk" is the normal state for the first open rather than an error.
+fn session_exists(session_id: &str) -> bool {
+    let Some(root) = minds_runtime_omp::default_sessions_root() else {
+        return false;
+    };
+    let Ok(directories) = std::fs::read_dir(&root) else {
+        return false;
+    };
+    // Session files are `<timestamp>_<uuid>.jsonl`; the id is in the name, so a
+    // directory scan is enough and the index does not have to be built.
+    for directory in directories.flatten() {
+        let Ok(files) = std::fs::read_dir(directory.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            if file
+                .file_name()
+                .to_string_lossy()
+                .ends_with(&format!("{session_id}.jsonl"))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Move an open session's leaf to an earlier entry.

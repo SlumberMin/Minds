@@ -6,6 +6,7 @@
 
 mod commands;
 mod logging;
+mod material;
 mod session;
 mod settings;
 mod warm_runtime;
@@ -48,6 +49,13 @@ pub fn run() {
                 ),
             );
 
+            // Window material, where the OS has one. Best-effort: the design's
+            // level B/C fallbacks are pure CSS and take over silently.
+            if let Some(window) = app.get_webview_window("main") {
+                let info = material::remember(material::apply(&window));
+                logging::info("window", &format!("material: {}", info.level));
+            }
+
             // Start a runtime now, so the first session opens without waiting for
             // Node to boot. The process is launched session-less and moved onto
             // whichever session the user opens first.
@@ -85,6 +93,7 @@ pub fn run() {
             commands::runtime::detect_runtime,
             commands::runtime::diagnostics_path,
             commands::runtime::log_from_renderer,
+            commands::runtime::window_material,
             commands::session::list_runtimes,
             commands::session::open_session,
             commands::session::submit_command,

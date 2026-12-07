@@ -25,6 +25,11 @@ serde_json = { workspace = true }
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-dialog = "2"
 
+# Window-level material (Mica / Acrylic / vibrancy). Optional at runtime: the
+# CSS glass is level B and works when this fails, which is why the dependency is
+# small and the call is best-effort.
+window-vibrancy = "0.8"
+
 [dev-dependencies]
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }
 

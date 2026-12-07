@@ -13,3 +13,33 @@ export interface RuntimeInfoDto {
 export async function detectRuntime(): Promise<RuntimeInfoDto> {
 	return invoke<RuntimeInfoDto>("detect_runtime");
 }
+
+/** Mirror of `MaterialInfo` in src-tauri/src/material.rs. */
+export interface MaterialInfo {
+	/** `mica` / `acrylic` / `vibrancy` / `none (css glass only)`. */
+	level: string;
+	/** True only for a real OS material, never the CSS fallback. */
+	native: boolean;
+}
+
+/**
+ * The window material this session got.
+ *
+ * The renderer marks `<html>` with a class only when `native` is true: a
+ * transparent body with nothing behind it shows the desktop, which is worse than
+ * a flat surface.
+ */
+export async function windowMaterial(): Promise<MaterialInfo | null> {
+	try {
+		const raw = await invoke<unknown>("window_material");
+		if (typeof raw !== "object" || raw === null) return null;
+		const record = raw as Record<string, unknown>;
+		return {
+			level: typeof record.level === "string" ? record.level : "none",
+			native: record.native === true,
+		};
+	} catch {
+		// No shell, or an older one: the CSS fallback is the answer.
+		return null;
+	}
+}

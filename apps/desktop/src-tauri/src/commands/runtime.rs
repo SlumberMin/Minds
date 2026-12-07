@@ -60,3 +60,15 @@ pub fn log_from_renderer(level: String, scope: String, message: String) {
         _ => crate::logging::info(&scope, &message),
     }
 }
+
+/// The window material this session got.
+///
+/// The renderer marks `<html>` with a class only when this says `native`, so a
+/// platform without a material keeps an opaque body instead of showing the
+/// desktop through it.
+#[tauri::command]
+pub fn window_material() -> Option<crate::material::MaterialInfo> {
+    // Re-querying would re-apply the material; the startup decision is recorded
+    // once and that is what callers get.
+    crate::material::current()
+}

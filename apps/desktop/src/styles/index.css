@@ -18,6 +18,20 @@
 		-webkit-font-smoothing: antialiased;
 	}
 
+	/*
+	 * Window material (design ladder level A).
+	 *
+	 * The class is set by the shell only after a material actually applied, so a
+	 * platform without one keeps an opaque window — a transparent body with
+	 * nothing behind it shows the desktop, which is worse than a flat surface.
+	 * With the class, the surface layers above supply their own backgrounds and
+	 * the material shows through the gaps.
+	 */
+	html.has-window-material,
+	html.has-window-material body {
+		background: transparent;
+	}
+
 	::selection {
 		background: var(--selection);
 	}

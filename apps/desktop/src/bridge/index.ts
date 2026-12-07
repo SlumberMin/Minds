@@ -21,7 +21,12 @@ export {
 export const isTauriHost: boolean =
 	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-export { detectRuntime, type RuntimeInfoDto } from "./runtime";
+export {
+	detectRuntime,
+	type MaterialInfo,
+	type RuntimeInfoDto,
+	windowMaterial,
+} from "./runtime";
 export { TauriRuntimePort } from "./runtime-port";
 export {
 	type BranchNode,

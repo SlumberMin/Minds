@@ -1,5 +1,6 @@
 import { useThemeStore, useThemeSync } from "@minds/ui";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { isTauriHost, windowMaterial } from "../bridge";
 import { ApprovalBadge } from "../components/approval-badge";
 import { NavRail, type View } from "../components/nav-rail";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
@@ -119,6 +120,23 @@ export function App() {
 	}, [completed, open, runtimeId]);
 
 	// Commands are registered once; the palette reads the registry at open time.
+	// Mark the document when a real OS material is behind the window, so the body
+	// can be transparent. Without the class the body stays opaque, which is the
+	// correct fallback rather than a see-through hole onto the desktop.
+	useEffect(() => {
+		if (!isTauriHost) return;
+		let cancelled = false;
+		void (async () => {
+			const material = await windowMaterial();
+			if (!cancelled && material?.native) {
+				document.documentElement.classList.add("has-window-material");
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
 	useEffect(() => {
 		registerDefaultCommands({
 			openPalette: () => setPaletteOpen(true),
