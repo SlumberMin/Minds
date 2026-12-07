@@ -162,7 +162,7 @@ export function WorkspaceView() {
 					</button>
 				</div>
 				{pane === "terminal" ? (
-					<TerminalPane cwd={null} />
+					<TerminalPane workspaceId={active?.id ?? null} />
 				) : active ? (
 					<MonacoViewer workspaceId={active.id} path={openFile} />
 				) : (

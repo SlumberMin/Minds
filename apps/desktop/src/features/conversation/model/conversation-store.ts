@@ -29,6 +29,8 @@ interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
 	sessionId: string | null;
 	open: (session: SessionRef, runtimeId: string) => Promise<void>;
+	/** Switch sessions without waiting for the old runtime to shut down. */
+	switchTo: (session: SessionRef, runtimeId: string) => Promise<void>;
 	/** Reopen the last target after a failure, without losing what it was. */
 	retry: () => Promise<void>;
 	send: (text: string) => Promise<void>;
@@ -44,6 +46,41 @@ let activeSession: SessionRef | null = null;
 let activeRuntimeId: string | null = null;
 /** In-flight open, so concurrent callers (StrictMode) share one handle. */
 let opening: Promise<void> | null = null;
+
+/**
+ * Reset the transcript and paint it from the session file.
+ *
+ * Resolves as soon as the file has been read, which is what makes switching
+ * sessions feel immediate: nothing here waits for a process to start. A failure
+ * is silent by design — the runtime is about to provide the same transcript, and
+ * a read error should not be the first thing the user sees on a new session.
+ */
+async function loadOfflineHistory(
+	sessionId: string,
+	set: (update: (state: ConversationStore) => Partial<ConversationStore>) => void,
+): Promise<void> {
+	set(() => ({ ...initialConversationState, sessionId, phase: "opening" }));
+	try {
+		const { isTauriHost, readSessionHistory } = await import("../../../bridge");
+		if (!isTauriHost) return;
+		const history = await readSessionHistory(sessionId);
+		if (history.events.length === 0) return;
+		set((state) => {
+			let next: ConversationState = state;
+			for (const event of history.events) next = reduceConversation(next, event);
+			return {
+				messages: next.messages,
+				toolCalls: next.toolCalls,
+				notices: next.notices,
+				nextNoticeId: next.nextNoticeId,
+				usage: next.usage,
+				phase: "opening",
+			};
+		});
+	} catch {
+		// Left to the live runtime.
+	}
+}
 
 async function consume(
 	handle: RuntimeHandle,
@@ -87,7 +124,15 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				activeHandle = handle;
 				activeSession = session;
 				activeRuntimeId = runtimeId;
-				set({ phase: "opening", error: null, stopReason: null, sessionId: session.sessionId });
+				// The transcript may already be on screen from the file read. Only
+				// fall back to "connecting" when there is nothing to show yet, so
+				// switching to a session with history never flashes an empty pane.
+				set((state) => ({
+					phase: state.messages.length > 0 ? state.phase : "opening",
+					error: null,
+					stopReason: null,
+					sessionId: session.sessionId,
+				}));
 				void consume(handle, apply, () => {
 					// The runtime finished its stream: drop the handle so the next
 					// send reopens instead of submitting into a dead channel.
@@ -117,12 +162,50 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		sessionId: null,
 
 		open: async (session, runtimeId) => {
+			// Refresh the target even when a handle is already live, so a later
+			// `retry` reopens *this* session rather than the previous one.
+			activeSession = session;
+			activeRuntimeId = runtimeId;
 			if (activeHandle) return;
-			try {
-				await ensureOpen(session, runtimeId);
-			} catch {
+
+			// Paint the transcript from disk first. A session file already holds its
+			// messages, so this is a file read (~ms) instead of the ~1.3 s a runtime
+			// takes to boot and answer `get_messages`. The runtime attaches after.
+			await loadOfflineHistory(session.sessionId, set);
+			// Deliberately not awaited by callers that only care about what is on
+			// screen: attaching is background work, and `send` awaits the same
+			// promise through `ensureOpen` when it actually needs the channel.
+			void ensureOpen(session, runtimeId).catch(() => {
 				// `ensureOpen` already recorded the failure in state.
-			}
+			});
+		},
+
+		/**
+		 * Switch to a session, painting it before anything else.
+		 *
+		 * Different from `open`: a live handle for the previous session is torn
+		 * down *after* the new transcript is on screen, so the user never waits
+		 * on a process shutdown to see the conversation they clicked.
+		 */
+		switchTo: async (session, runtimeId) => {
+			const previous = activeHandle;
+			const previousController = activeController;
+			// Drop the old handle synchronously so `ensureOpen` does not see it.
+			activeHandle = null;
+			activeController = null;
+			activeSession = session;
+			activeRuntimeId = runtimeId;
+			opening = null;
+
+			await useConversationStore.getState().open(session, runtimeId);
+
+			// Tear the old runtime down in the background: `close` is a shutdown
+			// request, and nothing on the new session waits for it.
+			previousController?.abort();
+			void previous?.close().catch(() => {
+				// The old runtime is gone either way; a failed shutdown must not
+				// surface as an error in the session the user just opened.
+			});
 		},
 
 		retry: async () => {

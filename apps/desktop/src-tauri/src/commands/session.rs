@@ -129,6 +129,10 @@ pub fn open_session(
                     model: None,
                     session_id: Some(session_id.clone()),
                     extra_args: Vec::new(),
+                    // The renderer paints the transcript from the session file
+                    // before this runtime exists, so the RPC replay would draw
+                    // every message twice.
+                    replay_history: false,
                 };
                 let adapter =
                     minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
@@ -219,6 +223,50 @@ mod tests {
             _ => "always-ask",
         };
         assert_eq!(mode, "always-ask");
+    }
+}
+
+/// A transcript read from disk, shaped for the renderer.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionHistoryDto {
+    pub events: Vec<minds_runtime::domain::RuntimeEvent>,
+    pub usage: Option<minds_runtime::domain::UsageReport>,
+    pub malformed_lines: u32,
+}
+
+/// Read a session's transcript straight off disk.
+///
+/// This is what makes switching sessions instant: the same messages arrive
+/// without spawning a runtime, so the view can paint immediately and let the
+/// runtime attach in the background. A session written by a newer version, or
+/// one whose file has vanished, yields an empty transcript rather than an error.
+#[tauri::command]
+pub fn read_session_history(session_id: String) -> SessionHistoryDto {
+    let empty = SessionHistoryDto {
+        events: Vec::new(),
+        usage: None,
+        malformed_lines: 0,
+    };
+    let Some(root) = minds_runtime_omp::default_sessions_root() else {
+        return empty;
+    };
+    let mut index = minds_runtime_omp::SessionIndex::new();
+    let report = index.refresh(&root);
+    let Some(session) = report
+        .sessions
+        .iter()
+        .find(|session| session.id == session_id)
+    else {
+        return empty;
+    };
+    match minds_runtime_omp::offline_history::read_session_file(&session.path) {
+        Ok(history) => SessionHistoryDto {
+            events: history.events,
+            usage: history.usage,
+            malformed_lines: history.malformed_lines.min(u32::MAX as usize) as u32,
+        },
+        Err(_) => empty,
     }
 }
 

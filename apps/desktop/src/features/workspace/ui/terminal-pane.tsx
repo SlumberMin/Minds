@@ -12,8 +12,8 @@ import {
 } from "../../../bridge/terminal";
 
 interface TerminalPaneProps {
-	/** Working directory for the shell; `null` uses the process default. */
-	cwd: string | null;
+	/** Workspace whose root the shell starts in; `null` uses the default. */
+	workspaceId: string | null;
 }
 
 /** Whether the app is currently dark, following the theme store's rule. */
@@ -46,7 +46,7 @@ function cssVar(name: string, fallback: string): string {
  * and ANSI, and reports resizes. The Rust side only moves bytes, which is why a
  * full-screen program behaves the same here as in a real terminal.
  */
-export function TerminalPane({ cwd }: TerminalPaneProps) {
+export function TerminalPane({ workspaceId }: TerminalPaneProps) {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const terminalRef = useRef<Terminal | null>(null);
 	const sessionRef = useRef<string | null>(null);
@@ -86,7 +86,7 @@ export function TerminalPane({ cwd }: TerminalPaneProps) {
 
 		void (async () => {
 			try {
-				const opened = await openTerminal(cwd, terminal.rows, terminal.cols);
+				const opened = await openTerminal(workspaceId, terminal.rows, terminal.cols);
 				if (disposed) {
 					void closeTerminal(opened.id);
 					return;
@@ -139,7 +139,7 @@ export function TerminalPane({ cwd }: TerminalPaneProps) {
 			terminalRef.current = null;
 			if (session) void closeTerminal(session);
 		};
-	}, [cwd]);
+	}, [workspaceId]);
 
 	// Follow the theme without tearing down the shell: subscribe to the store
 	// outside render, so the main effect does not depend on it.

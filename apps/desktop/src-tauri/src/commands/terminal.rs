@@ -50,17 +50,36 @@ impl From<minds_terminal::TerminalError> for TerminalRpcError {
     }
 }
 
-/// Open a shell in `cwd`, streaming its output to the renderer.
+/// Open a shell in `cwd`, or in a workspace's root, streaming its output.
+///
+/// `cwd` is only honoured from the shell's own callers; the renderer normally
+/// passes `workspaceId` instead, because it never holds absolute paths. The
+/// root is resolved here, at the boundary that owns them.
 #[tauri::command]
 pub fn open_terminal(
     app: AppHandle,
     registry: State<'_, Mutex<TerminalRegistry>>,
+    workspaces: State<'_, Mutex<minds_workspace::WorkspaceRegistry>>,
     cwd: Option<String>,
+    workspace_id: Option<String>,
     rows: u16,
     cols: u16,
 ) -> Result<TerminalOpenDto, TerminalRpcError> {
+    let directory = match (cwd, workspace_id) {
+        (Some(cwd), _) => Some(std::path::PathBuf::from(cwd)),
+        // Workspace roots are canonicalised; the terminal crate is where the
+        // Windows verbatim prefix gets stripped, because that is the layer that
+        // actually hands the path to a shell.
+        (None, Some(id)) => {
+            let workspaces = workspaces.lock().expect("workspace registry lock");
+            workspaces
+                .root(&id)
+                .map(std::path::Path::to_path_buf)
+                .ok()
+        }
+        (None, None) => None,
+    };
     let mut registry = registry.lock().expect("terminal registry lock");
-    let directory = cwd.map(std::path::PathBuf::from);
     let (id, session) = registry.open(directory.as_deref(), None, Size { rows, cols })?;
 
     // One forwarder per session: it ends when the shell exits, which is also

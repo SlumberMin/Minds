@@ -81,7 +81,7 @@ function parseSubagentEvent(value: unknown, path: string): SubagentEvent {
 	};
 }
 
-function parseUsage(value: unknown, path: string): UsageReport {
+export function parseUsageReport(value: unknown, path: string): UsageReport {
 	const object = asObject(value, path);
 	const cost = asObject(required(object, "cost", path), `${path}.cost`);
 	return {
@@ -178,7 +178,7 @@ export function parseRuntimeEvent(value: unknown, path = "event"): RuntimeEvent 
 				usage:
 					object.usage === null || object.usage === undefined
 						? null
-						: parseUsage(object.usage, `${path}.usage`),
+						: parseUsageReport(object.usage, `${path}.usage`),
 			};
 		case "session-settled":
 			return { type };

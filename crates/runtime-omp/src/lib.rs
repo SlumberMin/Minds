@@ -21,6 +21,7 @@ use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent, StopRe
 
 pub mod approval;
 pub mod history;
+pub mod offline_history;
 pub mod session_index;
 pub mod startup;
 pub mod translate;
@@ -72,6 +73,12 @@ pub struct OmpLaunch {
     pub session_id: Option<String>,
     /// Extra arguments, already filtered by the caller (a deny-list applies).
     pub extra_args: Vec<String>,
+    /// Replay the transcript when the runtime attaches.
+    ///
+    /// The host can already show the transcript by reading the session file, so
+    /// the RPC replay is redundant in that case — and it renders every message a
+    /// second time. Set to `false` once the file reader owns the initial paint.
+    pub replay_history: bool,
 }
 
 impl OmpLaunch {
@@ -195,6 +202,7 @@ impl OmpAdapter {
         let worker_descriptor = descriptor.clone();
         // Echoed back on `bound` before the runtime reports its own id.
         let requested_session = launch.session_id.clone().unwrap_or_default();
+        let replay_history = launch.replay_history;
         let worker = std::thread::Builder::new()
             .name("omp-runtime".into())
             .spawn(move || {
@@ -250,6 +258,7 @@ impl OmpAdapter {
                             shutdown_rx,
                             child,
                             stderr,
+                            replay_history,
                         )
                     }
                     Err(error) => {
@@ -376,33 +385,36 @@ fn run_session(
     shutdown: Receiver<StopReason>,
     mut child: std::process::Child,
     mut stderr: Option<std::process::ChildStderr>,
+    replay_history: bool,
 ) {
     let mut translator = translate::Translator::new();
     let mut open = true;
     let mut exited_normally = false;
 
-    // Replay the transcript before anything else, so opening an existing session
-    // shows its history instead of an empty view. A failure here is reported but
-    // not fatal: a fresh session legitimately has no history, and a read error
-    // must not stop the user from talking.
-    match history::read_history(&client) {
-        Ok(history) if !history.is_empty() => {
-            for event in history {
-                if events.send(event).is_err() {
-                    let _ = client.close();
-                    return;
+    // Replay the transcript unless the host already painted it from the session
+    // file — in that case replaying would render every message twice. A failure
+    // is reported but not fatal: a fresh session legitimately has no history, and
+    // a read error must not stop the user from talking.
+    if replay_history {
+        match history::read_history(&client) {
+            Ok(history) if !history.is_empty() => {
+                for event in history {
+                    if events.send(event).is_err() {
+                        let _ = client.close();
+                        return;
+                    }
                 }
             }
-        }
-        Ok(_) => {}
-        Err(message) => {
-            let _ = events.send(RuntimeEvent::Notice {
-                notice: minds_runtime::domain::Notice {
-                    level: minds_runtime::domain::NoticeLevel::Warning,
-                    message: format!("无法读取会话历史：{message}"),
-                    code: Some("omp.history".into()),
-                },
-            });
+            Ok(_) => {}
+            Err(message) => {
+                let _ = events.send(RuntimeEvent::Notice {
+                    notice: minds_runtime::domain::Notice {
+                        level: minds_runtime::domain::NoticeLevel::Warning,
+                        message: format!("无法读取会话历史：{message}"),
+                        code: Some("omp.history".into()),
+                    },
+                });
+            }
         }
     }
 
@@ -869,6 +881,7 @@ mod tests {
             model: None,
             session_id: None,
             extra_args: Vec::new(),
+            replay_history: true,
         };
         let command = launch.command();
         let args: Vec<_> = command
@@ -894,6 +907,7 @@ mod tests {
             model: Some("claude".into()),
             session_id: Some("7f3c2b1a-9d4e-4f5a-8b6c-1d2e3f4a5b6c".into()),
             extra_args: Vec::new(),
+            replay_history: true,
         };
         let args: Vec<_> = launch
             .command()
@@ -924,6 +938,7 @@ mod tests {
             model: None,
             session_id: Some("demo-session".into()),
             extra_args: Vec::new(),
+            replay_history: true,
         };
         let args: Vec<_> = launch
             .command()
@@ -982,6 +997,7 @@ mod tests {
             model: None,
             session_id: None,
             extra_args: Vec::new(),
+            replay_history: true,
         };
         match OmpAdapter::start(launch, None) {
             Ok(_) => panic!("must not spawn with a missing executable"),
@@ -1009,6 +1025,7 @@ mod tests {
                 model: None,
                 session_id: None,
                 extra_args: Vec::new(),
+                replay_history: true,
             };
             let args: Vec<_> = launch
                 .command()

@@ -100,7 +100,7 @@ impl TerminalSession {
         let program = shell.map(str::to_owned).unwrap_or_else(default_shell);
         let mut command = CommandBuilder::new(program);
         if let Some(cwd) = cwd {
-            command.cwd(cwd);
+            command.cwd(strip_verbatim(cwd));
         }
         command.env("TERM", "xterm-256color");
         // Marks the session as running under Minds, so a shell profile can adapt
@@ -251,6 +251,21 @@ impl Drop for TerminalSession {
     }
 }
 
+/// A path a shell will accept as its working directory.
+///
+/// Workspace roots come from `canonicalize`, which on Windows returns a
+/// verbatim path (`\\?\D:\work`). `cmd.exe` reads that prefix as a UNC path and
+/// refuses to start there, printing "UNC paths are not supported. Defaulting to
+/// Windows directory" — which is exactly what the user then sees. The prefix
+/// carries no meaning for a working directory, so it is removed.
+fn strip_verbatim(path: &std::path::Path) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) => std::path::PathBuf::from(rest),
+        None => path.to_path_buf(),
+    }
+}
+
 /// The shell a user expects from "open a terminal here".
 pub fn default_shell() -> String {
     if cfg!(windows) {
@@ -329,6 +344,19 @@ pub type EventSender = Sender<TerminalEvent>;
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_verbatim_working_directory_loses_its_prefix() {
+        let verbatim = std::path::Path::new(r"\\?\D:\work\repo");
+        let stripped = strip_verbatim(verbatim);
+        assert_eq!(stripped, std::path::PathBuf::from(r"D:\work\repo"));
+    }
+
+    #[test]
+    fn an_ordinary_working_directory_is_unchanged() {
+        let path = std::path::Path::new("/home/user/repo");
+        assert_eq!(strip_verbatim(path), path);
+    }
 
     /// Answer ConPTY's cursor-position query, which it waits for before
     /// painting anything. xterm does this for real; a test must do it by hand.

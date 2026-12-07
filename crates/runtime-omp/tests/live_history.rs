@@ -35,6 +35,7 @@ fn reopening_a_session_replays_its_messages() {
         model: None,
         session_id: Some(session.id.clone()),
         extra_args: Vec::new(),
+        replay_history: true,
     };
     let mut adapter = OmpAdapter::start(launch, None).expect("adapter starts");
     let events = adapter.take_events().expect("event stream");

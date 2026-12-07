@@ -156,7 +156,6 @@ export function ConversationView() {
 	// pane for that second reads as "broken", not "working".
 	const connecting = phase === "idle" || phase === "opening";
 
-	const empty = !connecting && messages.length === 0 && toolCalls.length === 0;
 	// Any growth (new message, new tool call, streamed text) bumps this so the
 	// scroll container can decide whether to follow.
 	const revision = messages.length + toolCalls.length + (request ? 1 : 0);
@@ -181,10 +180,16 @@ export function ConversationView() {
 			)}
 
 			<FollowScroll revision={revision}>
-				{connecting ? (
-					<ConnectingState />
-				) : empty ? (
-					<EmptyState />
+				{messages.length === 0 && toolCalls.length === 0 ? (
+					// Nothing to show yet: explain the wait only while it is genuinely
+					// happening. Once a transcript exists — including one painted from
+					// the session file before the runtime attached — it is shown, and
+					// the composer's placeholder carries the connecting state instead.
+					connecting ? (
+						<ConnectingState />
+					) : (
+						<EmptyState />
+					)
 				) : (
 					<>
 						{messages.map((message) => (

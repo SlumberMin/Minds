@@ -5,7 +5,7 @@ export type { RuntimeHandle, RuntimePort } from "./port";
 export { createReplayPort, type ReplayOptions, ReplayRuntimePort } from "./replay";
 export * from "./script";
 export { parseEventScript } from "./script-parse";
-export { parseRuntimeEvent } from "./validate-event";
+export { parseRuntimeEvent, parseUsageReport } from "./validate-event";
 export { parseHostCommand, parseUiAnswer, parseUiRequest } from "./validate-interaction";
 export { ContractViolation } from "./validate-primitives";
 export { parseRuntimeDescriptor, parseRuntimeDescriptorList } from "./validate-runtime";

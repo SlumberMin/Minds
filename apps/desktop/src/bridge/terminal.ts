@@ -52,13 +52,24 @@ function parseOutput(payload: unknown): TerminalOutput {
 	};
 }
 
+/**
+ * Open a shell.
+ *
+ * The renderer usually names a workspace instead of a directory: it never holds
+ * absolute paths, and the shell resolves the workspace root itself.
+ */
 export async function openTerminal(
-	cwd: string | null,
+	workspaceId: string | null,
 	rows: number,
 	cols: number,
 ): Promise<TerminalOpenDto> {
 	try {
-		return await invoke<TerminalOpenDto>("open_terminal", { cwd, rows, cols });
+		return await invoke<TerminalOpenDto>("open_terminal", {
+			cwd: null,
+			workspaceId,
+			rows,
+			cols,
+		});
 	} catch (error) {
 		throw toError(error);
 	}

@@ -51,6 +51,7 @@ pub fn run() {
             commands::session::close_session,
             commands::session::list_open_sessions,
             commands::session::list_sessions,
+            commands::session::read_session_history,
             commands::workspace::add_workspace,
             commands::workspace::list_workspaces,
             commands::workspace::list_workspace_dir,

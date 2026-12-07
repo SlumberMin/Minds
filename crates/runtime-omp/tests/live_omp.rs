@@ -35,6 +35,7 @@ fn a_real_prompt_streams_text() {
         model: None,
         session_id: None,
         extra_args: Vec::new(),
+        replay_history: true,
     };
     let mut adapter = OmpAdapter::start(launch, None).expect("adapter starts against a real omp");
     let events = adapter.take_events().expect("event stream");
@@ -97,6 +98,7 @@ fn a_real_write_tool_triggers_an_approval() {
         model: None,
         session_id: None,
         extra_args: Vec::new(),
+        replay_history: true,
     };
     let mut adapter = OmpAdapter::start(launch, None).expect("adapter starts");
     let events = adapter.take_events().expect("event stream");

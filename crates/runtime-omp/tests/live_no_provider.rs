@@ -48,6 +48,7 @@ fn a_missing_provider_is_reported_with_an_actionable_message() {
         model: None,
         session_id: None,
         extra_args: Vec::new(),
+        replay_history: true,
     };
     let mut adapter = OmpAdapter::start(launch, None).expect("adapter constructs");
     let events = adapter.take_events().expect("event stream");

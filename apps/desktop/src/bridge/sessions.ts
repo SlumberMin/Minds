@@ -1,3 +1,9 @@
+import {
+	parseRuntimeEvent,
+	parseUsageReport,
+	type RuntimeEvent,
+	type UsageReport,
+} from "@minds/runtime-contract";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Mirror of `SessionSummaryDto` in src-tauri/src/commands/session.rs. */
@@ -51,5 +57,40 @@ function parseSessionSummary(value: unknown, path: string): SessionSummaryDto {
 		entryCount: count("entryCount"),
 		malformedLines: count("malformedLines"),
 		degraded: record.degraded === true,
+	};
+}
+
+/** A transcript read from a session file, before any runtime exists. */
+export interface SessionHistoryDto {
+	events: RuntimeEvent[];
+	usage: UsageReport | null;
+	malformedLines: number;
+}
+
+/**
+ * Read a session's transcript straight off disk.
+ *
+ * This is what makes switching sessions instant: the file already holds the
+ * messages, so the view paints before a runtime has started. Every event is
+ * parsed at the boundary like any other runtime input.
+ */
+export async function readSessionHistory(sessionId: string): Promise<SessionHistoryDto> {
+	const raw = await invoke<unknown>("read_session_history", { sessionId });
+	if (typeof raw !== "object" || raw === null) {
+		throw new Error("session history: expected an object");
+	}
+	const record = raw as Record<string, unknown>;
+	const events = record.events;
+	if (!Array.isArray(events)) throw new Error("session history.events: expected an array");
+	const malformed = record.malformedLines;
+	return {
+		events: events.map((event, index) =>
+			parseRuntimeEvent(event, `session history.events[${index}]`),
+		),
+		usage:
+			record.usage === null || record.usage === undefined
+				? null
+				: parseUsageReport(record.usage, "session history.usage"),
+		malformedLines: typeof malformed === "number" ? malformed : 0,
 	};
 }

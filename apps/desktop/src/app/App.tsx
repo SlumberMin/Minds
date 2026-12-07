@@ -101,7 +101,7 @@ export function App() {
 	const open = useConversationStore((state) => state.open);
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
 	const runtimeId = useRuntimeId();
-	const close = useConversationStore((state) => state.close);
+	const switchTo = useConversationStore((state) => state.switchTo);
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const usage = useConversationStore((state) => state.usage);
 	const [paletteOpen, setPaletteOpen] = useState(false);
@@ -217,11 +217,11 @@ export function App() {
 									onOpen={(session) => {
 										// The runtime needs the session's own working directory to
 										// find it; the index is the only place that knows it.
-										void close().then(() =>
-											open(
-												{ sessionId: session.id, cwd: session.cwd, title: session.title },
-												runtimeId ?? "omp",
-											),
+										// `switchTo` paints the transcript from disk first and only
+										// then tears the old runtime down, so the click is instant.
+										void switchTo(
+											{ sessionId: session.id, cwd: session.cwd, title: session.title },
+											runtimeId ?? "omp",
 										);
 									}}
 								/>
