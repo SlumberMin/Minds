@@ -234,7 +234,6 @@ fn pump_loop(
     };
     let _ = supervisor.process_ready(1, generation);
     let started_at = std::time::Instant::now();
-    let mut stopping = false;
 
     'session: loop {
         while let Ok(control) = controls.try_recv() {
@@ -245,7 +244,6 @@ fn pump_loop(
                 Control::Ack(seq) => pump.ack(seq),
                 Control::Stop(mode) => {
                     let _ = adapter.shutdown(mode);
-                    stopping = true;
                     break 'session;
                 }
             }
@@ -267,7 +265,7 @@ fn pump_loop(
             sink(batch);
         }
 
-        if crashed && !stopping {
+        if crashed {
             // Deliver whatever the dead incarnation left behind before deciding.
             while let Ok(event) = events.try_recv() {
                 pump.push(event);
@@ -313,10 +311,6 @@ fn pump_loop(
                 }
                 _ => break 'session,
             }
-        }
-
-        if stopping {
-            break 'session;
         }
 
         std::thread::sleep(Duration::from_millis(2));

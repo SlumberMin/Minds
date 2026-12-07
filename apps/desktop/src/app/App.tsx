@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
-import { getDemoRuntimeId } from "../features/conversation/model/runtime-port";
+import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
 import { installCommand } from "../features/setup/model/wizard-state";
 import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
@@ -11,6 +11,38 @@ import { SetupWizard } from "../features/setup/ui/setup-wizard";
 
 /** Demo session until the session index lands (Phase 2). */
 const DEMO_SESSION = { sessionId: "demo-session", cwd: null, title: "演示会话" } as const;
+
+/**
+ * Pick the runtime to open.
+ *
+ * In the desktop shell a real OMP install wins: `list_runtimes` reports it
+ * first. The browser preview only has the synthetic runtime, so it keeps using
+ * the bundled script. The choice is made once and stored with the session.
+ */
+function useRuntimeId(): string | null {
+	const [runtimeId, setRuntimeId] = useState<string | null>(null);
+	useEffect(() => {
+		let cancelled = false;
+		void (async () => {
+			const { isTauriHost } = await import("../bridge");
+			if (!isTauriHost) {
+				if (!cancelled) setRuntimeId(getDemoRuntimeId());
+				return;
+			}
+			try {
+				const port = getRuntimePort();
+				const runtimes = await port.listRuntimes();
+				if (!cancelled) setRuntimeId(runtimes[0]?.id ?? getDemoRuntimeId());
+			} catch {
+				if (!cancelled) setRuntimeId(getDemoRuntimeId());
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+	return runtimeId;
+}
 
 /**
  * First-run gate. The wizard takes over the whole window until it completes;
@@ -35,11 +67,12 @@ export function App() {
 	const completed = useHasCompletedSetup();
 	const open = useConversationStore((state) => state.open);
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
+	const runtimeId = useRuntimeId();
 
 	useEffect(() => {
-		if (!completed) return;
-		void open(DEMO_SESSION, getDemoRuntimeId());
-	}, [completed, open]);
+		if (!completed || !runtimeId) return;
+		void open(DEMO_SESSION, runtimeId);
+	}, [completed, open, runtimeId]);
 
 	return (
 		<div className="flex h-full flex-col bg-background text-foreground">
