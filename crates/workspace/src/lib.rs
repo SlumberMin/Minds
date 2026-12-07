@@ -37,11 +37,18 @@ pub struct Workspace {
 pub enum WorkspaceError {
     UnknownWorkspace,
     /// The relative path tried to leave the workspace.
-    EscapesWorkspace { path: String },
+    EscapesWorkspace {
+        path: String,
+    },
     /// The path was absolute, empty, or otherwise not acceptable.
-    InvalidPath { path: String, reason: String },
+    InvalidPath {
+        path: String,
+        reason: String,
+    },
     /// Fewer entries than requested were available because the cap was hit.
-    TooManyEntries { shown: usize },
+    TooManyEntries {
+        shown: usize,
+    },
     Io(String),
 }
 
@@ -153,7 +160,8 @@ impl WorkspaceRegistry {
 
         let mut entries = Vec::new();
         let mut truncated = false;
-        let read = std::fs::read_dir(&target).map_err(|error| WorkspaceError::Io(error.to_string()))?;
+        let read =
+            std::fs::read_dir(&target).map_err(|error| WorkspaceError::Io(error.to_string()))?;
         for entry in read {
             if entries.len() >= MAX_ENTRIES {
                 truncated = true;
@@ -183,7 +191,10 @@ impl WorkspaceRegistry {
                 },
                 name,
                 kind,
-                size: metadata.as_ref().filter(|metadata| metadata.is_file()).map(|metadata| metadata.len()),
+                size: metadata
+                    .as_ref()
+                    .filter(|metadata| metadata.is_file())
+                    .map(|metadata| metadata.len()),
             });
         }
 
@@ -207,7 +218,12 @@ impl WorkspaceRegistry {
 
     /// Read a file as UTF-8 text. Binary files are refused with a clear reason
     /// rather than returned as mojibake.
-    pub fn read_file(&self, id: &str, relative: &str, max_bytes: u64) -> Result<String, WorkspaceError> {
+    pub fn read_file(
+        &self,
+        id: &str,
+        relative: &str,
+        max_bytes: u64,
+    ) -> Result<String, WorkspaceError> {
         let root = self.root(id)?;
         let relative = normalise_relative(relative)?;
         if relative.is_empty() {
@@ -217,7 +233,8 @@ impl WorkspaceRegistry {
             });
         }
         let target = resolve_inside(root, &relative)?;
-        let metadata = std::fs::metadata(&target).map_err(|error| WorkspaceError::Io(error.to_string()))?;
+        let metadata =
+            std::fs::metadata(&target).map_err(|error| WorkspaceError::Io(error.to_string()))?;
         if !metadata.is_file() {
             return Err(WorkspaceError::InvalidPath {
                 path: relative,
@@ -227,10 +244,14 @@ impl WorkspaceRegistry {
         if metadata.len() > max_bytes {
             return Err(WorkspaceError::InvalidPath {
                 path: relative,
-                reason: format!("{} bytes exceeds the {max_bytes}-byte limit", metadata.len()),
+                reason: format!(
+                    "{} bytes exceeds the {max_bytes}-byte limit",
+                    metadata.len()
+                ),
             });
         }
-        let bytes = std::fs::read(&target).map_err(|error| WorkspaceError::Io(error.to_string()))?;
+        let bytes =
+            std::fs::read(&target).map_err(|error| WorkspaceError::Io(error.to_string()))?;
         String::from_utf8(bytes).map_err(|_| WorkspaceError::InvalidPath {
             path: relative,
             reason: "not valid UTF-8 (binary file)".into(),
@@ -313,7 +334,8 @@ fn contains(root: &Path, candidate: &Path) -> bool {
 }
 
 fn has_parent_step(path: &Path) -> bool {
-    path.components().any(|component| matches!(component, Component::ParentDir))
+    path.components()
+        .any(|component| matches!(component, Component::ParentDir))
 }
 
 #[cfg(test)]
@@ -322,10 +344,8 @@ mod tests {
     use std::fs;
 
     fn temp_workspace(name: &str) -> (PathBuf, WorkspaceRegistry, String) {
-        let dir = std::env::temp_dir().join(format!(
-            "minds-workspace-{}-{name}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("minds-workspace-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(dir.join("README.md"), "# hello").unwrap();
@@ -361,7 +381,11 @@ mod tests {
     fn a_listing_puts_directories_first_and_skips_ignored_ones() {
         let (_dir, registry, id) = temp_workspace("listing");
         let listing = registry.list_dir(&id, "").unwrap();
-        let names: Vec<&str> = listing.entries.iter().map(|entry| entry.name.as_str()).collect();
+        let names: Vec<&str> = listing
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
         assert_eq!(names, vec!["src", "README.md"]);
         assert!(!names.contains(&"node_modules"));
     }
@@ -407,7 +431,10 @@ mod tests {
     #[test]
     fn reading_a_file_returns_its_text() {
         let (_dir, registry, id) = temp_workspace("read");
-        assert_eq!(registry.read_file(&id, "README.md", 1_000_000).unwrap(), "# hello");
+        assert_eq!(
+            registry.read_file(&id, "README.md", 1_000_000).unwrap(),
+            "# hello"
+        );
     }
 
     #[test]

@@ -30,7 +30,7 @@ if [ -n "$staged_rs" ]; then
 	if [ -n "$cargo_bin" ]; then
 		# Formatted per package: `--all` would reformat the vendored client,
 		# which must stay byte-identical to upstream.
-		if ! "$cargo_bin" fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic -- --check; then
+		if ! "$cargo_bin" fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --package minds-workspace --package minds-terminal -- --check; then
 			echo "pre-commit: cargo fmt found unformatted Rust. Run: bun run fmt:rust" >&2
 			exit 1
 		fi

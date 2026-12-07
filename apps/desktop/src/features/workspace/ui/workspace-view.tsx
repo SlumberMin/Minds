@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { isTauriHost, listWorkspaces, type WorkspaceDto } from "../../../bridge";
 import { FileTree } from "./file-tree";
 import { MonacoViewer } from "./monaco-viewer";
+import { TerminalPane } from "./terminal-pane";
 
 /**
  * Workspace view: a tree on the left, the selected file on the right.
@@ -14,6 +15,9 @@ export function WorkspaceView() {
 	const [activeId, setActiveId] = useState<string | null>(null);
 	const [openFile, setOpenFile] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	// The right pane shows either a file or a shell; a shell needs a pty, which
+	// only the desktop shell has.
+	const [pane, setPane] = useState<"file" | "terminal">("file");
 
 	useEffect(() => {
 		let cancelled = false;
@@ -77,7 +81,37 @@ export function WorkspaceView() {
 				</div>
 			</aside>
 			<main className="flex min-h-0 min-w-0 flex-1 flex-col">
-				{active ? (
+				<div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-2">
+					<button
+						type="button"
+						aria-pressed={pane === "file"}
+						className={
+							pane === "file"
+								? "rounded-md bg-accent px-2 py-0.5 text-2xs"
+								: "rounded-md px-2 py-0.5 text-2xs text-muted-foreground hover:bg-accent"
+						}
+						onClick={() => setPane("file")}
+					>
+						文件
+					</button>
+					<button
+						type="button"
+						aria-pressed={pane === "terminal"}
+						disabled={!isTauriHost}
+						title={isTauriHost ? undefined : "浏览器预览没有终端"}
+						className={
+							pane === "terminal"
+								? "rounded-md bg-accent px-2 py-0.5 text-2xs"
+								: "rounded-md px-2 py-0.5 text-2xs text-muted-foreground hover:bg-accent disabled:opacity-40"
+						}
+						onClick={() => setPane("terminal")}
+					>
+						终端
+					</button>
+				</div>
+				{pane === "terminal" ? (
+					<TerminalPane cwd={null} />
+				) : active ? (
 					<MonacoViewer workspaceId={active.id} path={openFile} />
 				) : (
 					<p className="m-auto text-2xs text-muted-foreground">选择一个工作区。</p>

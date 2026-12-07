@@ -5,6 +5,13 @@ export { detectRuntime, type RuntimeInfoDto } from "./runtime";
 export { TauriRuntimePort } from "./runtime-port";
 export { listSessions, type SessionSummaryDto } from "./sessions";
 export {
+	closeTerminal,
+	onTerminalOutput,
+	openTerminal,
+	resizeTerminal,
+	writeTerminal,
+} from "./terminal";
+export {
 	addWorkspace,
 	type DirEntryDto,
 	type DirListingDto,

@@ -11,6 +11,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(session::SessionManager::new())
         .manage(std::sync::Mutex::new(minds_workspace::WorkspaceRegistry::new()))
+        .manage(std::sync::Mutex::new(minds_terminal::TerminalRegistry::new()))
         .invoke_handler(tauri::generate_handler![
             commands::runtime::detect_runtime,
             commands::session::list_runtimes,
@@ -23,7 +24,11 @@ pub fn run() {
             commands::workspace::add_workspace,
             commands::workspace::list_workspaces,
             commands::workspace::list_workspace_dir,
-            commands::workspace::read_workspace_file
+            commands::workspace::read_workspace_file,
+            commands::terminal::open_terminal,
+            commands::terminal::write_terminal,
+            commands::terminal::resize_terminal,
+            commands::terminal::close_terminal
         ])
         .run(tauri::generate_context!())
         .expect("Minds failed to start");

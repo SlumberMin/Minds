@@ -50,6 +50,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # `--all` would reformat the vendored client, which must stay byte-identical
       # to upstream; list our own packages instead.
-      - run: cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --check
+      - run: cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --package minds-workspace --package minds-terminal --check
       - run: cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings
       - run: cargo test --workspace --exclude minds-desktop

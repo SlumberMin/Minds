@@ -3,4 +3,5 @@
 
 pub mod runtime;
 pub mod session;
+pub mod terminal;
 pub mod workspace;
