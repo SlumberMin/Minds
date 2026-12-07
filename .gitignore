@@ -35,3 +35,6 @@ desktop.ini
 # Local tooling caches
 .vite/
 .cache/
+
+# Local protocol probes (real runtime captures, throwaway)
+.probe/
