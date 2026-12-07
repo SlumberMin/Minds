@@ -205,6 +205,18 @@ function StepBody({ state, ...props }: WizardStepProps) {
 						</p>
 					)}
 
+					{/* R4: the privacy boundary appears before the user commits, not only
+					    in the README. It is stated as facts a person can check. */}
+					<section className="mt-5 rounded-lg border border-border p-3">
+						<h2 className="text-2xs font-medium">数据边界</h2>
+						<ul className="mt-1.5 space-y-1 text-2xs leading-relaxed text-muted-foreground">
+							<li>Minds 不做遥测，不上报任何使用数据。</li>
+							<li>只读 OMP 的会话目录与你打开的工作区；写文件只在你按保存时发生。</li>
+							<li>对话内容由 OMP 直接发给你配置的模型 Provider，Minds 不中转。</li>
+							<li>本地日志会按形状脱敏疑似密钥。详见 README「隐私与数据边界」。</li>
+						</ul>
+					</section>
+
 					<div className="mt-6">
 						<WizardButton
 							onClick={props.onFinish}
