@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { currentRequest } from "../model/conversation-state";
 import { canAbort, useConversationStore } from "../model/conversation-store";
+import { FollowScroll } from "./follow-scroll";
 import { InteractionCard } from "./interaction-card";
 import { MessageItem, ToolCallItem } from "./message-item";
 
@@ -129,6 +130,9 @@ export function ConversationView() {
 	}
 
 	const empty = messages.length === 0 && toolCalls.length === 0;
+	// Any growth (new message, new tool call, streamed text) bumps this so the
+	// scroll container can decide whether to follow.
+	const revision = messages.length + toolCalls.length + (request ? 1 : 0);
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
@@ -149,7 +153,7 @@ export function ConversationView() {
 				</ul>
 			)}
 
-			<div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-1 pb-4">
+			<FollowScroll revision={revision}>
 				{empty ? (
 					<EmptyState />
 				) : (
@@ -162,7 +166,7 @@ export function ConversationView() {
 						))}
 					</>
 				)}
-			</div>
+			</FollowScroll>
 
 			{request && (
 				<div className="mb-3">
