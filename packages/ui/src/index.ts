@@ -1,3 +1,4 @@
+export * from "./i18n";
 export { cn } from "./lib/cn";
 export {
 	applyDocumentTheme,
