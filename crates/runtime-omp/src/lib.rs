@@ -17,7 +17,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 
 use minds_runtime::adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
-use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent, StopReason};
+use minds_runtime::domain::{
+    ContextUsage, HostCommand, LoginProvider, RuntimeDescriptor, RuntimeEvent, RuntimeQuery,
+    RuntimeQueryResult, SessionStats, StopReason,
+};
 
 pub mod agents;
 pub mod approval;
@@ -191,10 +194,17 @@ impl std::fmt::Display for StartError {
     }
 }
 
+/// A query forwarded to the worker thread, with the channel its answer goes back on.
+type QueryJob = (
+    RuntimeQuery,
+    Sender<Result<RuntimeQueryResult, RuntimeError>>,
+);
+
 /// A live OMP runtime.
 pub struct OmpAdapter {
     descriptor: RuntimeDescriptor,
     commands: Sender<HostCommand>,
+    queries: Sender<QueryJob>,
     events: Option<Receiver<RuntimeEvent>>,
     shutdown: Sender<StopReason>,
     worker: Option<JoinHandle<()>>,
@@ -214,6 +224,7 @@ impl OmpAdapter {
         }
 
         let (command_tx, command_rx) = channel();
+        let (query_tx, query_rx) = channel();
         let (event_tx, event_rx) = channel();
         let (shutdown_tx, shutdown_rx) = channel();
 
@@ -296,6 +307,7 @@ impl OmpAdapter {
                             frames,
                             worker_descriptor,
                             command_rx,
+                            query_rx,
                             event_tx,
                             shutdown_rx,
                             child,
@@ -330,6 +342,7 @@ impl OmpAdapter {
         Ok(Self {
             descriptor,
             commands: command_tx,
+            queries: query_tx,
             events: Some(event_rx),
             shutdown: shutdown_tx,
             worker: Some(worker),
@@ -346,6 +359,22 @@ impl RuntimeAdapter for OmpAdapter {
         self.commands
             .send(command)
             .map_err(|_| RuntimeError::Rejected("runtime has stopped".into()))
+    }
+
+    fn query(&self, query: RuntimeQuery) -> Result<RuntimeQueryResult, RuntimeError> {
+        let (reply, answer) = channel();
+        self.queries
+            .send((query, reply))
+            .map_err(|_| RuntimeError::Rejected("runtime has stopped".into()))?;
+        // A generous ceiling instead of blocking forever: if the runtime wedges
+        // mid-`call`, the host should see an error rather than a stuck command.
+        answer
+            .recv_timeout(std::time::Duration::from_secs(15))
+            .unwrap_or_else(|_| {
+                Err(RuntimeError::Adapter(
+                    "runtime did not answer the query".into(),
+                ))
+            })
     }
 
     fn take_events(&mut self) -> Option<Receiver<RuntimeEvent>> {
@@ -441,6 +470,7 @@ fn run_session(
     frames: Receiver<omp_rpc::Event>,
     _descriptor: RuntimeDescriptor,
     commands: Receiver<HostCommand>,
+    queries: Receiver<QueryJob>,
     events: Sender<RuntimeEvent>,
     shutdown: Receiver<StopReason>,
     mut child: std::process::Child,
@@ -478,6 +508,18 @@ fn run_session(
         }
     }
 
+    // Ask for delta message updates. Without this OMP re-sends every
+    // accumulated snapshot it carries on each `message_update`, so a long
+    // session's traffic grows with the message, not the update. Delta
+    // projection only trims `message_update` frames — start/end keep their
+    // payloads, and the adapter reads just the `delta` increments the
+    // projection passes through — so rendered output is identical. A failure
+    // is non-fatal: OMP defaults to full snapshots.
+    let _ = client.call(&SetEventFilterDelta {
+        events: None,
+        message_updates: Some(omp_rpc::MessageUpdates::Delta),
+    });
+
     while open {
         // Commands from the host.
         while let Ok(command) = commands.try_recv() {
@@ -490,6 +532,13 @@ fn run_session(
                     },
                 });
             }
+        }
+
+        // Queries from the host. Each is a blocking round trip, but they are
+        // rare and short; answering one delays the next frame poll by that
+        // round trip only.
+        while let Ok((query, reply)) = queries.try_recv() {
+            let _ = reply.send(answer_query(&client, &query));
         }
 
         if let Ok(reason) = shutdown.try_recv() {
@@ -956,6 +1005,94 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
     }
 }
 
+/// The vendored `SetEventFilterCommand` predates the `messageUpdates` field and
+/// would drop it on the wire. The vendor must stay byte-identical, so the full
+/// frame is built here against the public `Command` trait; the params mirror
+/// `SetEventFilterParams` in the vendor.
+#[derive(serde::Serialize)]
+struct SetEventFilterDelta {
+    events: Option<Vec<String>>,
+    #[serde(rename = "messageUpdates", skip_serializing_if = "Option::is_none")]
+    message_updates: Option<omp_rpc::MessageUpdates>,
+}
+
+impl omp_rpc::Command for SetEventFilterDelta {
+    const NAME: &'static str = "set_event_filter";
+    const TIMEOUT_MS: Option<u64> = None;
+    type Output = Option<Vec<String>>;
+
+    fn decode(data: Option<serde_json::Value>) -> Result<Self::Output, serde_json::Error> {
+        <omp_rpc::SetEventFilterCommand as omp_rpc::Command>::decode(data)
+    }
+}
+
+/// Answer one host query with a blocking round trip to the runtime.
+fn answer_query(
+    client: &omp_rpc::Client,
+    query: &RuntimeQuery,
+) -> Result<RuntimeQueryResult, RuntimeError> {
+    match query {
+        RuntimeQuery::SessionStats => client
+            .call(&omp_rpc::GetSessionStatsCommand {})
+            .map(|stats| RuntimeQueryResult::Stats(stats_from_wire(&stats)))
+            .map_err(|error| RuntimeError::Unsupported(error.to_string())),
+        RuntimeQuery::SessionLease { session_ids } => client
+            .call(&omp_rpc::GetSessionLeaseCommand {
+                session_ids: session_ids.clone(),
+            })
+            .map(|lease| RuntimeQueryResult::Lease {
+                held: lease.held,
+                unknown: lease.unknown,
+            })
+            .map_err(|error| RuntimeError::Unsupported(error.to_string())),
+        RuntimeQuery::LoginProviders => client
+            .call(&omp_rpc::GetLoginProvidersCommand {})
+            .map(|providers| RuntimeQueryResult::LoginProviders(providers_from_wire(&providers)))
+            .map_err(|error| RuntimeError::Unsupported(error.to_string())),
+    }
+}
+
+/// Project the wire's session stats onto the domain shape.
+///
+/// A pure function so tests can pin the field mapping without a runtime: the
+/// stats come from a different command than the turn events, so a renamed wire
+/// field would otherwise surface only as zeros in the UI.
+fn stats_from_wire(wire: &omp_rpc::SessionStats) -> SessionStats {
+    SessionStats {
+        session_id: wire.session_id.clone(),
+        user_messages: wire.user_messages,
+        assistant_messages: wire.assistant_messages,
+        tool_calls: wire.tool_calls,
+        tool_results: wire.tool_results,
+        total_messages: wire.total_messages,
+        input_tokens: wire.tokens.input,
+        output_tokens: wire.tokens.output,
+        cache_read_tokens: wire.tokens.cache_read,
+        cache_write_tokens: wire.tokens.cache_write,
+        total_tokens: wire.tokens.total,
+        reasoning_tokens: wire.tokens.reasoning,
+        premium_requests: wire.premium_requests,
+        cost: wire.cost,
+        context: wire.context_usage.as_ref().map(|usage| ContextUsage {
+            tokens: usage.tokens,
+            context_window: usage.context_window,
+            percent: usage.percent,
+        }),
+    }
+}
+
+/// Project the wire's login providers onto the domain shape.
+fn providers_from_wire(wire: &[omp_rpc::LoginProvider]) -> Vec<LoginProvider> {
+    wire.iter()
+        .map(|provider| LoginProvider {
+            id: provider.id.clone(),
+            name: provider.name.clone(),
+            available: provider.available,
+            authenticated: provider.authenticated,
+        })
+        .collect()
+}
+
 /// Arguments a host must never forward to the runtime: they would change how
 /// the process is driven, bypassing this adapter (e.g. another protocol mode or
 /// an interactive UI). Ported from the omp GUI sidecar's deny-list.
@@ -1056,6 +1193,82 @@ fn translate_images(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The stats projection must not silently reorder wire fields: the stats
+    /// come from their own command, so a mix-up surfaces only as wrong numbers.
+    #[test]
+    fn stats_from_wire_keeps_every_field_in_place() {
+        let wire = omp_rpc::SessionStats {
+            session_id: "sess-1".into(),
+            user_messages: 3,
+            assistant_messages: 4,
+            tool_calls: 7,
+            tool_results: 7,
+            total_messages: 14,
+            tokens: omp_rpc::TokenUsage {
+                input: 100,
+                output: 20,
+                cache_read: 300,
+                cache_write: 40,
+                total: 460,
+                reasoning: 5,
+            },
+            premium_requests: 1.5,
+            cost: 0.25,
+            session_file: None,
+            credits: None,
+            aiu: None,
+            routed_models: None,
+            edit_rejections: None,
+            context_usage: Some(omp_rpc::ContextUsage {
+                tokens: 460,
+                context_window: 200_000,
+                percent: 0.23,
+            }),
+        };
+        let stats = stats_from_wire(&wire);
+        assert_eq!(stats.session_id, "sess-1");
+        assert_eq!(stats.user_messages, 3);
+        assert_eq!(stats.assistant_messages, 4);
+        assert_eq!(stats.tool_calls, 7);
+        assert_eq!(stats.tool_results, 7);
+        assert_eq!(stats.total_messages, 14);
+        assert_eq!(stats.input_tokens, 100);
+        assert_eq!(stats.output_tokens, 20);
+        assert_eq!(stats.cache_read_tokens, 300);
+        assert_eq!(stats.cache_write_tokens, 40);
+        assert_eq!(stats.total_tokens, 460);
+        assert_eq!(stats.reasoning_tokens, 5);
+        assert_eq!(stats.premium_requests, 1.5);
+        assert_eq!(stats.cost, 0.25);
+        let context = stats.context.expect("context passes through");
+        assert_eq!(context.context_window, 200_000);
+        assert_eq!(context.percent, 0.23);
+    }
+
+    #[test]
+    fn providers_from_wire_keeps_login_state() {
+        let wire = vec![
+            omp_rpc::LoginProvider {
+                id: "anthropic".into(),
+                name: "Anthropic".into(),
+                available: true,
+                authenticated: false,
+            },
+            omp_rpc::LoginProvider {
+                id: "openai".into(),
+                name: "OpenAI".into(),
+                available: false,
+                authenticated: true,
+            },
+        ];
+        let providers = providers_from_wire(&wire);
+        assert_eq!(providers.len(), 2);
+        assert_eq!(providers[0].id, "anthropic");
+        assert!(!providers[0].authenticated);
+        assert!(providers[1].authenticated);
+        assert!(!providers[1].available);
+    }
 
     #[test]
     fn the_command_uses_rpc_ui_not_rpc() {

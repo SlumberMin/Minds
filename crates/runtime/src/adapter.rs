@@ -5,7 +5,9 @@
 
 use std::sync::mpsc::Receiver;
 
-use crate::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent};
+use crate::domain::{
+    HostCommand, RuntimeDescriptor, RuntimeEvent, RuntimeQuery, RuntimeQueryResult,
+};
 
 /// How hard to stop a runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,15 @@ pub trait RuntimeAdapter: Send {
 
     /// Hand a host command to the runtime.
     fn submit(&self, command: HostCommand) -> Result<(), RuntimeError>;
+
+    /// Ask the runtime a question that needs its answer (a round trip).
+    ///
+    /// The default is `Unsupported` so an adapter only pays for the queries it
+    /// can actually serve; a synthetic test runtime needs none of them.
+    fn query(&self, query: RuntimeQuery) -> Result<RuntimeQueryResult, RuntimeError> {
+        let _ = query;
+        Err(RuntimeError::Unsupported("queries".into()))
+    }
 
     /// Take the event stream. Callable exactly once; later calls return `None`.
     ///

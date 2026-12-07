@@ -10,7 +10,9 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent};
+use minds_runtime::domain::{
+    HostCommand, RuntimeDescriptor, RuntimeEvent, RuntimeQuery, RuntimeQueryResult,
+};
 use minds_runtime::pump::{EventBatch, EventPump, PumpConfig};
 use minds_runtime::slots::{SessionSlots, SlotError};
 use minds_runtime::stuck::StuckDetector;
@@ -47,12 +49,26 @@ impl std::fmt::Display for SessionError {
     }
 }
 
+/// The reply half of a query, boxed so `Control` keeps its `Debug` derive.
+struct QueryJob(
+    RuntimeQuery,
+    Sender<Result<RuntimeQueryResult, minds_runtime::RuntimeError>>,
+);
+
+impl std::fmt::Debug for QueryJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("QueryJob").field(&self.0).finish()
+    }
+}
+
 /// Messages the session owner thread reacts to.
 #[derive(Debug)]
 enum Control {
     Command(HostCommand),
     /// Renderer finished with a batch; lets the pump tighten its cadence.
     Ack(u64),
+    /// A host question to answer through the adapter's query channel.
+    Query(QueryJob),
     Stop(ShutdownMode),
 }
 
@@ -195,6 +211,21 @@ impl SessionManager {
         self.send_control(session_id, Control::Command(command))
     }
 
+    /// Ask the session's runtime a question that needs its answer. Blocks until
+    /// the runtime replies; see `RuntimeAdapter::query` for what is supported.
+    pub fn query(
+        &self,
+        session_id: &str,
+        query: RuntimeQuery,
+    ) -> Result<RuntimeQueryResult, SessionError> {
+        let (reply, answer) = channel();
+        self.send_control(session_id, Control::Query(QueryJob(query, reply)))?;
+        answer
+            .recv_timeout(Duration::from_secs(20))
+            .map_err(|_| SessionError::Runtime("runtime did not answer the query".into()))?
+            .map_err(|error| SessionError::Runtime(error.to_string()))
+    }
+
     pub fn ack(&self, session_id: &str, seq: u64) -> Result<(), SessionError> {
         self.send_control(session_id, Control::Ack(seq))
     }
@@ -268,6 +299,9 @@ fn pump_loop(
                     let _ = adapter.submit(command);
                 }
                 Control::Ack(seq) => pump.ack(seq),
+                Control::Query(job) => {
+                    let _ = job.1.send(adapter.query(job.0));
+                }
                 Control::Stop(mode) => {
                     let _ = adapter.shutdown(mode);
                     break 'session;

@@ -2,6 +2,7 @@ import type { ModelEntry } from "../../../bridge";
 import { formatTokens, modelsByProvider } from "../model/settings-model";
 import { AgentsSection } from "./agents-section";
 import { AppearanceSection } from "./appearance-section";
+import { LoginSection } from "./login-section";
 import { McpSection } from "./mcp-section";
 import { SkillsSection } from "./skills-section";
 
@@ -16,6 +17,7 @@ export function ManagementSections({ models }: { models: ModelEntry[] }) {
 				</h2>
 				<ModelList models={models} />
 			</section>
+			<LoginSection />
 			<McpSection />
 			<SkillsSection />
 			<AgentsSection />

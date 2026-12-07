@@ -7,7 +7,9 @@
 
 use tauri::{AppHandle, Emitter, State};
 
-use minds_runtime::domain::{HostCommand, RuntimeDescriptor};
+use minds_runtime::domain::{
+    HostCommand, RuntimeDescriptor, RuntimeQuery, RuntimeQueryResult,
+};
 use minds_runtime::pump::{EventBatch, PumpConfig};
 use minds_runtime_synthetic::{Clock, EventScript, SyntheticAdapter};
 
@@ -194,6 +196,29 @@ pub fn open_session(
         // answers "not found" — which would surface as an error banner over an
         // empty transcript that is exactly what the user expects.
         if session_exists(&session_id) {
+            // Double-attach guard: the warm process owns nothing itself, so
+            // whatever it reports as held is held by *another* running process
+            // — typically a terminal omp on the same session. Attaching anyway
+            // would let two processes interleave writes. A cold open (no warm
+            // runtime left) cannot probe before its own launch attaches, so
+            // this check covers the warm path only. An adapter without query
+            // support skips the check.
+            match adapter.query(minds_runtime::domain::RuntimeQuery::SessionLease {
+                session_ids: vec![session_id.clone()],
+            }) {
+                Ok(minds_runtime::domain::RuntimeQueryResult::Lease { held, .. })
+                    if held.contains(&session_id) =>
+                {
+                    crate::logging::warn(
+                        "session",
+                        &format!("refusing to open {session_id}: held by another runtime"),
+                    );
+                    return Err(RpcError::from(format!(
+                        "会话 {session_id} 正被另一个运行中的进程占用"
+                    )));
+                }
+                _ => {}
+            }
             let _ = adapter.submit(minds_runtime::domain::HostCommand::SwitchSession {
                 session_id: session_id.clone(),
             });
@@ -340,6 +365,62 @@ pub fn submit_command(
 ) -> Result<(), RpcError> {
     sessions
         .submit(&session_id, command)
+        .map_err(RpcError::from)
+}
+
+/// The runtime's authoritative totals for an open session: message counts,
+/// token sums, cost, and context-window pressure when it knows them.
+#[tauri::command]
+pub fn session_stats(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+) -> Result<minds_runtime::domain::SessionStats, RpcError> {
+    sessions
+        .query(&session_id, RuntimeQuery::SessionStats)
+        .and_then(|answer| match answer {
+            RuntimeQueryResult::Stats(stats) => Ok(stats),
+            _ => Err(SessionError::Runtime("unexpected query answer".into())),
+        })
+        .map_err(RpcError::from)
+}
+
+/// Which of the listed sessions a running runtime process owns, probed through
+/// an open session's process. Ids in `unknown` could not be probed and count
+/// as free.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLeaseDto {
+    pub held: Vec<String>,
+    pub unknown: Vec<String>,
+}
+
+#[tauri::command]
+pub fn check_session_lease(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    targets: Vec<String>,
+) -> Result<SessionLeaseDto, RpcError> {
+    sessions
+        .query(&session_id, RuntimeQuery::SessionLease { session_ids: targets })
+        .and_then(|answer| match answer {
+            RuntimeQueryResult::Lease { held, unknown } => Ok(SessionLeaseDto { held, unknown }),
+            _ => Err(SessionError::Runtime("unexpected query answer".into())),
+        })
+        .map_err(RpcError::from)
+}
+
+/// OAuth-capable providers and their login state, from the runtime itself.
+#[tauri::command]
+pub fn login_providers(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+) -> Result<Vec<minds_runtime::domain::LoginProvider>, RpcError> {
+    sessions
+        .query(&session_id, RuntimeQuery::LoginProviders)
+        .and_then(|answer| match answer {
+            RuntimeQueryResult::LoginProviders(providers) => Ok(providers),
+            _ => Err(SessionError::Runtime("unexpected query answer".into())),
+        })
         .map_err(RpcError::from)
 }
 

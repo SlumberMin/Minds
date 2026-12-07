@@ -312,7 +312,7 @@ export function App() {
 								</div>
 							)}
 							<div className="border-t border-border p-2">
-								<UsagePanel usage={usage} />
+								<UsagePanel usage={usage} sessionId={sessionId ?? undefined} />
 							</div>
 						</aside>
 						<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">

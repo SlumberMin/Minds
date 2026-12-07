@@ -1116,3 +1116,26 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - 桌面真机：切换后确认新会话使用所选模型，且 `model_changed` 让徽章同步；浏览器只能验证下拉渲染与关闭行为。
 - 发布闭环的功能项至此齐备；剩余为行政流程（R1 签名/公证）与 R7 高 DPI、多显示器验收。
+
+## 2026-12-07（晚）：运行时查询契约 + delta 消息过滤
+
+### 完成
+
+- **`RuntimeAdapter::query` 契约扩展**（一次性打通三个请求-响应能力）：
+  - `crates/runtime/src/domain.rs`：新增 `RuntimeQuery`（`SessionStats` / `SessionLease` / `LoginProviders`）、`RuntimeQueryResult`、领域版 `SessionStats`（含 `ContextUsage`）与 `LoginProvider`。
+  - `adapter.rs`：`query` 默认返回 `Unsupported`，合成适配器零成本跳过。
+  - OMP 适配器：查询走独立通道进 worker 线程，用已有的 `Client::call` 应答；15 秒超时防卡死。`stats_from_wire`/`providers_from_wire` 为纯函数，各附字段定位单测。
+  - `SessionManager`：`Control::Query` 经 pump 线程转发；Tauri 命令 `session_stats` / `check_session_lease` / `login_providers`。
+- **双重附加守卫**：`open_session` 在切 warm 进程前先探测 lease——warm 进程自身不持会话，`held` 全是他者（如终端 omp）。关键修正：检查放 `open_with` 会误拒自己的进程，因为重启工厂带 `--session-id` 启动、进程合法持有目标会话；冷开（无 warm）无法在 attach 前探测，属已知边界。
+- **`set_event_filter` delta**：历史回放后向 OMP 请求 `messageUpdates: delta`。已核实 OMP 端投影只裁剪 `message_update` 帧的累积快照、`delta` 增量字段恰是适配器唯一读取的内容，渲染输出不变，长会话流量从 O(消息) 降为 O(更新)。vendored `SetEventFilterCommand` 缺 `messageUpdates` 字段且 vendor 不可改，故在本 crate 实现完整 `Command`（复用 vendor 的 decode）。
+- **前端接线**：`bridge/runtime-query.ts`（严格边界解析 + 5 单测）；用量面板新增「运行时会话」区（权威消息数/累计成本/上下文占用条，带刷新）；设置页新增「登录」区（提供者认证状态，只读——发起 OAuth 需会话内 `open_url`/`input` 面）。
+
+### 发现
+
+- 适配器从不处理 `MessageEnd`：流式补全走 delta patch，回合结束后历史由离线读取覆盖。这解释了为何 delta 模式零成本兼容。
+- `get_session_stats` 与回合事件的 token 口径不同（会话文件全量 vs 中途上报），两者并排展示即可互为校对。
+
+### 下一步
+
+- 桌面真机：确认 delta 模式下长会话流式渲染无回归；统计面板数字与 `omp` CLI 对账。
+- OAuth 发起入口（`HostCommand::Login` 已存在，缺的是设置/向导侧的会话内 UI 面）。

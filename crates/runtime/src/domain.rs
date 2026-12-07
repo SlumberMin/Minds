@@ -378,6 +378,76 @@ pub enum HostCommand {
     },
 }
 
+/// A host question that needs the runtime's own answer.
+///
+/// Unlike [`HostCommand`], which is fire-and-forget, a query is a round trip:
+/// the caller blocks until the runtime answers. Keep this set small — anything
+/// derivable from the session file belongs to the offline readers, not here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RuntimeQuery {
+    /// The runtime's authoritative totals for its attached session.
+    SessionStats,
+    /// Which of these sessions a running process owns, probed without taking
+    /// ownership. Lets the host refuse to double-attach.
+    SessionLease { session_ids: Vec<String> },
+    /// OAuth-capable providers and their login state.
+    LoginProviders,
+}
+
+/// Runtime-reported context-window pressure, when the runtime knows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextUsage {
+    pub tokens: i64,
+    pub context_window: i64,
+    pub percent: f64,
+}
+
+/// The runtime's own account of a session: message counts, token totals, cost.
+///
+/// This is the authoritative source — the turn-by-turn accumulation in the
+/// renderer can only see what the runtime happened to report mid-flight.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStats {
+    pub session_id: String,
+    pub user_messages: i64,
+    pub assistant_messages: i64,
+    pub tool_calls: i64,
+    pub tool_results: i64,
+    pub total_messages: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+    pub cache_write_tokens: i64,
+    pub total_tokens: i64,
+    pub reasoning_tokens: i64,
+    pub premium_requests: f64,
+    pub cost: f64,
+    pub context: Option<ContextUsage>,
+}
+
+/// A provider that can sign in through the browser instead of an API key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginProvider {
+    pub id: String,
+    pub name: String,
+    pub available: bool,
+    pub authenticated: bool,
+}
+
+/// The answer to a [`RuntimeQuery`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum RuntimeQueryResult {
+    Stats(SessionStats),
+    Lease {
+        held: Vec<String>,
+        unknown: Vec<String>,
+    },
+    LoginProviders(Vec<LoginProvider>),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TurnStatus {

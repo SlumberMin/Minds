@@ -47,6 +47,15 @@ export {
 } from "./runtime";
 export { TauriRuntimePort } from "./runtime-port";
 export {
+	type ContextUsageDto,
+	checkSessionLease,
+	type LoginProviderDto,
+	loginProviders,
+	type SessionLeaseDto,
+	type SessionStatsDto,
+	sessionStats,
+} from "./runtime-query";
+export {
 	type BranchNode,
 	type BranchTree,
 	forkSession,
