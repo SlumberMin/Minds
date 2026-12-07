@@ -44,11 +44,14 @@ export {
 } from "./terminal";
 export {
 	addWorkspace,
+	type CheckpointDto,
 	type DirEntryDto,
 	type DirListingDto,
+	listCheckpoints,
 	listWorkspaceDir,
 	listWorkspaces,
 	readWorkspaceFile,
+	restoreCheckpoint,
 	type WorkspaceDto,
 	writeWorkspaceFile,
 } from "./workspace";

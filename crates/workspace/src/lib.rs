@@ -10,6 +10,8 @@
 //! Ported constraints from OMP Studio's `workspace-files.ts`: relative paths
 //! only, no `..`, no absolute paths, entry-count cap, and ignored directories.
 
+pub mod checkpoints;
+
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 

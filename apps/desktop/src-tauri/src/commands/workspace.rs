@@ -108,15 +108,82 @@ pub fn read_workspace_file(
     Ok(registry.read_file(&workspace_id, &path, MAX_READ_BYTES)?)
 }
 
-/// Replace a file's text. The size limit is the caller's editor, not this
-/// boundary: a save is always the size of what the user was editing.
+/// Replace a file's text, snapshotting the previous contents first.
+///
+/// The snapshot is taken here rather than in the editor so it covers every
+/// writer: a save from the UI, and any future caller of the same command.
 #[tauri::command]
 pub fn write_workspace_file(
+    app: tauri::AppHandle,
     registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
     workspace_id: String,
     path: String,
     text: String,
 ) -> Result<(), WorkspaceRpcError> {
+    let previous = {
+        let registry = registry.lock().expect("workspace registry lock");
+        const MAX_SNAPSHOT_BYTES: u64 = 2 * 1024 * 1024;
+        // A read failure means the file vanished; the write below will report it.
+        registry
+            .read_file(&workspace_id, &path, MAX_SNAPSHOT_BYTES)
+            .ok()
+    };
+    if let (Some(previous), Ok(directory)) = (previous, app.path().app_data_dir()) {
+        let store = minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+        // A failed snapshot must not stop the save the user asked for.
+        let _ = store.record(&path, previous.as_bytes());
+    }
+
+    let registry = registry.lock().expect("workspace registry lock");
+    Ok(registry.write_file(&workspace_id, &path, &text)?)
+}
+
+/// Checkpoints recorded for one workspace file, newest first.
+#[tauri::command]
+pub fn list_checkpoints(
+    app: tauri::AppHandle,
+    path: String,
+) -> Vec<minds_workspace::checkpoints::Checkpoint> {
+    let Ok(directory) = app.path().app_data_dir() else {
+        return Vec::new();
+    };
+    minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints")).for_path(&path)
+}
+
+/// Restore one checkpoint, snapshotting the current contents first.
+///
+/// Restoring is itself undoable: the state being replaced becomes a checkpoint,
+/// so a mistaken restore is one click away from being undone.
+#[tauri::command]
+pub fn restore_checkpoint(
+    app: tauri::AppHandle,
+    registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    path: String,
+    checkpoint_id: u64,
+) -> Result<(), WorkspaceRpcError> {
+    let directory = app.path().app_data_dir().map_err(|error| WorkspaceRpcError {
+        code: "io".into(),
+        message: error.to_string(),
+    })?;
+    let store = minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+    let contents = store.contents(checkpoint_id).ok_or_else(|| WorkspaceRpcError {
+        code: "unknown-checkpoint".into(),
+        message: "no such checkpoint".into(),
+    })?;
+    let text = String::from_utf8(contents).map_err(|_| WorkspaceRpcError {
+        code: "invalid-checkpoint".into(),
+        message: "checkpoint is not valid UTF-8".into(),
+    })?;
+
+    // Snapshot what is being replaced, so the restore can be undone too.
+    {
+        let registry = registry.lock().expect("workspace registry lock");
+        if let Ok(current) = registry.read_file(&workspace_id, &path, 2 * 1024 * 1024) {
+            let _ = store.record(&path, current.as_bytes());
+        }
+    }
+
     let registry = registry.lock().expect("workspace registry lock");
     Ok(registry.write_file(&workspace_id, &path, &text)?)
 }

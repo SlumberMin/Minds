@@ -102,6 +102,8 @@ pub fn run() {
             commands::workspace::list_workspace_dir,
             commands::workspace::read_workspace_file,
             commands::workspace::write_workspace_file,
+            commands::workspace::list_checkpoints,
+            commands::workspace::restore_checkpoint,
             commands::git::git_status,
             commands::git::git_worktrees,
             commands::git::git_diff,

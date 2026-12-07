@@ -93,6 +93,14 @@ function asString(record: Record<string, unknown>, key: string, path: string): s
 	return field;
 }
 
+function asNumber(record: Record<string, unknown>, key: string, path: string): number {
+	const field = record[key];
+	if (typeof field !== "number" || !Number.isFinite(field)) {
+		throw new Error(`${path}.${key}: expected a number`);
+	}
+	return field;
+}
+
 function parseWorkspace(value: unknown, path: string): WorkspaceDto {
 	const record = asObject(value, path);
 	return { id: asString(record, "id", path), name: asString(record, "name", path) };
@@ -123,4 +131,41 @@ function parseListing(value: unknown, path: string): DirListingDto {
 		entries: entries.map((entry, index) => parseEntry(entry, `${path}.entries[${index}]`)),
 		truncated: record.truncated === true,
 	};
+}
+
+/** Mirror of `Checkpoint` in crates/workspace/src/checkpoints.rs. */
+export interface CheckpointDto {
+	id: number;
+	path: string;
+	takenAt: number;
+	bytes: number;
+}
+
+/** Snapshots recorded for one file, newest first. */
+export async function listCheckpoints(path: string): Promise<CheckpointDto[]> {
+	const raw = await call<unknown>("list_checkpoints", { path });
+	if (!Array.isArray(raw)) throw new Error("checkpoints: expected an array");
+	return raw.map((entry, index) => {
+		const record = asObject(entry, `checkpoints[${index}]`);
+		return {
+			id: asNumber(record, "id", `checkpoints[${index}]`),
+			path: asString(record, "path", `checkpoints[${index}]`),
+			takenAt: asNumber(record, "takenAt", `checkpoints[${index}]`),
+			bytes: asNumber(record, "bytes", `checkpoints[${index}]`),
+		};
+	});
+}
+
+/**
+ * Restore a snapshot.
+ *
+ * The restore itself records a checkpoint, so a mistaken undo is one click from
+ * being undone.
+ */
+export async function restoreCheckpoint(
+	workspaceId: string,
+	path: string,
+	checkpointId: number,
+): Promise<void> {
+	await call<void>("restore_checkpoint", { workspaceId, path, checkpointId });
 }

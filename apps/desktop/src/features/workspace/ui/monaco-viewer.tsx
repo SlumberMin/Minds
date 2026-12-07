@@ -1,7 +1,12 @@
 import { useThemeStore } from "@minds/ui";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import { useEffect, useState } from "react";
-import { readWorkspaceFile, writeWorkspaceFile } from "../../../bridge";
+import {
+	listCheckpoints,
+	readWorkspaceFile,
+	restoreCheckpoint,
+	writeWorkspaceFile,
+} from "../../../bridge";
 import {
 	canSave,
 	failed,
@@ -24,6 +29,13 @@ interface MonacoViewerProps {
 	path: string | null;
 }
 
+interface CheckpointDto {
+	id: number;
+	path: string;
+	takenAt: number;
+	bytes: number;
+}
+
 type State =
 	| { phase: "empty" }
 	| { phase: "loading" }
@@ -40,6 +52,8 @@ type State =
 export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 	const [state, setState] = useState<State>({ phase: "empty" });
 	const [save, setSave] = useState<SaveState>(initialSaveState);
+	const [history, setHistory] = useState<CheckpointDto[]>([]);
+	const [showHistory, setShowHistory] = useState(false);
 	const mode = useThemeStore((store) => store.mode);
 
 	/** Push the editor contents into the model. */
@@ -63,6 +77,32 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 	};
 
 	const dirty = isDirty(save);
+
+	/** Snapshots are read on demand: most visits to a file never open them. */
+	const openHistory = async (): Promise<void> => {
+		if (!path) return;
+		setShowHistory((current) => !current);
+		try {
+			setHistory(await listCheckpoints(path));
+		} catch {
+			// A missing history is not an error worth a banner.
+			setHistory([]);
+		}
+	};
+
+	/** Restore one snapshot, then re-read the file. */
+	const restore = async (checkpointId: number): Promise<void> => {
+		if (!path) return;
+		try {
+			await restoreCheckpoint(workspaceId, path, checkpointId);
+			const text = await readWorkspaceFile(workspaceId, path);
+			setState({ phase: "ready", text });
+			setSave({ draft: text, saved: text, phase: "idle", error: null });
+			setHistory(await listCheckpoints(path));
+		} catch (error) {
+			setSave((current) => failed(current, error instanceof Error ? error.message : String(error)));
+		}
+	};
 
 	useEffect(() => {
 		if (!path) {
@@ -159,6 +199,15 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 				<span className="ml-auto shrink-0 text-2xs text-muted-foreground">{saveLabel(save)}</span>
 				<button
 					type="button"
+					aria-pressed={showHistory}
+					title="查看保存前的版本"
+					className="shrink-0 rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent"
+					onClick={() => void openHistory()}
+				>
+					历史
+				</button>
+				<button
+					type="button"
 					disabled={!canSave(save)}
 					title="保存 (Ctrl+S)"
 					className="shrink-0 rounded-md bg-primary px-2 py-0.5 text-2xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
@@ -171,6 +220,35 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 				<p role="alert" className="border-b border-destructive/40 px-3 py-1 text-2xs">
 					{save.error}
 				</p>
+			)}
+			{showHistory && (
+				<div className="max-h-40 shrink-0 overflow-y-auto border-b border-border px-3 py-1.5">
+					{history.length === 0 ? (
+						<p className="text-2xs text-muted-foreground">
+							还没有保存记录。每次保存前都会自动留一份。
+						</p>
+					) : (
+						<ul className="space-y-0.5">
+							{history.map((entry) => (
+								<li key={entry.id} className="flex items-baseline gap-2 text-2xs">
+									<span className="w-32 shrink-0 text-muted-foreground">
+										{new Date(entry.takenAt * 1000).toLocaleString()}
+									</span>
+									<span className="w-16 shrink-0 text-muted-foreground">
+										{formatBytes(entry.bytes)}
+									</span>
+									<button
+										type="button"
+										className="rounded-md px-1.5 py-0.5 hover:bg-accent"
+										onClick={() => void restore(entry.id)}
+									>
+										恢复
+									</button>
+								</li>
+							))}
+						</ul>
+					)}
+				</div>
 			)}
 			<div className="min-h-0 flex-1">
 				<Editor
@@ -185,4 +263,11 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 			</div>
 		</div>
 	);
+}
+
+/** A byte count a person can read at a glance. */
+function formatBytes(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
