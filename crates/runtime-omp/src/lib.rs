@@ -193,6 +193,8 @@ impl OmpAdapter {
 
         let descriptor = OmpLaunch::descriptor(version);
         let worker_descriptor = descriptor.clone();
+        // Echoed back on `bound` before the runtime reports its own id.
+        let requested_session = launch.session_id.clone().unwrap_or_default();
         let worker = std::thread::Builder::new()
             .name("omp-runtime".into())
             .spawn(move || {
@@ -238,7 +240,7 @@ impl OmpAdapter {
                         // OMP only accepts a lowercase UUID on `--session-id`
                         // and the host's ids are opaque strings, so the bind is
                         // announced from what the runtime itself reports.
-                        announce_bound(&client, &event_tx);
+                        announce_bound(&client, &event_tx, &requested_session);
                         run_session(
                             client,
                             frames,
@@ -317,20 +319,32 @@ impl Drop for OmpAdapter {
 /// Tell the host which session it is actually attached to.
 ///
 /// The domain contract has a `bound` event precisely so the UI can leave its
-/// "connecting" state and show the runtime's own id/title. OMP reports both in
-/// `get_state`; when the call fails the bind is still announced with the empty
-/// id, because a missing event would leave the conversation stuck.
-fn announce_bound(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>) {
-    let state = client.call(&omp_rpc::GetStateCommand {});
-    let (session_id, title) = match &state {
-        Ok(state) => (state.session_id.clone(), state.session_name.clone()),
-        Err(_) => (String::new(), None),
-    };
+/// "connecting" state. It carries the runtime's own id, which only `get_state`
+/// knows, but waiting for that round trip before announcing anything would put
+/// a needless ~150 ms in front of the first paint. So the bind goes out at
+/// once with the id the host asked for, and the real one — plus any title —
+/// follows when `get_state` answers. A failure still leaves the view usable,
+/// because the first event already moved it out of "connecting".
+fn announce_bound(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>, requested: &str) {
     let _ = events.send(RuntimeEvent::Bound {
         session: minds_runtime::domain::SessionRef {
-            session_id,
+            session_id: requested.to_string(),
             cwd: None,
-            title,
+            title: None,
+        },
+    });
+    let Ok(state) = client.call(&omp_rpc::GetStateCommand {}) else {
+        return;
+    };
+    if state.session_id.is_empty() || state.session_id == requested && state.session_name.is_none()
+    {
+        return;
+    }
+    let _ = events.send(RuntimeEvent::Bound {
+        session: minds_runtime::domain::SessionRef {
+            session_id: state.session_id,
+            cwd: None,
+            title: state.session_name,
         },
     });
 }
