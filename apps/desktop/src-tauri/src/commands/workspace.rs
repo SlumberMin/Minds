@@ -92,3 +92,51 @@ pub fn read_workspace_file(
     let registry = registry.lock().expect("workspace registry lock");
     Ok(registry.read_file(&workspace_id, &path, MAX_READ_BYTES)?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use minds_workspace::WorkspaceRegistry;
+
+    /// The command surface must keep working end to end over a real directory,
+    /// since the renderer only ever talks to these functions.
+    #[test]
+    fn a_workspace_round_trip_reads_a_real_file() {
+        let dir = std::env::temp_dir().join(format!("minds-ws-cmd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).expect("temp dir");
+        std::fs::write(dir.join("hello.txt"), "hi").expect("write");
+
+        let mut registry = WorkspaceRegistry::new();
+        let workspace = registry.add(&dir).expect("add");
+        assert!(workspace.name.contains("minds-ws-cmd"));
+        // The DTO must not contain the absolute path.
+        let dto: WorkspaceDto = workspace.into();
+        assert!(!dto.id.contains(':'), "id must be opaque: {}", dto.id);
+        assert!(!dto.name.contains(':'), "name must not be a path: {}", dto.name);
+
+        let listing = registry.list_dir(&dto.id, "").expect("list");
+        assert!(listing.entries.iter().any(|entry| entry.name == "hello.txt"));
+        assert!(listing.entries.iter().all(|entry| !entry.path.contains(':')));
+
+        let text = registry.read_file(&dto.id, "hello.txt", 1024).expect("read");
+        assert_eq!(text, "hi");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_escape_attempt_surfaces_as_a_coded_error() {
+        let dir = std::env::temp_dir().join(format!("minds-ws-esc-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut registry = WorkspaceRegistry::new();
+        let workspace = registry.add(&dir).expect("add");
+
+        let error = registry
+            .read_file(&workspace.id, "../../etc/passwd", 1024)
+            .expect_err("must refuse");
+        let rpc: WorkspaceRpcError = error.into();
+        assert_eq!(rpc.code, "path-escapes", "the UI branches on this code");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

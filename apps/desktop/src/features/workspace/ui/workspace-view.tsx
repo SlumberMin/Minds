@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauriHost, listWorkspaces, type WorkspaceDto } from "../../../bridge";
 import { FileTree } from "./file-tree";
-import { FileViewer } from "./file-viewer";
+import { MonacoViewer } from "./monaco-viewer";
 
 /**
  * Workspace view: a tree on the left, the selected file on the right.
@@ -78,7 +78,7 @@ export function WorkspaceView() {
 			</aside>
 			<main className="flex min-h-0 min-w-0 flex-1 flex-col">
 				{active ? (
-					<FileViewer workspaceId={active.id} path={openFile} />
+					<MonacoViewer workspaceId={active.id} path={openFile} />
 				) : (
 					<p className="m-auto text-2xs text-muted-foreground">选择一个工作区。</p>
 				)}
