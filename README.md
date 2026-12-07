@@ -52,13 +52,28 @@ scripts/          仓库脚本
 ```sh
 bun install                 # 安装依赖
 bun run dev                 # 启动开发模式（Vite + Tauri）
-bun run check               # typecheck + lint + 前端测试
+bun run dev:web             # 只跑浏览器预览（无需 Rust / Tauri，见下）
+bun run check               # typecheck + lint + 前端测试 + 设计门禁
 bun run check:rust          # cargo fmt --check + clippy
 bun run test:rust           # Rust 单测
 bun run check:all           # 以上全部
 ```
 
 > 运行真实的 Agent 需要系统里安装 OMP Runtime：`irm https://omp.sh/install.ps1 | iex`（Windows）或见 [omp.sh](https://omp.sh)。
+
+### 浏览器预览
+
+`bun run dev:web` 在普通浏览器里跑完整的对话界面，使用内置的**合成 Runtime** ——
+不需要 OMP、不需要凭证、不需要模型。它回放的剧本与 Rust 契约测试是同一批文件
+（`packages/runtime-contract/fixtures/`），所以 UI 行为在浏览器和桌面端一致。
+
+| URL 参数               | 作用                                                                |
+| ---------------------- | ------------------------------------------------------------------- |
+| `?script=interactions` | 换成覆盖全部交互卡片的剧本（input / editor / ask / form / confirm） |
+| `?runtime=missing`     | 让首次启动向导走"未安装 Runtime"分支，演示安装引导                  |
+
+首次打开会进入四步设置向导；完成标记存在 `localStorage` 的 `minds.setup.completed`，
+清掉它即可重新走一遍。
 
 ## 许可证
 

@@ -14,34 +14,42 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 
 ## Colors
 
-| Token                      | Value                       | Use                     |
-| -------------------------- | --------------------------- | ----------------------- |
-| `--background`             | `oklch(0.985 0 0)`          | 应用底色                |
-| `--foreground`             | `oklch(0.185 0 0)`          | 主文字                  |
-| `--card`                   | `oklch(1 0 0)`              | 卡片表面                |
-| `--card-foreground`        | `oklch(0.185 0 0)`          | 卡片文字                |
-| `--popover`                | `oklch(1 0 0)`              | 浮层表面                |
-| `--popover-foreground`     | `oklch(0.185 0 0)`          | 浮层文字                |
-| `--primary`                | `oklch(0.235 0 0)`          | 主操作（近黑）          |
-| `--primary-foreground`     | `oklch(0.985 0 0)`          | 主操作文字              |
-| `--secondary`              | `oklch(0.955 0 0)`          | 次要表面                |
-| `--secondary-foreground`   | `oklch(0.235 0 0)`          | 次要文字                |
-| `--muted`                  | `oklch(0.955 0 0)`          | 弱化表面                |
-| `--muted-foreground`       | `oklch(0.48 0 0)`           | 弱化文字（不低于 AA）   |
-| `--accent`                 | `oklch(0.94 0 0)`           | 悬停/选中表面           |
-| `--accent-foreground`      | `oklch(0.235 0 0)`          | 悬停/选中文字           |
-| `--destructive`            | `oklch(0.577 0.245 27.325)` | 危险操作                |
-| `--destructive-foreground` | `oklch(0.985 0 0)`          | 危险操作文字            |
-| `--border`                 | `oklch(0.9 0 0)`            | 描边                    |
-| `--input`                  | `oklch(0.9 0 0)`            | 输入框描边              |
-| `--ring`                   | `oklch(0.55 0 0)`           | 焦点环                  |
-| `--selection`              | `oklch(0.235 0 0 / 0.12)`   | 文本选中                |
-| `--code-bg`                | `oklch(0.955 0 0)`          | 代码块底色              |
-| `--surface-nav`            | `oklch(0.985 0 0)`          | 玻璃-导航层（实色兜底） |
-| `--surface-float`          | `oklch(1 0 0)`              | 玻璃-浮层（实色兜底）   |
-| `--surface-modal`          | `oklch(0.985 0 0)`          | 玻璃-模态（实色兜底）   |
-| `--glass-edge`             | `oklch(0% 0 0 / 0.08)`      | 玻璃边缘高光            |
-| `--glass-shadow`           | `oklch(20% 0 0 / 0.1)`      | 玻璃投影                |
+| Token                          | Value                       | Use                     |
+| ------------------------------ | --------------------------- | ----------------------- |
+| `--background`                 | `oklch(0.985 0 0)`          | 应用底色                |
+| `--foreground`                 | `oklch(0.185 0 0)`          | 主文字                  |
+| `--card`                       | `oklch(1 0 0)`              | 卡片表面                |
+| `--card-foreground`            | `oklch(0.185 0 0)`          | 卡片文字                |
+| `--popover`                    | `oklch(1 0 0)`              | 浮层表面                |
+| `--popover-foreground`         | `oklch(0.185 0 0)`          | 浮层文字                |
+| `--primary`                    | `oklch(0.235 0 0)`          | 主操作（近黑）          |
+| `--primary-foreground`         | `oklch(0.985 0 0)`          | 主操作文字              |
+| `--secondary`                  | `oklch(0.955 0 0)`          | 次要表面                |
+| `--secondary-foreground`       | `oklch(0.235 0 0)`          | 次要文字                |
+| `--muted`                      | `oklch(0.955 0 0)`          | 弱化表面                |
+| `--muted-foreground`           | `oklch(0.48 0 0)`           | 弱化文字（不低于 AA）   |
+| `--accent`                     | `oklch(0.94 0 0)`           | 悬停/选中表面           |
+| `--accent-foreground`          | `oklch(0.235 0 0)`          | 悬停/选中文字           |
+| `--destructive`                | `oklch(0.577 0.245 27.325)` | 危险操作                |
+| `--destructive-foreground`     | `oklch(0.985 0 0)`          | 危险操作文字            |
+| `--border`                     | `oklch(0.9 0 0)`            | 描边                    |
+| `--input`                      | `oklch(0.9 0 0)`            | 输入框描边              |
+| `--ring`                       | `oklch(0.55 0 0)`           | 焦点环                  |
+| `--selection`                  | `oklch(0.235 0 0 / 0.12)`   | 文本选中                |
+| `--code-bg`                    | `oklch(0.955 0 0)`          | 代码块底色              |
+| `--surface-nav`                | `oklch(0.985 0 0)`          | 玻璃-导航层（实色兜底） |
+| `--surface-float`              | `oklch(1 0 0)`              | 玻璃-浮层（实色兜底）   |
+| `--surface-modal`              | `oklch(0.985 0 0)`          | 玻璃-模态（实色兜底）   |
+| `--glass-edge`                 | `oklch(0% 0 0 / 0.08)`      | 玻璃边缘高光            |
+| `--glass-shadow`               | `oklch(20% 0 0 / 0.1)`      | 玻璃投影                |
+| `--sidebar`                    | `oklch(0.975 0 0)`          | 侧栏表面                |
+| `--sidebar-foreground`         | `oklch(0.185 0 0)`          | 侧栏文字                |
+| `--sidebar-primary`            | `oklch(0.235 0 0)`          | 侧栏主操作              |
+| `--sidebar-primary-foreground` | `oklch(0.985 0 0)`          | 侧栏主操作文字          |
+| `--sidebar-accent`             | `oklch(0.94 0 0)`           | 侧栏悬停/选中表面       |
+| `--sidebar-accent-foreground`  | `oklch(0.235 0 0)`          | 侧栏悬停/选中文字       |
+| `--sidebar-border`             | `oklch(0.9 0 0)`            | 侧栏描边                |
+| `--sidebar-ring`               | `oklch(0.55 0 0)`           | 侧栏焦点环              |
 
 ## Fonts
 
@@ -80,3 +88,4 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 - Use these tokens only. Where a token is a CSS custom property, define it in `:root` and reference it as `var(--name)`.
 - Dark mode overrides live in `.dark` in `theme.css`; 不要在本文件里写 Dark 值，避免双源。
 - 品牌决策（2026-12-07）：保持单色，不引入品牌强调色。强调手段见 `docs/design/README.md` §4.1；`--destructive` 是唯一常驻的有色相 token。
+- **未决冲突（2026-12-07 记录）**：`theme.css` 里的 `--chart-1`…`--chart-5` 仍带色相，而单色决策禁止品牌强调色。这批 token 目前没有任何消费者。做用量图表（Phase 4.7）前必须先定：要么改为灰阶梯度，要么在 ADR 中为"数据可视化允许色相"开一个明确的例外。两个 lint 脚本都暂时跳过它们，避免在决策前把它们当成既成事实。

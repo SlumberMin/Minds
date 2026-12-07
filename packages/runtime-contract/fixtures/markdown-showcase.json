@@ -1,0 +1,75 @@
+{
+	"name": "markdown-showcase",
+	"description": "Streams a reply exercising every supported Markdown construct, including a mid-stream code fence and a table.",
+	"runtime": {
+		"id": "synthetic:markdown",
+		"kind": "custom",
+		"displayName": "Synthetic Markdown Runtime",
+		"version": "0.1.0",
+		"source": "synthetic",
+		"capabilities": {
+			"streaming": true,
+			"toolCalls": false,
+			"interrupt": true,
+			"uiRequests": false,
+			"approvals": false,
+			"sessionList": false,
+			"subagents": false,
+			"modelSwitch": false
+		}
+	},
+	"steps": [
+		{
+			"kind": "emit",
+			"event": {
+				"type": "bound",
+				"session": { "sessionId": "markdown-session", "cwd": null, "title": "Markdown 演示" }
+			}
+		},
+		{ "kind": "expect", "match": { "kind": "prompt", "textContains": null } },
+		{ "kind": "emit", "event": { "type": "turn-started", "turnId": "t1" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "message-updated",
+				"messageId": "m1",
+				"role": "assistant",
+				"patch": {
+					"appendText": "## 结果\n\n这是**粗体**、*斜体*、~~删除线~~ 与 `inline code`。\n\n"
+				}
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "message-updated",
+				"messageId": "m1",
+				"role": "assistant",
+				"patch": { "appendText": "- 第一项\n- 第二项\n\n" }
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "message-updated",
+				"messageId": "m1",
+				"role": "assistant",
+				"patch": { "appendText": "```ts\nconst answer = 42;\n```\n\n" }
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "message-updated",
+				"messageId": "m1",
+				"role": "assistant",
+				"patch": {
+					"appendText": "| 名称 | 值 |\n| :-- | --: |\n| 版本 | 0.1.0 |\n\n链接在[这里](https://example.com)。",
+					"status": "complete"
+				}
+			}
+		},
+		{ "kind": "emit", "event": { "type": "turn-yielded", "turnId": "t1", "status": "completed" } },
+		{ "kind": "emit", "event": { "type": "session-settled" } }
+	]
+}

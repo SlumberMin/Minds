@@ -1,0 +1,100 @@
+import { useEffect } from "react";
+import type { SessionSummaryDto } from "../../../bridge";
+import { cwdLabel, formatSessionTime, useSessionListStore } from "../model/session-list-store";
+
+interface SessionListProps {
+	/** Session currently open, highlighted in the list. */
+	activeId: string | null;
+	/** Receives the whole row: the runtime needs the session's cwd to find it. */
+	onOpen: (session: SessionSummaryDto) => void;
+}
+
+/**
+ * Read-only list of sessions the runtime has on disk.
+ *
+ * Rows are not editable and not deletable: the index is a viewer over files
+ * Minds does not own. A session with unreadable lines is shown as degraded
+ * rather than hidden, so a corrupt file is visible instead of silently absent.
+ */
+export function SessionList({ activeId, onOpen }: SessionListProps) {
+	const phase = useSessionListStore((state) => state.phase);
+	const sessions = useSessionListStore((state) => state.sessions);
+	const error = useSessionListStore((state) => state.error);
+	const load = useSessionListStore((state) => state.load);
+
+	useEffect(() => {
+		void load();
+	}, [load]);
+
+	if (phase === "loading" || phase === "idle") {
+		return (
+			<div className="px-3 py-2" aria-busy="true">
+				<span className="text-2xs text-muted-foreground">正在读取会话…</span>
+			</div>
+		);
+	}
+
+	if (phase === "error") {
+		return (
+			<div className="px-3 py-2">
+				<p role="alert" className="text-2xs text-destructive">
+					会话列表读取失败：{error}
+				</p>
+				<button
+					type="button"
+					className="mt-1.5 rounded-md border border-border px-2 py-1 text-2xs hover:bg-accent"
+					onClick={() => void load()}
+				>
+					重试
+				</button>
+			</div>
+		);
+	}
+
+	if (sessions.length === 0) {
+		return (
+			<div className="px-3 py-2">
+				<p className="text-2xs text-muted-foreground">还没有会话。发出第一条消息后会出现在这里。</p>
+			</div>
+		);
+	}
+
+	return (
+		<ul className="flex flex-col gap-0.5 px-2" aria-label="会话列表">
+			{sessions.map((session) => {
+				const active = session.id === activeId;
+				return (
+					<li key={session.id}>
+						<button
+							type="button"
+							aria-current={active ? "true" : undefined}
+							className={
+								active
+									? "w-full rounded-md border border-border bg-accent px-2 py-1.5 text-left"
+									: "w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
+							}
+							onClick={() => onOpen(session)}
+						>
+							<span className="flex items-baseline gap-1.5">
+								<span className="truncate text-xs">{session.title}</span>
+								{session.degraded && (
+									<span
+										className="shrink-0 text-2xs text-destructive"
+										title={`${session.malformedLines} 行无法解析`}
+									>
+										损坏
+									</span>
+								)}
+							</span>
+							<span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
+								<span className="truncate font-mono">{cwdLabel(session.cwd)}</span>
+								<span aria-hidden="true">·</span>
+								<span className="shrink-0">{formatSessionTime(session.timestamp)}</span>
+							</span>
+						</button>
+					</li>
+				);
+			})}
+		</ul>
+	);
+}

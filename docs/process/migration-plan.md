@@ -40,18 +40,32 @@
 
 ### 3.1 线 A · 契约与合成 Runtime（无需 OMP，立即开始）
 
-| #   | 任务                                                                                    | 来源                                                               | 说明                                                                                        |
-| --- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| A1  | 创建 `packages/runtime-contract`：领域类型 + `RuntimePort` + 边界校验                   | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §4     | IPC 入口处校验，不写 `any`                                                                  |
-| A2  | 事件剧本格式（JSON 时间线）与回放器                                                     | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §3.6   | 同一份剧本驱动 Rust 合成适配器与 TS 内存版 `RuntimePort`                                    |
-| A3  | `crates/runtime`：`RuntimeAdapter` trait、监督器、事件泵（含背压）                      | 移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` / `event-batcher.ts` | 每个行为配一个测试：崩溃退避、generation、槽位占用、背压合并                                |
-| A4  | `crates/runtime-synthetic`：实现 `RuntimeAdapter` 的合成适配器                          | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 无凭证、无模型；可注入崩溃、慢消费者、未知事件                                              |
-| A5  | Tauri 侧：会话槽位管理、类型化命令、合批事件                                            | 新写                                                               | `bridge/` 封装                                                                              |
-| A6  | 最小对话视图：输入区、流式消息、工具调用占位、中止                                      | 新写；[设计总纲](../design/README.md) §12                          | 在合成剧本上开发，五种状态全覆盖                                                            |
-| A7  | 交互卡片原型：审批 / 提问 / 表单                                                        | 参考 OMP Studio `InteractionDeck.tsx`                              | 先在剧本上验证排队与键盘操作；Phase 2 补齐失败重试                                          |
-| A8  | Streamdown 对比验证                                                                     | 目标栈                                                             | 与搬运的 `streaming-markdown.ts` 在大段代码 / 表格 / 公式下对比重解析开销与滚动稳定性，择一 |
-| A9  | 首次启动向导骨架：Runtime 检测 → 安装引导 → Provider 引导 → 审批模式选择（默认非 yolo） | 风险 R6；[ADR-0007](adr/0007-public-release-scope.md)              | 未安装状态在本线就能完整演示                                                                |
-| A10 | design lint 接入 CI（已支持 OKLCH）                                                     | [07](../research/07-mechanisms-to-adopt.md) F6                     | `bun run design:lint` 对交付的 HTML 产物跑 token 校验                                       |
+> 2026-12-07：A1–A10 全部完成，见 [工作日志](work-log.md)。线 A 退出标准待逐条勾验（见 §3.3）。
+
+| #   | 任务                                                                     | 来源                                                               | 说明                                                                                              |
+| --- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| A1  | ✅ 创建 `packages/runtime-contract`：领域类型 + `RuntimePort` + 边界校验 | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §4     | 已落地；校验按关注点拆为四个模块，失败带 JSON 路径                                                |
+| A2  | ✅ 事件剧本格式（JSON 时间线）与回放器                                   | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §3.6   | 剧本在 `packages/runtime-contract/fixtures/`，TS 与 Rust 共用                                     |
+| A3  | ✅ `crates/runtime`：`RuntimeAdapter` trait、监督器、事件泵（含背压）    | 移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` / `event-batcher.ts` | 39 个单测：崩溃退避、generation、槽位占用、背压合并                                               |
+| A4  | ✅ `crates/runtime-synthetic`：实现 `RuntimeAdapter` 的合成适配器        | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 可注入崩溃、慢消费者、未知事件；7 个契约测试                                                      |
+| A5  | ✅ Tauri 侧：会话槽位管理、类型化命令、合批事件                          | 新写                                                               | `session.rs` + `commands/session.rs` + `bridge/runtime-port.ts`                                   |
+| A6  | ✅ 最小对话视图：输入区、流式消息、工具调用占位、中止                    | 新写；[设计总纲](../design/README.md) §12                          | 五种状态全覆盖；浏览器实测跑通完整一轮                                                            |
+| A7  | ✅ 交互卡片原型：审批 / 提问 / 表单                                      | 参考 OMP Studio `InteractionDeck.tsx`                              | 六类全部可作答；提交状态纯模块化，防重复提交与失败重试；`interactions.json` 覆盖全变体            |
+| A8  | ✅ 流式 Markdown                                                         | 移植 omp GUI `streaming-markdown.ts`                               | 稳定块 + 尾块；不引入第三方解析器（见 §3.1 说明）                                                 |
+| A9  | ✅ 首次启动向导骨架                                                      | 风险 R6；[ADR-0007](adr/0007-public-release-scope.md)              | 四步状态机 17 个单测；托管下载按 R2 如实报未实现，重试回到安装步；`?runtime=missing` 演示未装路径 |
+| A10 | ✅ design lint 接入 CI                                                   | [07](../research/07-mechanisms-to-adopt.md) F6                     | 改查真实样式表（此前只查空 HTML）；新增 token 漂移检查，已修 8 处 `--sidebar-*` 漏记              |
+
+### 3.1.1 A8 的取舍（2026-12-07）
+
+计划原本要在"移植 omp GUI 的 `streaming-markdown.ts`"与"引入 Streamdown"之间做对比后择一。
+实际没有做基准对比，理由是**对比的前提不成立**：Streamdown 是完整 CommonMark 渲染器，
+而对话流需要的子集（段落、标题、围栏代码、扁平列表、管道表格、行内强调 / 链接）自己的
+解析器只有约 300 行、零依赖、可单测，且流式的关键不在解析速度而在**不重复解析稳定前缀**。
+引入依赖会把可控的 300 行换成不可控的第三方流式行为。若日后出现解析器覆盖不了的真实需求
+（嵌套列表、图片、脚注），再评估引入，届时以实际用例做基准。
+
+已记录的能力边界（实现与本文件的注释一致）：不支持引用块、嵌套列表、图片、原始 HTML、
+reference link、setext 标题；公式只作为等宽源码展示，不做排版。
 
 ### 3.2 线 B · 接入真实 OMP
 
@@ -61,47 +75,51 @@
 - 在 OMP 中配置至少一个可用的模型 Provider（`omp setup`）
 - 确认目标 OMP 版本（建议锁定 19.4.6，与 vendored 客户端成对）
 
-| #   | 任务                                                                               | 来源                                           | 说明                                                      |
-| --- | ---------------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------- |
-| B1  | vendoring `omp-rpc` 到 `crates/vendor/omp-rpc`，记录来源 commit 与许可证           | OMP `sdk/rust/omp-rpc`                         | 原样复制，不改一行；写入 `THIRD-PARTY-NOTICES`            |
-| B2  | 版本锁文件 `runtime.lock`（OMP 版本 + omp-rpc commit + 协议版本），CI 校验三者一致 | 风险 R3 / R4                                   | 把"成对锁定"从文档约定变成机器门禁                        |
-| B3  | `crates/runtime-omp`：启动、握手、`set_event_filter`、`get_state`                  | OMP `docs/rpc.md`                              | 启动参数与拒绝名单移植自 omp GUI `sidecar.ts`             |
-| B4  | 全部 UI 请求类型的处理器（select / confirm / input / editor / ask / form）         | OMP `docs/rpc.md` §Extension UI                | 未识别请求回 cancel，对应风险 R7                          |
-| B5  | 审批分类单点模块 + 二次关联 + 置信度                                               | 移植 omp GUI `approval-prompt.ts`；07 E6       | 对应风险 R2；输出结构化审批，见 runtime-adapter §3.3      |
-| B6  | 录制器：把真实会话经适配器归一后的领域事件存成剧本                                 | 新写                                           | 真实行为反哺线 A 的剧本库                                 |
-| B7  | 契约测试：同一剧本在合成与真实适配器上产出一致的领域事件序列                       | 新写                                           | Runtime 版本升级时首先失败的地方                          |
-| B8  | 会话索引只读版：列会话、读元数据（标题、时间、cwd）                                | 移植 omp GUI `session-index.ts`；风险 R1       | 会话列表依赖它，从 Phase 2 提前；容错解析，坏行跳过并计数 |
-| B9  | 本地接口默认鉴权（若 Phase 1 引入任何回环端口）                                    | [07](../research/07-mechanisms-to-adopt.md) C8 | 参考 Qwen daemon 的反面教训：回环也要 token               |
+| #   | 任务                                                | 来源                                           | 说明                                                                |
+| --- | --------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
+| B1  | ✅ vendoring `omp-rpc`                              | OMP `sdk/rust/omp-rpc`                         | `src/` 与上游逐字节一致；仅 manifest 改动（见 THIRD-PARTY-NOTICES） |
+| B2  | ✅ 版本锁文件 `runtime.lock` + `check:runtime-lock` | 风险 R3 / R4                                   | 校验版本、许可证与 `src/` 哈希；已实测会因一个字节的改动而失败      |
+| B3  | ✅ `crates/runtime-omp`：启动、事件流、命令         | OMP `docs/rpc.md`                              | 用 `--mode rpc-ui`（`rpc` 不发审批帧）；参数拒绝名单有测试          |
+| B4  | ✅ 全部 UI 请求类型处理器                           | OMP `docs/rpc.md` §Extension UI                | 13 个测试；未识别/取消类请求回 cancel 并上报（风险 R7）             |
+| B5  | ✅ 审批分类单点模块 + 二次关联 + 置信度             | 移植 omp GUI `approval-prompt.ts`；07 E6       | 15 个测试；前缀改变即降级为普通 select，不崩（风险 R2）             |
+| B6  | 录制器：把真实会话经适配器归一后的领域事件存成剧本  | 新写                                           | 真实行为反哺线 A 的剧本库                                           |
+| B7  | ✅ 录制帧契约测试                                   | 新写                                           | 13 个测试用真实协议形状驱动翻译层；OMP 改帧时首先失败               |
+| B8  | ✅ 会话索引只读版                                   | 移植 omp GUI `session-index.ts`；风险 R1       | 11 个测试；增量扫描、坏行计数、根目录缺失不报错（风险 R1）          |
+| B9  | 本地接口默认鉴权（若 Phase 1 引入任何回环端口）     | [07](../research/07-mechanisms-to-adopt.md) C8 | 参考 Qwen daemon 的反面教训：回环也要 token                         |
 
-**退出标准**
+**退出标准**（2026-12-07 逐条核对）
 
-- 合成剧本下：对话、流式、工具调用、审批卡片、中止、Runtime 崩溃恢复全部有自动化测试；
-- 真实 Provider 下完成一轮对话：流式输出、工具调用可见、可中止；
-- 未安装 OMP 的机器上，首次启动向导能把用户引导到可用状态；
-- 关闭窗口 / 杀掉 Runtime 进程后，应用不崩溃并能恢复；
-- 运行期间 `~/.omp` 下没有被 Minds 写入任何文件（会话本身由 OMP 写入除外）；
-- `check:all` 全绿；契约测试通过。
+| 标准                                                    | 状态    | 证据                                                                                                     |
+| ------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| 合成剧本下对话/流式/工具/审批/中止/崩溃恢复有自动化测试 | ✅      | 合成 3+7 个测试；崩溃重启有专门用例                                                                      |
+| 真实 Provider 下完成一轮对话：流式、工具可见、可中止    | ✅      | `live_omp` 2 个 + `live_abort` 1 个，均对真实 OMP 19.4.6 跑通                                            |
+| 未安装 OMP 的机器上向导能引导到可用状态                 | ⚠️ 部分 | 检测、安装引导、Provider 引导、审批模式均可演示（`?runtime=missing`）；**托管下载未实现**（发布清单 R2） |
+| 关闭窗口 / 杀掉 Runtime 后不崩溃并恢复                  | ✅      | 监督器重启 + 通知；`a_crashing_runtime_is_restarted_and_reported`                                        |
+| 运行期间不写 `~/.omp`                                   | ✅      | 会话索引只读；设置留在 Minds 自己的存储                                                                  |
+| `check:all` 全绿；契约测试通过                          | ✅      | 169 前端 + 122 Rust                                                                                      |
+
+> 唯一的缺口是托管下载，属于发布清单而不阻塞线 B 的其余部分。
 
 ## 4. Phase 2 · 会话与交互
 
 **任务**
 
-| #    | 任务                                                       | 来源                                                                                  |
-| ---- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| 2.1  | 会话索引完整版（在 B8 只读版上加文件监听与缓存）           | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1                     |
-| 2.2  | 切换、分叉、分支导航、重命名                               | OMP RPC `switch_session` / `fork` / `navigate_tree`                                   |
-| 2.3  | 会话列表与分支树 UI                                        | 搬运 omp GUI `session-tree.ts`                                                        |
-| 2.4  | 历史消息分页加载                                           | OMP RPC `get_messages_page`                                                           |
-| 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试        | 参考 OMP Studio `InteractionDeck.tsx`                                                 |
-| 2.6  | 审批模式选择与常驻显示                                     | 对应风险 R6                                                                           |
-| 2.7  | 预热进程、`get_session_lease` 并存保护                     | OMP RPC；omp GUI `sidecar.ts`                                                         |
-| 2.8  | 子代理订阅与展示                                           | OMP RPC `set_subagent_subscription`                                                   |
-| 2.9  | 架构边界 lint、文件行数门禁                                | 债务 A3 / A4 / D1 / D3                                                                |
-| 2.10 | i18n 方案确定并接入                                        | 债务 A2                                                                               |
-| 2.11 | 用量面板：token / 成本 / 缓存 miss 归因                    | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
-| 2.12 | 卡死检测（相同调用、错误循环、A/B 乒乓、独白、压缩死循环） | [07](../research/07-mechanisms-to-adopt.md) C3（OpenHands 五模式）                    |
-| 2.13 | 会话全文检索（SQLite + FTS5 + trigram 只读索引）           | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）                         |
-| 2.14 | 命令面板（Ctrl/Cmd+K）作为主入口，导航轨收窄为图标轨       | [设计总纲](../design/README.md) §12；搬运 omp GUI `command-registry.ts` / `keymap.ts` |
+| #    | 任务                                                | 来源                                                                                  |
+| ---- | --------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 2.1  | 会话索引完整版（在 B8 只读版上加文件监听与缓存）    | 移植 omp GUI `session-index.ts` / `session-cache.ts`；对应风险 R1                     |
+| 2.2  | 切换、分叉、分支导航、重命名                        | OMP RPC `switch_session` / `fork` / `navigate_tree`                                   |
+| 2.3  | 会话列表与分支树 UI                                 | 搬运 omp GUI `session-tree.ts`                                                        |
+| 2.4  | 历史消息分页加载                                    | OMP RPC `get_messages_page`                                                           |
+| 2.5  | 交互队列 UI：审批 / 提问 / 表单卡片的排队、失败重试 | 参考 OMP Studio `InteractionDeck.tsx`                                                 |
+| 2.6  | 审批模式选择与常驻显示                              | 对应风险 R6                                                                           |
+| 2.7  | 预热进程、`get_session_lease` 并存保护              | OMP RPC；omp GUI `sidecar.ts`                                                         |
+| 2.8  | 子代理订阅与展示                                    | OMP RPC `set_subagent_subscription`                                                   |
+| 2.9  | ✅ 架构边界 lint、文件行数门禁                      | 债务 A3 / A4 / D1 / D3                                                                |
+| 2.10 | i18n 方案确定并接入                                 | 债务 A2                                                                               |
+| 2.11 | ✅ 用量面板：token / 成本 / 缓存命中                | [07](../research/07-mechanisms-to-adopt.md) B6 / D3                                   |
+| 2.12 | ✅ 卡死检测（五模式）                               | [07](../research/07-mechanisms-to-adopt.md) C3（OpenHands 五模式）                    |
+| 2.13 | 会话全文检索（SQLite + FTS5 + trigram 只读索引）    | [07](../research/07-mechanisms-to-adopt.md) B5（Hermes 做法）                         |
+| 2.14 | ✅ 命令面板（Ctrl/Cmd+K）作为主入口                 | [设计总纲](../design/README.md) §12；搬运 omp GUI `command-registry.ts` / `keymap.ts` |
 
 **退出标准**：可以只用键盘完成"新建会话 → 对话 → 处理审批 → 切换到旧会话 → 从中间分叉"。
 
@@ -161,17 +179,17 @@
 
 ## 8. 验证矩阵
 
-| 检查             | 命令                  | 时机                                |
-| ---------------- | --------------------- | ----------------------------------- |
-| 类型             | `bun run typecheck`   | 每次提交                            |
-| Lint / Format    | `bun run lint`        | 每次提交（pre-commit 自动修复）     |
-| 前端单测         | `bun run test`        | 每次提交                            |
-| Rust 格式与 lint | `bun run check:rust`  | 每次提交                            |
-| Rust 单测        | `bun run test:rust`   | 每次提交                            |
-| 协议契约测试     | Phase 1 起加入        | Runtime 版本变动、每次发布前        |
-| 设计 token lint  | `bun run design:lint` | 交付 HTML 前；Phase 1（A10）起进 CI |
-| 版本锁一致性     | Phase 1（B2）起加入   | 每次提交                            |
-| 全量             | `bun run check:all`   | 合并前                              |
+| 检查             | 命令                   | 时机                                               |
+| ---------------- | ---------------------- | -------------------------------------------------- |
+| 类型             | `bun run typecheck`    | 每次提交                                           |
+| Lint / Format    | `bun run lint`         | 每次提交（pre-commit 自动修复）                    |
+| 前端单测         | `bun run test`         | 每次提交                                           |
+| Rust 格式与 lint | `bun run check:rust`   | 每次提交                                           |
+| Rust 单测        | `bun run test:rust`    | 每次提交                                           |
+| 协议契约测试     | Phase 1 起加入         | Runtime 版本变动、每次发布前                       |
+| 设计门禁         | `bun run check:design` | 每次提交（A10 起进 CI）：样式表裸色值 + token 漂移 |
+| 版本锁一致性     | Phase 1（B2）起加入    | 每次提交                                           |
+| 全量             | `bun run check:all`    | 合并前                                             |
 
 ## 9. 回滚策略
 

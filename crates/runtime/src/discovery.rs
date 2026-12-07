@@ -24,7 +24,7 @@ pub const OVERRIDE_ENV_VAR: &str = "MINDS_OMP_BIN";
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeSource {
+pub enum DiscoverySource {
     /// Explicitly requested via the override env var.
     Override,
     /// Found on `PATH`.
@@ -33,7 +33,7 @@ pub enum RuntimeSource {
     KnownLocation,
 }
 
-impl RuntimeSource {
+impl DiscoverySource {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Override => "override",
@@ -61,7 +61,7 @@ impl std::fmt::Display for RuntimeVersion {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeInfo {
     pub path: PathBuf,
-    pub source: RuntimeSource,
+    pub source: DiscoverySource,
     pub version: Option<RuntimeVersion>,
     pub raw_output: Option<String>,
 }
@@ -78,11 +78,11 @@ pub fn locate() -> Option<RuntimeInfo> {
 /// a broken override must not silently resolve to a different binary.
 pub fn locate_with(
     explicit: Option<&Path>,
-    candidates: &[(PathBuf, RuntimeSource)],
+    candidates: &[(PathBuf, DiscoverySource)],
 ) -> Option<RuntimeInfo> {
     if let Some(path) = explicit {
         return if path.is_file() {
-            probe(path, RuntimeSource::Override)
+            probe(path, DiscoverySource::Override)
         } else {
             None
         };
@@ -94,17 +94,17 @@ pub fn locate_with(
 }
 
 /// Ordered candidate list: `PATH` entries first, then well-known locations.
-fn candidate_paths() -> Vec<(PathBuf, RuntimeSource)> {
+fn candidate_paths() -> Vec<(PathBuf, DiscoverySource)> {
     let mut candidates = Vec::new();
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
             for name in binary_names() {
-                candidates.push((dir.join(name), RuntimeSource::SystemPath));
+                candidates.push((dir.join(name), DiscoverySource::SystemPath));
             }
         }
     }
     for path in known_locations() {
-        candidates.push((path, RuntimeSource::KnownLocation));
+        candidates.push((path, DiscoverySource::KnownLocation));
     }
     candidates
 }
@@ -136,7 +136,7 @@ fn known_locations() -> Vec<PathBuf> {
 }
 
 /// Probe a candidate binary by running `--version`.
-pub fn probe(path: &Path, source: RuntimeSource) -> Option<RuntimeInfo> {
+pub fn probe(path: &Path, source: DiscoverySource) -> Option<RuntimeInfo> {
     match run_version(path) {
         Ok(output) => Some(RuntimeInfo {
             path: path.to_path_buf(),
@@ -287,7 +287,7 @@ mod tests {
                 None,
                 &[(
                     "Z:/definitely/missing/omp.exe".into(),
-                    RuntimeSource::SystemPath
+                    DiscoverySource::SystemPath
                 )]
             )
             .is_none()
@@ -298,10 +298,10 @@ mod tests {
     fn locate_with_skips_unusable_candidates() {
         let broken = write_temp_file("omp2.exe");
         let candidates = vec![
-            (broken, RuntimeSource::SystemPath),
+            (broken, DiscoverySource::SystemPath),
             (
                 "Z:/definitely/missing/omp.exe".into(),
-                RuntimeSource::SystemPath,
+                DiscoverySource::SystemPath,
             ),
         ];
         assert!(locate_with(None, &candidates).is_none());

@@ -4,6 +4,434 @@
 
 ---
 
+## 2026-12-07 · 历史回放、架构门禁、卡死检测、中止验证
+
+### 完成
+
+**历史回放（Phase 2 核心缺口）**
+
+- `history.rs` 把 `get_messages` 的转录转成与实时流相同的 `RuntimeEvent`，历史与流式共用一套渲染路径。工具结果折进对应的调用而不是单独成条；思考与正文分开；整段 usage 求和供侧栏。
+- 历史读取失败只是警告：新会话本来没有历史，读失败不该阻止用户说话。
+- 真机验证：重开真实会话回放出 1 条用户 + 1 条助手消息。
+
+**架构门禁（2.9）**
+
+- `check:arch` 三条规则：单文件 400 行上限、package 不得导入 app 或跨出自身、OMP wire 词汇只允许出现在 `bridge/`。
+- **三条都先实证会失败再接入**。过程中发现两个实现 bug：用"去字符串"的源码匹配 wire 词汇永远匹配不到（词汇本来就在字符串里）；同一处理又把 import 路径抹掉，导致依赖方向检查失效。现在两条规则各读各自需要的源码形态。
+
+**卡死检测（2.12）**
+
+- 五模式：相同调用、相似错误循环、A/B 乒乓、独白、压缩死循环。不自动中止（误杀回合比提示更糟），每种模式只报一次直到流恢复正常。
+- 参数键序做归一化，所以重排键的重试仍算同一次调用；错误里的数字部分折叠，"failed at line 1/2/3" 算同一形态。13 个测试。
+
+**中止真机验证**
+
+- 启动长回合 → 等文本开始流式 → 发 Abort → 断言 turn 报 `Aborted` 而非 `Completed`。6.7 秒通过。这是 Phase 1 退出标准里唯一没被真机覆盖的一项。
+
+**会话切换修正**
+
+- 运行时靠 cwd 定位会话，切过去时传 `null` 找不到。列表行改为把整条摘要交给打开逻辑。
+
+### 发现
+
+- **"能编译"与"规则生效"是两件事**：架构门禁第一次写出来跑出 0 违规，但注入违规后仍然 0 —— 两条规则实际上是空转的。**门禁必须注入违规验证**，这次又是同一教训。
+- 真机验证的价值再次体现：历史回放与中止都只有真机才能确认。
+
+### 下一步
+
+1. Phase 1 线 B 退出标准已全部达成，可考虑合并到 main。
+2. Phase 3：工作区、文件树、Monaco、PTY。
+3. 会话切换保留滚动位置（当前会重置到最新）。
+
+## 2026-12-07 · 用量面板（2.11）
+
+### 完成
+
+- 领域模型新增 `UsageReport`（输入 / 输出 / 缓存读 / 缓存写 / 合计 + 五项成本），`turn-yielded` 携带它。
+- 适配器：OMP 把 usage 放在 `turn_end` 的消息上而不是 `prompt_result`，所以翻译器先记下来、在下一次 yield 时报告一次并清空；零计数的 usage 帧返回 `None`（否则看起来像"免费回合"）。
+- 状态：`addUsage` 按回合累加；会话栏底部显示回合数、输入、输出、缓存命中、成本。
+- **缓存命中单独一列**：真实一轮里 16577 输入 token 中有 15488 来自缓存，合成一个"输入"数字会把最重要的成本信息藏起来。
+
+### 验证
+
+- 真实 usage 帧形状（`input: 16577, output: 56, cacheRead: 15488, cost.total: 0.00535`）反序列化后转成报告，测试锁定。
+- 浏览器：面板显示「回合 1 / 输入 16.6k / 输出 56 / 缓存命中 15.5k / 合计 $0.0053」。
+
+### 下一步
+
+1. 成本按模型分组（切换模型后能看出谁贵）。
+2. 会话级成本写入索引，列表里显示。
+3. 交互队列面板（设计 §12.1）。
+
+## 2026-12-07 · 命令面板（2.14）
+
+### 完成
+
+- `command-registry.ts`：id / 标题 / 分组 / 关键词 / 快捷键 / 可用条件 / 执行函数。后注册覆盖同名 id，未知 id 静默忽略（过期的快捷键不会崩）。
+- `fuzzy.ts`：子序列匹配 + 打分（连续匹配 10、词首 6、标题首 8、跳字符扣分、短标题优先）。中文用内置拼音表生成全拼与首字母，`xjhh` → 新建会话。**21 个单测**。
+- 面板：Ctrl/Cmd+K 开关、焦点进输入框、↑↓ 循环、Enter 执行、Esc 关闭并归还焦点、背景可点关闭。
+- 注册了 7 个真实命令：新建会话、刷新会话列表、关闭会话、中止回答、查看审批模式、打开命令面板、切换主题。
+
+### 发现
+
+- **模块单例的命令注册不会触发重渲染**：面板在 `useMemo` 里读注册表，注册发生在之后的 effect 里，导致首次打开永远显示"没有匹配的命令"。改用 `useSyncExternalStore` + 版本号订阅。
+- Biome 的可访问性规则拦下了三个问题（静态元素带事件、`ul` 挂 listbox 角色、effect 多余依赖），都按规则改了而不是关闭规则。
+
+浏览器验证：面板列出 7 个命令并显示分组与快捷键；`xjhh` 命中"新建会话"；`theme` 命中"切换主题"；回车执行后主题由 dark 切到 light 且面板自动关闭。
+
+### 下一步
+
+1. 用量面板（2.11）。
+2. 审批模式徽章常驻顶栏（设计 §12.1）。
+3. 会话切换保留滚动位置。
+
+## 2026-12-07 · 滚动跟随与"回到最新"
+
+### 完成
+
+- `scroll-follow.ts`：纯函数判定（40 px 阈值、距离计算、跟随状态），12 个单测覆盖到底、阈值边界、内容增长、回滚恢复。
+- `FollowScroll` 组件：内容增长时若在底部则钉住，否则保持原位；向上滚出 40 px 出现"回到最新"，点击回到底部并收起。
+
+### 发现（三个真实 bug，都是浏览器实测才暴露）
+
+1. **首次渲染不跟随**：`lastRevision` 初始化为传入的 revision，导致第一次渲染 `grew=false`，新会话永远停在顶部。改为初始 `-1`。
+2. **`useLayoutEffect` 里读 `scrollHeight` 拿到的是旧值**：布局尚未发生，`scrollTop` 赋值被浏览器钳制（实测停在 19.8 而非 235）。改用 `useEffect`，即提交之后再赋值。
+3. **Markdown 渲染后高度还会变**：围栏代码块与表格提交后仍会重排，一次赋值不够。加一帧 `requestAnimationFrame` 再对齐一次。
+
+浏览器验证（900×360 视口强制溢出）：
+
+- 自动跟随：`scrollTop=235.5`，距底 `-0.54 px`（到底）；
+- 向上滚：`scrollTop=0`，"回到最新"出现；
+- 点击跳转：回到底部，按钮消失。
+
+### 下一步
+
+1. 命令面板（2.14）。
+2. 用量面板（2.11）。
+3. 会话切换时保留滚动位置（当前关闭再打开会重置）。
+
+## 2026-12-07 · 会话标题与启动错误分类
+
+### 完成
+
+**标题派生**
+
+- 查到 OMP 在**所有 RPC 模式下强制 `PI_NO_TITLE=1`**（`main.ts:1894`），所以标题永远不会由运行时生成 —— 我传的 `--no-title` 是冗余的，但不是原因。会话列表原本全是"未命名会话"。
+- 改为从首条用户消息派生标题：零模型调用、80 字符上限、按字符边界截断（避免把中文切坏）。真实目录里 8 个会话现在全部有可读标题。
+
+**启动错误分类**
+
+- 真实原因：OMP 把启动错误写 **stderr** 且可能仍以 0 退出，而适配器只读 stdout，用户看到的是"server closed"——等于什么都没说。
+- 新增 `startup.rs`：把失败映射为「原因 + 该做什么」。覆盖缺 Provider（用真实的 "No default model selected" 原文匹配）、凭证被拒、版本不符（未知 flag 意味着版本对错）、可执行文件不可运行；无法归类时保留原文。
+- 端到端验证（`live_no_provider`，默认 ignored）：临时移走 Provider 配置后，用户看到的是
+  「还没有配置模型 Provider。运行 `omp setup` 完成登录，或在 ~/.omp/agent/models.yml 里配置一个 Provider。」
+  测试无论成败都会把配置恢复。
+
+### 发现
+
+- **"运行时停止"是最糟的错误信息**：它把可诊断的原因（缺 Provider）变成一个看起来像崩溃的现象。凡是子进程可能把原因写到 stderr 的地方，都必须读 stderr。
+- 我的 python 批量替换有两次没匹配上（源码被 rustfmt 重排过），导致改动没生效却在测试里"看起来"失败。**批量替换后必须验证改动确实落盘**，而不是只看测试结果。
+- 有一次 `check:rust` 失败但提交仍然发生了（`&&` 链里的 `git commit` 独立执行）。门禁失败时不应该提交——之后改为先确认全绿。
+
+### 下一步
+
+1. 对话视图的滚动跟随（"回到最新"按钮）。
+2. 命令面板（2.14）。
+3. 用量面板（2.11）。
+
+## 2026-12-07 · 表单渲染器与会话列表
+
+### 完成
+
+**表单渲染器（ADR-0008 的遗留项）**
+
+- `form-model.ts` 用 `DOMParser` 把运行时发来的 HTML 解析成**惰性文档**（脚本不执行、事件不触发），只提取文本/文本域/单选/复选/下拉/隐藏域这几种控件，再由 Minds 自己的组件渲染。运行时的 HTML 从不进入 DOM。
+- 提交前按运行时自己的规则校验：必填、纯空白算空、min/max 长度、数字范围、email/url、pattern（无效 pattern 忽略，与 OMP 一致）、二元以上选项组的"其他"自由填写。
+- 真实表单验证：抓取 OMP 为 `ask` 调用生成的真实 HTML（`<fieldset>` + 两个 radio），解析器正确识别出单选组与两个选项。端到端回执用 `scripts/probe-form-answer.py` 驱动真实会话，提交 `{platform: "windows"}` 后拿到 `prompt_result: status=completed`。
+- 浏览器验证：表单卡片渲染出单选组、必填标记、自由填写框；必填为空时提交被拦截并显示错误；填好后提交推进到下一张卡片。
+
+**会话列表（B8 落地）**
+
+- `list_sessions` 命令 + 只读的会话栏（设计文档 §12.1 第二栏），五种状态齐全，损坏的会话标出来而不是隐藏。
+- **修正了索引器对真实布局的错误假设**：
+  - 实际路径是 `<sessions>/<cwd-mangled>/<timestamp>_<uuid>.jsonl`，不是 `<会话目录>/session.jsonl`；
+  - 文件首行是 `title` 记录，`session` header 在其后，所以不能假设它是第 1 行。
+  - 修正前真实目录报 `skipped=8, sessions=0`；修正后 8 个会话全部读出（id / 时间 / cwd / 条目数均正确），二次扫描零重读。
+
+### 发现
+
+- **合成测试证明不了真实布局**：会话索引的 11 个单测全绿，但面对真实目录一个文件都没读到。凡是"读外部文件"的模块，都需要一个针对真实数据的测试（这里是 `session_index_live.rs`，标 `#[ignore]`）。
+- **Hooks 顺序不是唯一会白屏的原因**：浏览器出现空白页时，先确认 dev server 跑的是不是最新代码——这次是旧进程占着端口，新代码根本没生效。
+- `--no-title` 下的会话标题是空字符串，UI 已有"未命名会话"回退。
+
+### 下一步
+
+1. 关闭 `--no-title` 或实现标题生成，让会话列表可读。
+2. 会话切换时保留滚动位置与草稿（当前是关闭再打开）。
+3. 命令面板（2.14）作为主入口。
+
+## 2026-12-07 · OMP 实装与真实端到端
+
+### 完成
+
+**安装与配置**
+
+- `bun install -g @oh-my-pi/pi-coding-agent@19.4.6`，与 `runtime.lock` 锁定的版本一致（npm 上已有 19.4.7，故意不装更新的）。
+- OMP 只读 `~/.omp/agent/models.yml`。用户原有的配置在 `~/.pi/agent/models.json`（另一个产品的格式）；按 OMP 文档"同目录有 `models.json` 会自动迁移成 `models.yml`"，复制到 `~/.omp/agent/` 后由 OMP 自行完成迁移，密钥未离开用户的配置目录，也未打印。
+
+**真实握手与帧捕获**
+
+- 第一次拿到真实 `ready` 帧：`protocolVersion: 1`，`supportedProtocolVersions: [1,2]`，与 vendored 客户端一致。
+- 用 `--approval-mode always-ask` 捕获到完整审批帧：`method: "select"`、标题 `Allow tool: write
+Path: c.txt
+Content:
+OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后发 `method: "cancel", targetId: <审批 id>`。
+- 26 帧存入 `crates/runtime-omp/tests/fixtures/real-turn-write-approval.jsonl`，驱动 6 个新的契约测试。
+
+**真实帧推翻的四个假设**
+
+| 假设                                     | 真实情况                                             | 后果                                                           |
+| ---------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| 不传审批模式，用 OMP 默认                | 默认**自动放行写入**（write 工具跑完没有任何审批帧） | 所有审批会被静默绕过；现在总是显式传 `--approval-mode`         |
+| 工具调用在 `tool_execution_start` 才出现 | `message_start` 的助手消息里就已携带 `toolCall` 块   | 不处理 `message_start` 时每个真实审批都是 `Partial`            |
+| 工具开始后就不该再关联审批               | OMP 先 `tool_execution_start`，**再**发审批 `select` | 开始时清空 pending 会让真实审批全部降级；改为保留到工具结束    |
+| 宣布的 toolCall 参数是完整的             | 是流式部分值（实测 `{"path": ""}`）                  | 路径抽取结果为空；改用 `tool_execution_start` 的完整 args 覆盖 |
+
+**两个端到端才暴露的 bug**
+
+- `--no-ui-context` 不是 OMP 的 flag，进程直接拒绝启动。
+- `prompt_and_wait` 会阻塞到整轮结束，worker 线程因此读不到自己该转发的事件帧——写操作会一直挂到超时（实测 601 秒）。改用 `call`（只等 ack）后，两个真实测试 6 秒跑完。
+
+**验证**
+
+| 检查                      | 结果                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| 真实端到端（`--ignored`） | 2 个通过：对话流式返回 `"MINDS"`；写工具触发审批，`confidence=Exact`，三个真实选项标签完整 |
+| `cargo test --workspace`  | 全部通过（omp 56 单测 + 19 契约 + 2 真实）                                                 |
+| `bun run check`           | 通过                                                                                       |
+| 崩溃重启                  | 新增测试：`crash-recovery` 剧本触发 `Stopped` 后，监督器重启并发出 `runtime.restart` 通知  |
+
+### 决定
+
+- **真实端到端测试标 `#[ignore]`**：CI 没有 OMP 也没有 Provider。它们的存在价值是本地手动跑，且确实抓到了两个只有真机才有的 bug。
+- 桌面端 `list_runtimes` 现在先报真实 OMP，渲染层取第一个，浏览器预览自然回退到合成 Runtime。
+
+### 发现
+
+- **录制帧能证明"解析对"，证明不了"接线对"**：`prompt_and_wait` 阻塞事件循环这类问题，只有在真实进程里跑一轮才会暴露。
+- **不要相信"看起来像 flag"的东西**：`--no-ui-context` 是我按语义编的，`omp --help` 里没有。凡是拼进 `Command` 的参数都该对照 `--help` 或 `flag-tables.ts` 核一遍。
+- **协议文档写的是主流路径，边界行为要自己试**：默认审批模式、`message_start` 里的 toolCall、流式部分参数，文档都没明说。
+
+### 下一步
+
+1. 表单渲染器 + 约束校验（ADR-0008 排除的部分），完成后 `ask` 工具可用。
+2. 会话索引接进 UI（列表与切换）。
+3. 审批模式的用户可见选择（向导已选，但桌面端目前硬编码 `always-ask`）。
+
+## 2026-12-07 · 线 B 第一批：vendoring、版本锁、真实适配器、会话索引
+
+### 完成
+
+**B1 vendoring**
+
+- `crates/vendor/omp-rpc`（MIT，`can1357/oh-my-pi` @ `ade4d525`），`src/` 与上游逐字节一致，`LICENSE` 原样复制，登记进 `THIRD-PARTY-NOTICES.md`。
+- manifest 有四处必要改动并已注明：删掉 `[workspace]`（否则它自成一个 workspace，拒绝加入我们）、显式 `[lints]`（避免我们的 `unsafe_code = forbid` 与 `-D warnings` 落到未修改的上游代码上）、三个要真实 `omp` 的集成测试挂到 `integration` feature 后面（它们在上游自身也编译不过：用了 `libc` 却没声明）。
+- `crates/*` 通配会把 `crates/vendor` 目录当成包，workspace members 改为显式列表。
+
+**B2 版本锁**
+
+- `runtime.lock` 固定 OMP 19.4.6 / omp-rpc commit / 协议 v1（可协商 v2）/ `src/` 的 sha256。
+- `scripts/check-runtime-lock.mjs` 进 `check` 与 CI。**证明过它会失败**：往 `src/lib.rs` 追加一行，立即报 drift 并退出 1。
+- 这个门禁很快抓到真问题：`cargo fmt --all` 会重排整个 vendored 源码（3512 行差异）。`check:rust` 与 CI 因此改为按包格式化，`biome.json` 排除 `crates/vendor`。
+
+**ADR-0008 领域模型修正**
+
+- 读 `wire.rs` 与 `docs/rpc.md` 时发现线 A 的 `UiRequest` 是按"看起来合理"猜的：`form` 实际是**整段 HTML**（`ask` 工具只发这个），`ask` 带选项、多选与推荐项。
+- 按真实协议修正 TS 与 Rust 两侧，并补齐 `confirm` / `input` / `editor` / `select` 的超时与 `secret` 字段。理由与边界写进 ADR-0008。
+- 由此**表单渲染器尚未实现**，卡片如实说明并回 cancel（协议要求无渲染器必须取消），没有伪造成字段编辑。
+
+**B3/B4/B5 适配器**
+
+- `OmpLaunch` 用 `--mode rpc-ui`：`rpc` 模式下不发审批帧，所有写操作都会 fail-closed。参数拒绝名单（`--mode` / `--print` / `--acp` 等）有测试覆盖。
+- `approval.rs`：`select` 首行 `Allow tool: <name>` 识别为审批；在"已宣布但未开始"的调用里按工具名匹配最早的；匹配不到标 `Partial` 并保留原文。15 个测试，含"前缀被改时不崩、降级为普通 select"。
+- `ui.rs`：13 个测试覆盖 select/confirm/input/editor/ask/form 与所有展示类帧；取消类帧会回上 cancel。
+- `translate.rs`：18 个测试覆盖流式文本、工具三阶段、turn 状态映射、未知帧保留。
+- `session_index.rs`：11 个测试覆盖增量扫描（不变的文件不重读）、坏行计数、缺 header 跳过、根目录不存在返回空索引。
+
+**B7 录制帧契约测试**
+
+- `crates/runtime-omp/tests/recorded_frames.rs`：13 个测试用真实协议形状的 JSONL 驱动翻译层，断言领域事件序列。测试数据最初缺 `agentInvoked` 字段直接编译失败——这正是严格解析该有的表现。
+
+**B8 → Tauri**
+
+- `list_runtimes` 现在先报真实的 OMP（若找到），再报合成 Runtime；`open_session` 按 `runtime` 参数选择适配器，两条路径共用同一套监督器、事件泵与 IPC。
+
+### 验证
+
+| 检查                                             | 结果                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| `cargo test --workspace --exclude minds-desktop` | 120 个测试（runtime 39+4、omp 53+13、synthetic 3+7、omp-rpc 1+14） |
+| `cargo clippy … -D warnings`                     | 通过                                                               |
+| `bun run typecheck` / `lint` / `test`            | 3 workspace / 142 文件 / 100 测试                                  |
+| `bun run check:design`                           | 0 违规、0 漂移                                                     |
+| `bun run check:runtime-lock`                     | 通过（含源码哈希）                                                 |
+| vendored 源码                                    | 与 `.research` 副本 `diff -r` 完全一致                             |
+
+### 发现
+
+- **`rpc` 与 `rpc-ui` 的区别是决定性的**：官方 `LaunchOptions` 默认 `--mode rpc`，该模式除登录外不发任何 UI 请求。照抄它会让审批全部 fail-closed，且症状是"工具悄悄失败"，很难查。
+- **`cargo fmt --all` 会格式化 vendor 目录**：这是"原样副本"规则在工具链层面的漏洞。版本锁的源码哈希把它变成了即时可见的失败。
+- **线 A 猜的协议形状错了两处**（form / ask）。因为只有两个 fixture 和一个卡片受影响，现在是修正的最佳时机；等到线 A 的 UI 建立在错误形状上再改，代价会大得多。
+- 三个 vendored 集成测试在上游自身就编译不过（用了未声明的 `libc`）。**不要假设"上游的测试一定能跑"**。
+
+### 下一步
+
+1. OMP 安装后跑通一轮真实对话，把真实帧补进 `recorded_frames.rs`。
+2. 表单渲染器 + 约束校验（ADR-0008 明确排除的部分），完成后 `ask` 工具才可用。
+3. 把监督器接进 `SessionManager`（runtime-adapter §4.3 列的三步），让真实进程崩溃可恢复。
+
+## 2026-12-07 · A8 流式 Markdown
+
+### 完成
+
+- 移植 omp GUI `streaming-markdown.ts` 的"稳定块 + 尾块"思路：空白行（且不在围栏 / 列表 / 公式内）是晋级点，闭合围栏立即晋级，列表要等到后面某行证明它结束了才晋级；稳定块对象原样复用，memo 渲染直接跳过。
+- 拆成四个模块，各自都远低于 400 行：`markdown-lex`（逐行扫描器）、`markdown-inline`（行内）、`markdown-blocks`（块级）、`markdown-model`（类型）。渲染器 `ui/markdown-block.tsx` 只吃类型模型，没有任何注入 HTML 的路径；链接限定 `http(s)` / `mailto` / `#`。
+- `presentStreamingTail` 处理"尾块这一刻怎么渲染"：补齐未闭合围栏、扣住只有 `#`/`-` 的半行、表格等到分隔行完整才显示、闭合未配对的强调符 —— 目标是尾块永远不要闪成原始标记。
+- 新增 `markdown-showcase` 剧本（`?script=markdown`），浏览器确认标题、粗斜体、列表、带语言的代码块、对齐表格、链接全部正确渲染。
+
+### 决定
+
+- **没有做 Streamdown 基准对比**：对比前提不成立（完整 CommonMark vs 对话子集），理由与边界写进迁移计划 §3.1.1。这是一次有意的偏离计划，不是遗漏。
+
+### 发现
+
+- **新测试抓到真 bug**：共享的 `ORDERED_ITEM_RE` 在抽取到 `markdown-lex` 时丢了捕获组，导致 `3.` 永远渲染成 `1.`。这是"测试先行于浏览器"唯一抓到的一处逻辑错误。
+- 我曾把子 agent 的工作一起 `git add -A` 提交，造成两个 commit 夹带未完成的 `streaming-markdown.ts` / `markdown-parse.ts`，`HEAD` 无法通过 typecheck。已用 `git reset --soft` 重排为三个干净提交，并逐个 checkout 验证可构建。教训：**在有并行写入者时不要用 `git add -A`**。
+- 子 agent 与我在同一批文件上反复覆盖（它删掉我依赖的辅助模块，我重建它的解析器）。并行写同一目录的代价大于收益；这类任务应当串行，或事先划清文件边界。
+
+### 下一步
+
+1. 线 B：安装 OMP → vendoring `omp-rpc` → `crates/runtime-omp` → 把监督器接进 `SessionManager`（见 runtime-adapter §4.3）。
+2. 线 A 退出标准逐条勾验（对话、流式、工具、审批、中止、崩溃恢复；未装机器走完向导）。
+
+## 2026-12-07 · 线 A 收尾：交互卡片、首次启动向导、设计门禁
+
+### 完成
+
+**A7 交互卡片（六类全部可作答）**
+
+- 拆成 `interaction-actions`（提交 / 跳过）、`interaction-text`（input / editor）、`interaction-multi-field`（ask / form）三个组件，卡片本体只管分发。
+- input：自动聚焦，Enter 提交、Esc 跳过，空值禁用提交；editor：等宽预填，Ctrl/Cmd+Enter 提交（普通 Enter 必须是换行，代码里不能抢）；
+  ask 按顺序收集位置答案，form 按字段名收集键值对 —— 两种运行时语义不同，转换放在提交时。
+- **confirm 之前不显示 `message`**（"将覆盖 2 个文件"这类关键信息被吞了），已补。
+- 提交状态抽成纯模块 `submission-state`：同一请求不可重复提交，失败后解锁并显示重试提示，而不是永久转圈。
+- 新增 `interactions.json` 剧本一次覆盖全部变体；浏览器用 `?script=interactions` 选择，运行 id 从剧本读，不再硬编码。
+
+**A9 首次启动向导**
+
+- 四步：检测 → 获取 → 配 Provider → 选审批模式。状态机纯函数 + 声明式副作用，17 个单测覆盖两条检测结果、进度收敛、回退、以及"重试回到真正失败的那一步"。
+- 默认 `ask-before-write`；yolo 需要独立的危险样式确认（风险 R6）。
+- 托管下载属发布清单 R2，尚未实现：向导如实报错并指引去跑官方安装命令，重试落到安装步而不是死循环。
+- 桌面壳里检测是真的（复用 Phase 0 的发现命令）；浏览器预览用 `?runtime=missing` 走未安装路径 —— 迁移计划要求这条路径在线 B 之前就能完整演示。
+
+**A10 设计门禁**
+
+- 发现此前的 `design:lint` 只查 `apps/desktop/index.html`，而那个文件里一个颜色都没有 —— 门禁一直在空转。
+- 新增 `design-lint-app.mjs`：把应用真正加载的三张样式表拼成一个页面再走第三方 linter，OKLCH 先展开成 hex。注入 `color: #ff00aa` 验证会失败，撤销后恢复通过。
+- 新增 `check-token-drift.mjs`：`theme.css` 的语义 token 与 `minds.md` 的清单双向比对。第一次跑就抓出 8 个 `--sidebar-*` 声明了但没记录，已补文档。
+- 两者合成 `bun run check:design`，进 `bun run check` 与 CI。
+
+### 发现
+
+- **测试全绿不等于功能可用**：A7 的 confirm 丢 `message`、向导返回后卡在"正在查找…"，都是浏览器实测才发现的。凡是"用户会看见"的行为，都值得在真实浏览器里走一遍。
+- **门禁的价值取决于它查什么**：一个只查空文件的 lint 和没有 lint 在"通过率"上无法区分。写门禁时要先证明它会失败。
+- **`--chart-1`…`--chart-5` 与单色品牌决策冲突**（带色相，且目前无人消费）。没有擅自改色，也没让门禁永久红，而是记录为待决问题，并让两个脚本显式跳过 —— 做用量图表（Phase 4.7）前必须先定灰阶还是开 ADR 例外。
+
+### 下一步
+
+1. A8 流式 Markdown（子 agent 进行中）。
+2. 线 B：安装 OMP → vendoring `omp-rpc` → `crates/runtime-omp`。
+
+---
+
+## 2026-12-07 · Phase 1 线 A 落地：契约、合成 Runtime、事件泵、对话视图
+
+### 完成
+
+**A1 `packages/runtime-contract`**
+
+- 领域模型 `domain.ts`：不感知任何 Runtime 的 `HostCommand` / `RuntimeEvent` / `UiRequest` / `UiAnswer` / `RuntimeBatch`，与 Rust 侧 `crates/runtime/src/domain.rs` 逐字段对应（`camelCase` + `kebab-case` tag 是契约的一部分）。
+- 边界校验拆成四个模块（`validate-primitives` / `validate-runtime` / `validate-interaction` / `validate-event`），全部手写、零依赖；失败抛 `ContractViolation` 并带 JSON 路径。第一版写在一个 486 行的 `validate.ts` 里，违反 400 行限制，已按关注点拆分。
+- `port.ts`：`RuntimePort` / `RuntimeHandle`，事件以 `RuntimeBatch`（带 `seq`）投递，消费者 `ack` 是背压信号。
+- `normalize.ts`：契约测试用的归一化（id 按首次出现重编号、文本增量拼接），供 TS 回放与 Rust 合成适配器比较。
+
+**A2 事件剧本**
+
+- `script.ts` / `script-parse.ts`：JSON 时间线，四类步骤 `expect` / `delay` / `emit` / `fault`（`crash` | `hang` | `unknown-event`）。剧本只含领域事件，不含任何 Runtime wire 格式。
+- `fixtures/demo-conversation.json`：完整一轮（绑定 → 提问 → 两条增量 → 工具开始 → 审批 → 工具完成 → 收尾 → settled）；`fixtures/crash-recovery.json`：崩溃路径。
+- `replay.ts`：内存版 `RuntimePort`，浏览器预览与组件测试共用同一份剧本；`delay` 可注入虚拟时钟。
+
+**A3 `crates/runtime`**
+
+- `adapter.rs`：`RuntimeAdapter` trait（`descriptor` / `submit` / `take_events` / `shutdown`）。
+- `supervisor.rs`：崩溃退避状态机（`Spawn` / `RestartAfter` / `GiveUp` / `Idle`），generation 校验，进程退出释放会话槽位。
+- `generation.rs`：generation 0 表示"尚未启动"，任何帧都不接受；旧代 ready 与旧代退出事件都被丢弃。
+- `pump.rs`：16 ms 合批，可合并事件（同消息文本增量、同调用工具输出增量）就地拼接，不可合并事件保序不丢；未 ack 批次超过上限时间隔 ×1.5（上限 100 ms），ack 清空后复位；暂停时只合并不发送。
+- `slots.rs`：会话槽位表，同进程幂等重占、旧 generation 不能抢占、进程退出释放全部槽位。
+- `discovery.rs` 的 `RuntimeSource` 改名为 `DiscoverySource`，避免与领域 `RuntimeSource` 冲突。
+- 测试：39 个单测 + 4 个契约测试（直接读共享 fixture，Rust 序列化结果与 TS 写入的 JSON 逐字段比对）。
+
+**A4 `crates/runtime-synthetic`**
+
+- 同一份剧本在 Rust 侧回放，实现 `RuntimeAdapter`；`Clock::Real` 用于桌面演示，`Clock::Instant` 用于测试。
+- 非匹配命令延迟保存而不是丢弃（abort 可以插队）；每个脚本结尾结束事件流，等价于进程退出。
+- 7 个契约测试：共享 fixture 解析、事件流只能取一次、shutdown 幂等、崩溃/未知帧/命令延迟等路径。
+
+**A5 Tauri 装配**
+
+- `session.rs`：`SessionManager` 每会话一线程，持有适配器与事件泵；控制消息统一走一个通道（`Command` / `Ack` / `Stop`），ack 真正送达泵；槽位在会话线程结束时释放。
+- `commands/session.rs`：`list_runtimes` / `open_session` / `submit_command` / `ack_batch` / `close_session` / `list_open_sessions`，错误归一为 `{ code, message }`。
+- `bridge/runtime-port.ts`：`TauriRuntimePort` 实现 `RuntimePort`，唯一允许 import `@tauri-apps/api` 的模块；批次在边界解析后才进入 store。
+- 浏览器（`bun run dev:web`）自动落到内存回放，所以 UI 不需要桌面壳也能开发与测试。
+
+**A6 对话视图**
+
+- `conversation-state.ts`：纯 reducer（`(state, event) -> state`），无定时器、无全局状态；10 个单测覆盖增量、替换、工具调用合并、审批排队、重复请求去重、崩溃、未知帧降级。
+- `conversation-view.tsx`：加载 / 空 / 错误 / 有数据 / 边界五态齐全；工具调用折叠成一行，审批卡片显示工具名、读/写路径与置信度降级提示。
+- 旧的 `NavRail` / `HomeScreen` / `RuntimeStore` 已删除；顶栏改为会话名 + Runtime 状态点（形状区分状态，不靠颜色）+ 主题切换。
+
+**验证**
+
+| 检查                             | 结果                                                  |
+| -------------------------------- | ----------------------------------------------------- |
+| `bun run typecheck`              | 3 个 workspace 均通过                                 |
+| `bun run lint`                   | 117 个文件，0 问题                                    |
+| `bun run test`                   | 5 个文件 / 36 个测试通过                              |
+| `bun run build`                  | Vite 构建成功（JS 251 kB）                            |
+| `cargo fmt --all --check`        | 通过                                                  |
+| `cargo clippy --exclude desktop` | `-D warnings` 通过                                    |
+| `cargo test --exclude desktop`   | 39 + 4 + 3 + 7 = 53 个测试通过                        |
+| 浏览器实测（真实 WebView2 内核） | 空态 → 发问 → 流式 → 工具调用 → 审批 → 完成，连续两轮 |
+
+### 发现
+
+- **WebView 截图超时**：`backdrop-filter` 玻璃层在无头截图路径上 30 s 超时；DOM 快照正常。截图验证改为必要时手动执行，不作为门禁。
+- **Tauri 依赖树触发 `multiple_crate_versions`**：`cargo clippy --workspace` 在桌面壳上必然报 18 条重复版本告警（`windows-sys`、`schemars` 等，全部来自 Tauri 传递依赖）。项目的 `check:rust` 本来就排除 `minds-desktop`，实测该排除是必要的而不是保守。
+- **`serde(rename_all_fields)`** 让内部 tag 的枚举同时得到 `kebab-case` 外部 tag 与 `camelCase` 字段，省掉逐字段 rename；TS 侧解析器必须按这个组合写，已由 fixture 契约测试锁住。
+- **试探性测试赛跑**：会话测试先断言"批次 1 含 turn-started"，实际 `bound` 单独成批。改为"等到某批出现该事件"，不再依赖合批边界。
+- **浏览器实测抓到两个单测覆盖不到的真 bug**（都已修，都有回归测试）：
+  1. **剧本跑完后输入框变哑**：回放手柄在脚本结束时关闭事件流，store 仍持有它，之后的 `submit` 静默落进已关闭的 mailbox。改为事件流结束后丢弃句柄，下一次发送自动重开；`ensureOpen` 用共享的 in-flight promise，StrictMode 双调用不会开出两个会话。
+  2. **重开后 id 串味**：重放同一剧本会用相同 `messageId` / `requestId`，文本会续写进上一轮的旧气泡。改为每个回放手柄生成 id 命名空间后缀，同时比较匹配时去掉后缀——否则审批回答会被判成不匹配而永久卡住。第二个问题是修第一个时引入的，靠浏览器实测发现，不是靠单测。
+
+### 下一步
+
+1. 线 B：安装 OMP、vendoring `omp-rpc`、写 `crates/runtime-omp`；契约测试直接复用现有 fixture 与 `normaliseEvents`。
+2. A7 交互卡片补全文本类（input / editor / ask / form 的编辑与校验）。
+3. A8 Streamdown 对比、A9 首次启动向导、A10 design lint 进 CI。
+4. 注册表里加 `RuntimePort` 的 Tauri 实现选择逻辑（当前固定合成 Runtime）。
+
+---
+
 ## 2026-12-07 · 方案修订：公开发布、单色视觉、Phase 1 双线
 
 ### 决定

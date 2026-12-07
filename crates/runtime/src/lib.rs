@@ -1,10 +1,29 @@
-//! Runtime-agnostic discovery and supervision for agent runtimes.
+//! Runtime-agnostic core for agent runtimes.
 //!
-//! Phase 0 implements discovery of the Oh My Pi (`omp`) executable: candidate
-//! locations and a tolerant `--version` probe. Supervision and the
-//! `RuntimeAdapter` trait arrive with Phase 1 — see
-//! `docs/process/migration-plan.md` and `docs/architecture/runtime-adapter.md`.
+//! - [`domain`]: Minds' own event and command model (shared wire contract with
+//!   `packages/runtime-contract`);
+//! - [`adapter`]: the `RuntimeAdapter` trait every runtime implements;
+//! - [`supervisor`]: crash/restart state machine with generations and slots;
+//! - [`pump`]: batching and backpressure between runtime and UI;
+//! - [`discovery`]: locating the OMP executable (Phase 0).
+//!
+//! See `docs/architecture/runtime-adapter.md`.
 
+pub mod adapter;
+pub mod backoff;
 pub mod discovery;
+pub mod domain;
+pub mod generation;
+pub mod pump;
+pub mod slots;
+pub mod stuck;
+pub mod supervisor;
 
-pub use discovery::{RuntimeInfo, RuntimeSource, RuntimeVersion, locate, parse_version, probe};
+pub use adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
+pub use backoff::{Backoff, BackoffPolicy, RestartDecision};
+pub use discovery::{DiscoverySource, RuntimeInfo, RuntimeVersion, locate, parse_version, probe};
+pub use generation::GenerationCounter;
+pub use pump::{EventBatch, EventPump, PumpConfig};
+pub use slots::{SessionSlots, SlotError, SlotOwner};
+pub use stuck::{StuckConfig, StuckDetector, StuckPattern};
+pub use supervisor::{Supervisor, SupervisorAction, SupervisorPhase};

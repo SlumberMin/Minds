@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop/src-tauri", "crates/*"]
+# `crates/*` would also match the `crates/vendor` directory itself (which is not
+# a package), so the vendored client is listed explicitly instead.
+members = [
+	"apps/desktop/src-tauri",
+	"crates/runtime",
+	"crates/runtime-omp",
+	"crates/runtime-synthetic",
+	"crates/vendor/omp-rpc",
+]
 
 [workspace.package]
 version = "0.0.1"
@@ -10,6 +18,7 @@ publish = false
 
 [workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

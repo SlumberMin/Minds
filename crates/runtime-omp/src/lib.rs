@@ -1,0 +1,882 @@
+//! The OMP runtime adapter.
+//!
+//! Spawns `omp --mode rpc-ui`, forwards host commands, and translates frames
+//! into domain events. The blocking vendored client runs on its own thread; the
+//! supervisor-facing side of this adapter is the same `RuntimeAdapter` trait the
+//! synthetic adapter implements, so the session manager cannot tell them apart.
+//!
+//! Why `rpc-ui` and not `rpc`: `--mode rpc` emits no UI requests except a
+//! host-issued login, so tool approvals never arrive and every write would fail
+//! closed. `rpc-ui` keeps the tool UI channel (see docs/rpc.md §Startup).
+//! The vendored `LaunchOptions` hardcodes `--mode rpc`, so the process is built
+//! by hand here rather than through it.
+
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+
+use minds_runtime::adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
+use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeEvent, StopReason};
+
+pub mod approval;
+pub mod history;
+pub mod session_index;
+pub mod startup;
+pub mod translate;
+pub mod ui;
+
+pub use session_index::{IndexReport, SessionIndex, SessionSummary, default_sessions_root};
+
+pub use approval::{ApprovalEvidence, ClassifiedUiRequest, PendingToolCall};
+
+/// OMP's tool approval modes, verified against `cli/flag-tables.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalMode {
+    /// Ask for every tool call.
+    AlwaysAsk,
+    /// Ask once per tool + target, then remember within the session.
+    AlwaysAskCached,
+    /// Read freely, ask before writes.
+    Write,
+    /// Never ask.
+    Yolo,
+}
+
+impl ApprovalMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AlwaysAsk => "always-ask",
+            Self::AlwaysAskCached => "always-ask-cached",
+            Self::Write => "write",
+            Self::Yolo => "yolo",
+        }
+    }
+}
+
+/// How to launch the runtime.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OmpLaunch {
+    /// Tool approval mode. Passed explicitly: **OMP's own default does not ask**
+    /// (verified by running a write tool with no flag and receiving no approval
+    /// frame), so inheriting it would silently auto-approve writes.
+    pub approval_mode: ApprovalMode,
+    /// Absolute path to the `omp` executable (resolved by `minds_runtime::locate`).
+    pub executable: PathBuf,
+    /// Working directory for the runtime process.
+    pub cwd: Option<PathBuf>,
+    /// Provider / model overrides, when the user picked them.
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    /// Session id to open or create.
+    pub session_id: Option<String>,
+    /// Extra arguments, already filtered by the caller (a deny-list applies).
+    pub extra_args: Vec<String>,
+}
+
+impl OmpLaunch {
+    /// Build the runtime command. Public so the argument construction is
+    /// testable without spawning anything.
+    pub fn command(&self) -> Command {
+        let mut command = Command::new(&self.executable);
+        command.args(["--mode", "rpc-ui"]);
+        if let Some(provider) = &self.provider {
+            command.args(["--provider", provider]);
+        }
+        if let Some(model) = &self.model {
+            command.args(["--model", model]);
+        }
+        if let Some(session_id) = &self.session_id {
+            command.args(["--session-id", session_id]);
+        }
+        command.args(["--approval-mode", self.approval_mode.as_str()]);
+        // Title generation costs an extra model call and the host shows its own.
+        command.arg("--no-title");
+        command.args(&self.extra_args);
+        if let Some(cwd) = &self.cwd {
+            command.current_dir(cwd);
+        }
+        command
+    }
+
+    /// Descriptor for this runtime, before the process reports a version.
+    pub fn descriptor(version: Option<String>) -> RuntimeDescriptor {
+        RuntimeDescriptor {
+            id: "omp".into(),
+            kind: minds_runtime::domain::RuntimeKind::Omp,
+            display_name: "Oh My Pi".into(),
+            version,
+            source: minds_runtime::domain::RuntimeSource::System,
+            capabilities: minds_runtime::domain::Capabilities {
+                streaming: true,
+                tool_calls: true,
+                interrupt: true,
+                ui_requests: true,
+                approvals: true,
+                session_list: false,
+                subagents: false,
+                model_switch: true,
+            },
+        }
+    }
+}
+
+/// Why the adapter could not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartError {
+    /// The executable is missing or not runnable.
+    Spawn(String),
+    /// The runtime answered but the handshake failed.
+    Handshake(String),
+    /// The runtime's version is outside `runtime.lock`.
+    VersionOutOfRange { found: String, expected: String },
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spawn(message) => write!(f, "cannot start omp: {message}"),
+            Self::Handshake(message) => write!(f, "omp handshake failed: {message}"),
+            Self::VersionOutOfRange { found, expected } => {
+                write!(f, "omp {found} is outside the pinned range {expected}")
+            }
+        }
+    }
+}
+
+/// A live OMP runtime.
+pub struct OmpAdapter {
+    descriptor: RuntimeDescriptor,
+    commands: Sender<HostCommand>,
+    events: Option<Receiver<RuntimeEvent>>,
+    shutdown: Sender<StopReason>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl OmpAdapter {
+    /// Spawn the runtime and start its worker thread.
+    ///
+    /// The handshake happens on the worker so construction stays cheap; a
+    /// failure surfaces as a `Stopped` event with a notice, not a panic.
+    pub fn start(launch: OmpLaunch, version: Option<String>) -> Result<Self, StartError> {
+        if !launch.executable.is_file() {
+            return Err(StartError::Spawn(format!(
+                "{} is not a file",
+                launch.executable.display()
+            )));
+        }
+
+        let (command_tx, command_rx) = channel();
+        let (event_tx, event_rx) = channel();
+        let (shutdown_tx, shutdown_rx) = channel();
+
+        let descriptor = OmpLaunch::descriptor(version);
+        let worker_descriptor = descriptor.clone();
+        let worker = std::thread::Builder::new()
+            .name("omp-runtime".into())
+            .spawn(move || {
+                let executable = launch.executable.display().to_string();
+                let mut command = launch.command();
+                // OMP writes startup problems to stderr and can still exit 0, so
+                // the stream is captured and classified. Without this every
+                // failure looks like "the runtime stopped" with no reason, which
+                // is exactly what the user would have to guess at.
+                let spawned = command
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn();
+                let mut child = match spawned {
+                    Ok(child) => child,
+                    Err(error) => {
+                        let _ = event_tx.send(startup_notice(startup::classify_spawn_failure(
+                            &executable,
+                            &error.to_string(),
+                        )));
+                        let _ = event_tx.send(RuntimeEvent::Stopped {
+                            reason: StopReason::Crashed,
+                        });
+                        return;
+                    }
+                };
+
+                let stderr = child.stderr.take();
+                let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+                    let _ = child.kill();
+                    let _ = event_tx.send(startup_notice(startup::StartupProblem::Unknown {
+                        detail: "runtime closed its pipes".into(),
+                    }));
+                    let _ = event_tx.send(RuntimeEvent::Stopped {
+                        reason: StopReason::Crashed,
+                    });
+                    return;
+                };
+
+                match omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default()) {
+                    Ok((client, frames)) => run_session(
+                        client,
+                        frames,
+                        worker_descriptor,
+                        command_rx,
+                        event_tx,
+                        shutdown_rx,
+                    ),
+                    Err(error) => {
+                        // The handshake failed. Give the child a moment to flush
+                        // and exit, then read whatever it wrote to stderr.
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let stderr_text = stderr
+                            .map(|mut handle| {
+                                use std::io::Read;
+                                let mut buffer = String::new();
+                                let _ = handle.read_to_string(&mut buffer);
+                                buffer
+                            })
+                            .unwrap_or_default();
+                        let problem =
+                            startup::classify_startup_failure(&stderr_text, &error.to_string());
+                        let _ = event_tx.send(startup_notice(problem));
+                        let _ = event_tx.send(RuntimeEvent::Stopped {
+                            reason: StopReason::Crashed,
+                        });
+                    }
+                }
+            })
+            .map_err(|error| StartError::Spawn(format!("spawn worker thread: {error}")))?;
+
+        Ok(Self {
+            descriptor,
+            commands: command_tx,
+            events: Some(event_rx),
+            shutdown: shutdown_tx,
+            worker: Some(worker),
+        })
+    }
+}
+
+impl RuntimeAdapter for OmpAdapter {
+    fn descriptor(&self) -> &RuntimeDescriptor {
+        &self.descriptor
+    }
+
+    fn submit(&self, command: HostCommand) -> Result<(), RuntimeError> {
+        self.commands
+            .send(command)
+            .map_err(|_| RuntimeError::Rejected("runtime has stopped".into()))
+    }
+
+    fn take_events(&mut self) -> Option<Receiver<RuntimeEvent>> {
+        self.events.take()
+    }
+
+    fn shutdown(&mut self, _mode: ShutdownMode) -> Result<(), RuntimeError> {
+        let _ = self.shutdown.send(StopReason::Shutdown);
+        Ok(())
+    }
+}
+
+impl Drop for OmpAdapter {
+    fn drop(&mut self) {
+        let _ = self.shutdown.send(StopReason::Shutdown);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+/// A startup failure as a user-facing notice: cause, then what to do.
+fn startup_notice(problem: startup::StartupProblem) -> RuntimeEvent {
+    RuntimeEvent::Notice {
+        notice: minds_runtime::domain::Notice {
+            level: minds_runtime::domain::NoticeLevel::Error,
+            message: problem.notice(),
+            code: Some("omp.startup".into()),
+        },
+    }
+}
+
+/// The worker loop. Split out so tests can drive it with a fake client.
+fn run_session(
+    client: omp_rpc::Client,
+    frames: Receiver<omp_rpc::Event>,
+    _descriptor: RuntimeDescriptor,
+    commands: Receiver<HostCommand>,
+    events: Sender<RuntimeEvent>,
+    shutdown: Receiver<StopReason>,
+) {
+    let mut translator = translate::Translator::new();
+    let mut open = true;
+
+    // Replay the transcript before anything else, so opening an existing session
+    // shows its history instead of an empty view. A failure here is reported but
+    // not fatal: a fresh session legitimately has no history, and a read error
+    // must not stop the user from talking.
+    match history::read_history(&client) {
+        Ok(history) if !history.is_empty() => {
+            for event in history {
+                if events.send(event).is_err() {
+                    let _ = client.close();
+                    return;
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(message) => {
+            let _ = events.send(RuntimeEvent::Notice {
+                notice: minds_runtime::domain::Notice {
+                    level: minds_runtime::domain::NoticeLevel::Warning,
+                    message: format!("无法读取会话历史：{message}"),
+                    code: Some("omp.history".into()),
+                },
+            });
+        }
+    }
+
+    while open {
+        // Commands from the host.
+        while let Ok(command) = commands.try_recv() {
+            if let Err(error) = submit_command(&client, &command) {
+                let _ = events.send(RuntimeEvent::Notice {
+                    notice: minds_runtime::domain::Notice {
+                        level: minds_runtime::domain::NoticeLevel::Error,
+                        message: error,
+                        code: Some("omp.command".into()),
+                    },
+                });
+            }
+        }
+
+        if let Ok(reason) = shutdown.try_recv() {
+            let _ = events.send(RuntimeEvent::Stopped { reason });
+            break;
+        }
+
+        // Frames from the runtime.
+        match frames.try_recv() {
+            Ok(event) => {
+                let translated = handle_frame(&client, &mut translator, event);
+                for domain_event in translated {
+                    if events.send(domain_event).is_err() {
+                        open = false;
+                        break;
+                    }
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                std::thread::sleep(std::time::Duration::from_millis(4));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                let _ = events.send(RuntimeEvent::Stopped {
+                    reason: StopReason::Crashed,
+                });
+                open = false;
+            }
+        }
+    }
+    let _ = client.close();
+}
+
+/// Translate one wire event into zero or more domain events.
+///
+/// Visible to tests so the wire→domain mapping can be exercised against
+/// recorded frames without a runtime.
+pub fn handle_frame(
+    client: &omp_rpc::Client,
+    translator: &mut translate::Translator,
+    event: omp_rpc::Event,
+) -> Vec<RuntimeEvent> {
+    use omp_rpc::{Event, RpcNotification};
+
+    match event {
+        Event::Notification(notification) => match notification {
+            RpcNotification::RpcAgentEvent(agent_event) => {
+                translate_agent_event(translator, agent_event)
+            }
+            RpcNotification::PromptResult(result) => {
+                let status = translate::map_prompt_status(result.status);
+                translator.turn_yielded(status).events
+            }
+            RpcNotification::SessionSettled(_) => translator.session_settled().events,
+            RpcNotification::ExtensionUiRequest(request) => {
+                // Every UI request must be answered or the runtime's tool call
+                // blocks forever. An outcome that needs a cancellation reports
+                // the id back so the caller can send it (risk R7).
+                let outcome = ui::translate_ui_request(request, &translator.pending_calls());
+                let (events, cancel) = ui::apply(translator, outcome);
+                if let Some(request_id) = cancel {
+                    let _ = client.send(&omp_rpc::RpcInbound::ExtensionUiResponse(
+                        omp_rpc::ExtensionUiResponse::CancelUiResponse(omp_rpc::CancelUiResponse {
+                            id: request_id,
+                            cancelled: omp_rpc::LitTrue,
+                            timed_out: None,
+                        }),
+                    ));
+                }
+                events
+            }
+            RpcNotification::Ready(_) => Vec::new(),
+            RpcNotification::ExtensionError(error) => {
+                translator
+                    .notice(
+                        minds_runtime::domain::NoticeLevel::Warning,
+                        &error.error,
+                        Some("omp.extension".into()),
+                    )
+                    .events
+            }
+            other => {
+                let wire_type = notification_name(&other);
+                translator
+                    .unknown(wire_type, serde_json::json!({ "note": "unmodelled frame" }))
+                    .events
+            }
+        },
+        Event::UnmatchedResponse(response) => {
+            translator
+                .notice(
+                    minds_runtime::domain::NoticeLevel::Warning,
+                    &format!("收到没有对应请求的响应：{}", response.command),
+                    Some("omp.unmatched-response".into()),
+                )
+                .events
+        }
+        Event::Undecodable { raw, error } => translator
+            .notice(
+                minds_runtime::domain::NoticeLevel::Warning,
+                &format!("无法解析的帧：{error}"),
+                Some("omp.undecodable".into()),
+            )
+            .events
+            .into_iter()
+            .map(|event| match event {
+                RuntimeEvent::Notice { .. } => RuntimeEvent::Unknown {
+                    wire_type: "undecodable".into(),
+                    payload: raw.clone(),
+                },
+                other => other,
+            })
+            .collect(),
+    }
+}
+
+fn notification_name(notification: &omp_rpc::RpcNotification) -> &'static str {
+    use omp_rpc::RpcNotification;
+    match notification {
+        RpcNotification::SubagentLifecycle(_) => "subagent_lifecycle",
+        RpcNotification::SubagentProgress(_) => "subagent_progress",
+        RpcNotification::SubagentEvent(_) => "subagent_event",
+        RpcNotification::AvailableCommandsUpdate(_) => "available_commands_update",
+        RpcNotification::ConfigUpdate(_) => "config_update",
+        RpcNotification::SessionInfoUpdate(_) => "session_info_update",
+        RpcNotification::RpcFrameError(_) => "rpc_frame_error",
+        RpcNotification::Unknown(value) => {
+            let _ = value;
+            "unknown"
+        }
+        _ => "other",
+    }
+}
+
+/// Record every `toolCall` block an assistant message announces, so a later
+/// approval select can be associated with the call it belongs to.
+fn announce_message_tool_calls(
+    translator: &mut translate::Translator,
+    message: &omp_rpc::AgentMessage,
+) {
+    let omp_rpc::AgentMessage::Assistant(assistant) = message else {
+        return;
+    };
+    let Some(content) = &assistant.content else {
+        return;
+    };
+    for block in content {
+        let omp_rpc::AssistantContent::ToolCall(call) = block else {
+            continue;
+        };
+        let (Some(id), Some(name)) = (call.id.clone(), call.name.clone()) else {
+            continue;
+        };
+        translator.announce_tool_call(
+            id,
+            name,
+            call.arguments.clone().map(serde_json::Value::Object),
+        );
+    }
+}
+
+fn translate_agent_event(
+    translator: &mut translate::Translator,
+    event: omp_rpc::RpcAgentEvent,
+) -> Vec<RuntimeEvent> {
+    use omp_rpc::RpcAgentEvent;
+
+    match event {
+        RpcAgentEvent::AgentStart(_) => {
+            translator.begin_turn();
+            Vec::new()
+        }
+        RpcAgentEvent::MessageUpdate(update) => {
+            let message_id = update.message_id.unwrap_or_else(|| "streaming".into());
+            use omp_rpc::AssistantMessageEvent;
+            match update.assistant_message_event {
+                AssistantMessageEvent::TextDelta(delta) => {
+                    translator
+                        .message_delta(
+                            &message_id,
+                            minds_runtime::domain::MessageRole::Assistant,
+                            delta.delta.as_deref(),
+                            None,
+                        )
+                        .events
+                }
+                AssistantMessageEvent::ThinkingDelta(delta) => {
+                    translator
+                        .message_delta(
+                            &message_id,
+                            minds_runtime::domain::MessageRole::Assistant,
+                            None,
+                            delta.delta.as_deref(),
+                        )
+                        .events
+                }
+                _ => Vec::new(),
+            }
+        }
+        RpcAgentEvent::MessageStart(start) => {
+            // A real assistant message announces its tool calls up front, and
+            // that announcement — not the execution start — is what the approval
+            // arrives against. Without recording it here, every real approval
+            // would be classified `Partial`.
+            announce_message_tool_calls(translator, &start.message);
+            Vec::new()
+        }
+        RpcAgentEvent::ToolExecutionStart(start) => {
+            translator
+                .tool_started(&start.tool_call_id, &start.tool_name, start.args)
+                .events
+        }
+        RpcAgentEvent::ToolExecutionUpdate(update) => {
+            // Only textual partial results are appended; anything else would
+            // need a UI decision this adapter has no business making.
+            let chunk = update
+                .partial_result
+                .as_ref()
+                .and_then(|value| value.as_str())
+                .map(str::to_owned)
+                .unwrap_or_default();
+            if chunk.is_empty() {
+                return Vec::new();
+            }
+            translator
+                .tool_updated(&update.tool_call_id, &update.tool_name, &chunk)
+                .events
+        }
+        RpcAgentEvent::ToolExecutionEnd(end) => {
+            translator
+                .tool_finished(
+                    &end.tool_call_id,
+                    &end.tool_name,
+                    end.result.as_ref(),
+                    end.is_error.unwrap_or(false),
+                )
+                .events
+        }
+        RpcAgentEvent::TurnEnd(end) => {
+            // Usage rides on the turn's final message.
+            if let omp_rpc::AgentMessage::Assistant(assistant) = &end.message {
+                translator.record_usage(translate::usage_report(assistant.usage.as_ref()));
+            }
+            Vec::new()
+        }
+        RpcAgentEvent::AgentEnd(_) => Vec::new(),
+        RpcAgentEvent::Notice(notice) => {
+            translator
+                .notice(
+                    translate::map_notify_type(notice.level),
+                    &notice.message,
+                    Some("omp.notice".into()),
+                )
+                .events
+        }
+        other => {
+            let _ = other;
+            Vec::new()
+        }
+    }
+}
+
+/// Send a host command to the runtime.
+///
+/// UI answers are *host frames*, not commands: they are queued with
+/// `Client::send` and never awaited, because the protocol correlates them by
+/// request id rather than by a command id.
+fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(), String> {
+    use minds_runtime::domain::UiAnswer;
+
+    match command {
+        HostCommand::Prompt { text, images } => {
+            // Image attachments are not wired yet: OMP's `ImageContent` needs
+            // provider-side metadata this adapter does not collect, so a
+            // fabricated payload would fail after the prompt was accepted.
+            // Refusing before sending keeps the failure visible and local.
+            if !images.is_empty() {
+                return Err("暂不支持带图片的消息（图像通道尚未接线）".into());
+            }
+            // `call`, not `prompt_and_wait`: the latter blocks until the whole
+            // turn finishes, which would stall the event loop that has to
+            // deliver the turn's frames — including approval requests.
+            client
+                .call(&omp_rpc::PromptCommand {
+                    message: text.clone(),
+                    images: None,
+                    streaming_behavior: None,
+                })
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+        HostCommand::Steer { text } => client
+            .call(&omp_rpc::SteerCommand {
+                message: text.clone(),
+                images: None,
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        HostCommand::Abort => client
+            .call(&omp_rpc::AbortCommand {})
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        HostCommand::SwitchModel { provider, model_id } => client
+            .call(&omp_rpc::SetModelCommand {
+                provider: provider.clone(),
+                model_id: model_id.clone(),
+                thinking_level: None,
+                role: None,
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        HostCommand::AnswerUi { answer } => {
+            let response = match answer {
+                // The wire answer for a `select` is the option's exact label.
+                UiAnswer::Choice { request_id, value } | UiAnswer::Text { request_id, value } => {
+                    omp_rpc::ExtensionUiResponse::ValueUiResponse(omp_rpc::ValueUiResponse {
+                        id: request_id.clone(),
+                        value: value.clone(),
+                    })
+                }
+                UiAnswer::Confirm { request_id, value } => {
+                    omp_rpc::ExtensionUiResponse::ConfirmUiResponse(omp_rpc::ConfirmUiResponse {
+                        id: request_id.clone(),
+                        confirmed: *value,
+                    })
+                }
+                UiAnswer::Ask {
+                    request_id,
+                    answers,
+                } => omp_rpc::ExtensionUiResponse::AnswersUiResponse(omp_rpc::AnswersUiResponse {
+                    id: request_id.clone(),
+                    answers: answers
+                        .iter()
+                        .map(|answer| omp_rpc::AskAnswer {
+                            id: answer.id.clone(),
+                            selected_options: answer.selected_options.clone(),
+                            custom_input: answer.custom_input.clone(),
+                        })
+                        .collect(),
+                }),
+                UiAnswer::Form { request_id, data } => {
+                    omp_rpc::ExtensionUiResponse::DataUiResponse(omp_rpc::DataUiResponse {
+                        id: request_id.clone(),
+                        data: data.clone(),
+                    })
+                }
+                UiAnswer::Cancel { request_id } => {
+                    omp_rpc::ExtensionUiResponse::CancelUiResponse(omp_rpc::CancelUiResponse {
+                        id: request_id.clone(),
+                        cancelled: omp_rpc::LitTrue,
+                        timed_out: None,
+                    })
+                }
+            };
+            client
+                .send(&omp_rpc::RpcInbound::ExtensionUiResponse(response))
+                .map_err(|error| error.to_string())
+        }
+    }
+}
+
+/// Arguments a host must never forward to the runtime: they would change how
+/// the process is driven, bypassing this adapter (e.g. another protocol mode or
+/// an interactive UI). Ported from the omp GUI sidecar's deny-list.
+pub const DENIED_ARGUMENTS: &[&str] = &[
+    "--mode",
+    "--print",
+    "-p",
+    "--interactive",
+    "--acp",
+    "--rpc-ui",
+    "--continue",
+    "--resume",
+    "--config",
+];
+
+/// Drop denied arguments from user-supplied extras, reporting what was removed
+/// so the UI can say so instead of silently ignoring the user.
+pub fn filter_user_arguments(extra: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut kept = Vec::new();
+    let mut removed = Vec::new();
+    for argument in extra {
+        // Both `--flag value` and `--flag=value` forms are caught by checking
+        // the part before `=`.
+        let name = argument.split('=').next().unwrap_or(argument);
+        if DENIED_ARGUMENTS.contains(&name) {
+            removed.push(argument.clone());
+        } else {
+            kept.push(argument.clone());
+        }
+    }
+    (kept, removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_command_uses_rpc_ui_not_rpc() {
+        let launch = OmpLaunch {
+            executable: std::path::PathBuf::from("omp"),
+            approval_mode: ApprovalMode::AlwaysAsk,
+            cwd: None,
+            provider: None,
+            model: None,
+            session_id: None,
+            extra_args: Vec::new(),
+        };
+        let command = launch.command();
+        let args: Vec<_> = command
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+        assert!(args.contains(&"--mode".to_string()));
+        let mode = args
+            .iter()
+            .position(|argument| argument == "--mode")
+            .map(|index| args[index + 1].clone());
+        // `rpc` emits no tool approvals, so the whole write path would fail closed.
+        assert_eq!(mode.as_deref(), Some("rpc-ui"));
+    }
+
+    #[test]
+    fn the_command_passes_provider_model_and_session() {
+        let launch = OmpLaunch {
+            executable: std::path::PathBuf::from("omp"),
+            approval_mode: ApprovalMode::AlwaysAsk,
+            cwd: Some(std::path::PathBuf::from("/repo")),
+            provider: Some("anthropic".into()),
+            model: Some("claude".into()),
+            session_id: Some("abc".into()),
+            extra_args: Vec::new(),
+        };
+        let args: Vec<_> = launch
+            .command()
+            .get_args()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            args.windows(2)
+                .any(|pair| pair == ["--provider", "anthropic"])
+        );
+        assert!(args.windows(2).any(|pair| pair == ["--model", "claude"]));
+        assert!(args.windows(2).any(|pair| pair == ["--session-id", "abc"]));
+    }
+
+    #[test]
+    fn user_arguments_cannot_override_the_mode() {
+        let (kept, removed) = filter_user_arguments(&[
+            "--mode".into(),
+            "json".into(),
+            "--verbose".into(),
+            "--config=/etc/x".into(),
+        ]);
+        assert_eq!(kept, vec!["json".to_string(), "--verbose".to_string()]);
+        assert_eq!(
+            removed,
+            vec!["--mode".to_string(), "--config=/etc/x".to_string()]
+        );
+    }
+
+    #[test]
+    fn the_deny_list_covers_every_alternate_mode() {
+        for mode in ["--print", "-p", "--interactive", "--acp", "--rpc-ui"] {
+            assert!(DENIED_ARGUMENTS.contains(&mode), "{mode} must be denied");
+        }
+    }
+
+    #[test]
+    fn a_missing_executable_fails_before_spawning() {
+        let launch = OmpLaunch {
+            executable: std::path::PathBuf::from("Z:/definitely/missing/omp"),
+            approval_mode: ApprovalMode::AlwaysAsk,
+            cwd: None,
+            provider: None,
+            model: None,
+            session_id: None,
+            extra_args: Vec::new(),
+        };
+        match OmpAdapter::start(launch, None) {
+            Ok(_) => panic!("must not spawn with a missing executable"),
+            Err(error) => assert!(matches!(error, StartError::Spawn(_))),
+        }
+    }
+
+    #[test]
+    fn the_command_always_states_an_approval_mode() {
+        // OMP's own default auto-approves writes (verified against the real
+        // runtime: a write tool ran with no approval frame). Inheriting that
+        // default would silently bypass every approval in Minds, so the flag is
+        // always passed, even for the ask modes that are OMP's own default.
+        for mode in [
+            ApprovalMode::AlwaysAsk,
+            ApprovalMode::AlwaysAskCached,
+            ApprovalMode::Write,
+            ApprovalMode::Yolo,
+        ] {
+            let launch = OmpLaunch {
+                approval_mode: mode,
+                executable: std::path::PathBuf::from("omp"),
+                cwd: None,
+                provider: None,
+                model: None,
+                session_id: None,
+                extra_args: Vec::new(),
+            };
+            let args: Vec<_> = launch
+                .command()
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            let position = args
+                .iter()
+                .position(|argument| argument == "--approval-mode")
+                .unwrap_or_else(|| panic!("--approval-mode must always be passed"));
+            assert_eq!(args[position + 1], mode.as_str());
+        }
+    }
+
+    #[test]
+    fn the_default_mode_asks_before_writing() {
+        // `write` is the product default in the setup wizard (ADR-0007): reads
+        // are free, writes need a human.
+        assert_eq!(ApprovalMode::Write.as_str(), "write");
+    }
+
+    #[test]
+    fn descriptors_claim_approval_support() {
+        let descriptor = OmpLaunch::descriptor(Some("19.4.6".into()));
+        assert!(descriptor.capabilities.approvals);
+        assert!(descriptor.capabilities.ui_requests);
+        // OMP has no session-list command; the index layer supplies it (risk R1).
+        assert!(!descriptor.capabilities.session_list);
+    }
+}

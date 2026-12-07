@@ -1,16 +1,218 @@
-import { useThemeSync } from "@minds/ui";
-import { NavRail } from "../components/nav-rail";
-import { HomeScreen } from "../features/home/ui/home-screen";
+import { useThemeStore, useThemeSync } from "@minds/ui";
+import { useEffect, useState } from "react";
+import { ApprovalBadge } from "../components/approval-badge";
+import { RuntimeStatusDot } from "../components/runtime-status-dot";
+import { ThemeSwitcher } from "../components/theme-switcher";
+import { useConversationStore } from "../features/conversation/model/conversation-store";
+import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
+import { ConversationView } from "../features/conversation/ui/conversation-view";
+import { UsagePanel } from "../features/conversation/ui/usage-panel";
+import { registerDefaultCommands } from "../features/palette/model/default-commands";
+import { CommandPalette } from "../features/palette/ui/command-palette";
+import { useSessionListStore } from "../features/sessions/model/session-list-store";
+import { SessionList } from "../features/sessions/ui/session-list";
+import { installCommand } from "../features/setup/model/wizard-state";
+import {
+	savedApprovalMode,
+	setupCompleted,
+	useWizardStore,
+} from "../features/setup/model/wizard-store";
+import { SetupWizard } from "../features/setup/ui/setup-wizard";
+
+/** Demo session until the session index lands (Phase 2). */
+const DEMO_SESSION = { sessionId: "demo-session", cwd: null, title: "演示会话" } as const;
+
+/**
+ * Pick the runtime to open.
+ *
+ * In the desktop shell a real OMP install wins: `list_runtimes` reports it
+ * first. The browser preview only has the synthetic runtime, so it keeps using
+ * the bundled script. The choice is made once and stored with the session.
+ */
+function useRuntimeId(): string | null {
+	const [runtimeId, setRuntimeId] = useState<string | null>(null);
+	useEffect(() => {
+		let cancelled = false;
+		void (async () => {
+			const { isTauriHost } = await import("../bridge");
+			if (!isTauriHost) {
+				if (!cancelled) setRuntimeId(getDemoRuntimeId());
+				return;
+			}
+			try {
+				const port = getRuntimePort();
+				const runtimes = await port.listRuntimes();
+				if (!cancelled) setRuntimeId(runtimes[0]?.id ?? getDemoRuntimeId());
+			} catch {
+				if (!cancelled) setRuntimeId(getDemoRuntimeId());
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+	return runtimeId;
+}
+
+/**
+ * First-run gate. The wizard takes over the whole window until it completes;
+ * afterwards the conversation shell is shown. Phase 1 line A always runs on the
+ * synthetic runtime, so the wizard is a walkthrough of the real flow rather
+ * than a hard requirement — but a user who never installed OMP still sees it.
+ */
+function useHasCompletedSetup(): boolean {
+	const [completed, setCompleted] = useState(() => setupCompleted());
+	const step = useWizardStore((state) => state.step);
+
+	useEffect(() => {
+		if (step === "done") setCompleted(true);
+	}, [step]);
+
+	return completed;
+}
 
 export function App() {
 	useThemeSync();
 
+	const completed = useHasCompletedSetup();
+	const open = useConversationStore((state) => state.open);
+	const sessionTitle = useConversationStore((state) => state.sessionTitle);
+	const runtimeId = useRuntimeId();
+	const close = useConversationStore((state) => state.close);
+	const sessionId = useConversationStore((state) => state.sessionId);
+	const usage = useConversationStore((state) => state.usage);
+	const [paletteOpen, setPaletteOpen] = useState(false);
+	const setTheme = useThemeStore((state) => state.setMode);
+
+	useEffect(() => {
+		if (!completed || !runtimeId) return;
+		void open(DEMO_SESSION, runtimeId);
+	}, [completed, open, runtimeId]);
+
+	// Commands are registered once; the palette reads the registry at open time.
+	useEffect(() => {
+		registerDefaultCommands({
+			openPalette: () => setPaletteOpen(true),
+			reloadSessions: () => void useSessionListStore.getState().load(),
+			toggleTheme: () => {
+				const mode = useThemeStore.getState().mode;
+				const next = mode === "dark" ? "light" : mode === "light" ? "system" : "dark";
+				setTheme(next);
+			},
+		});
+	}, [setTheme]);
+
+	// Ctrl/Cmd+K opens the palette; Escape closes it.
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent): void => {
+			const meta = event.ctrlKey || event.metaKey;
+			if (meta && event.key.toLowerCase() === "k") {
+				event.preventDefault();
+				setPaletteOpen((current) => !current);
+				return;
+			}
+			if (event.key === "Escape" && paletteOpen) {
+				event.preventDefault();
+				setPaletteOpen(false);
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [paletteOpen]);
+
 	return (
-		<div className="flex h-screen bg-background text-foreground">
-			<NavRail />
-			<main className="min-w-0 flex-1 overflow-y-auto">
-				<HomeScreen />
-			</main>
+		<div className="flex h-full flex-col bg-background text-foreground">
+			<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+			<header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
+				<span className="text-sm font-medium tracking-tight">Minds</span>
+				{sessionTitle && completed && (
+					<>
+						<span aria-hidden="true" className="text-muted-foreground">
+							/
+						</span>
+						<span className="truncate text-sm text-muted-foreground">{sessionTitle}</span>
+					</>
+				)}
+				<div className="ml-auto flex items-center gap-3">
+					{completed && <ApprovalBadge mode={savedApprovalMode()} />}
+					<RuntimeStatusDot />
+					<ThemeSwitcher />
+				</div>
+			</header>
+
+			{completed ? (
+				// Two columns as in the design doc §12.1: the session list, then the
+				// conversation. The list is read-only over the runtime's own files.
+				<div className="flex min-h-0 flex-1">
+					<aside className="flex w-60 shrink-0 flex-col border-r border-border">
+						<div className="px-3 pt-3 pb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+							会话
+						</div>
+						<div className="min-h-0 flex-1 overflow-y-auto pb-3">
+							<SessionList
+								activeId={sessionId}
+								onOpen={(session) => {
+									// The runtime needs the session's own working directory to
+									// find it; the index is the only place that knows it.
+									void close().then(() =>
+										open(
+											{ sessionId: session.id, cwd: session.cwd, title: session.title },
+											runtimeId ?? "omp",
+										),
+									);
+								}}
+							/>
+						</div>
+						<div className="border-t border-border p-2">
+							<UsagePanel usage={usage} />
+						</div>
+					</aside>
+					<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
+						<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col">
+							<ConversationView />
+						</div>
+					</main>
+				</div>
+			) : (
+				<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+					<SetupShell />
+				</main>
+			)}
 		</div>
+	);
+}
+
+/**
+ * Owns the wizard's store subscriptions. Split out so the app shell does not
+ * re-render on every wizard tick.
+ *
+ * Detection runs whenever the machine enters the `detecting` step — including
+ * when the user navigates back to it — otherwise that step would sit on
+ * "正在查找…" forever after a back navigation.
+ */
+function SetupShell() {
+	const state = useWizardStore();
+	const runDetection = useWizardStore((store) => store.runDetection);
+	const detecting = state.step === "detecting";
+
+	useEffect(() => {
+		if (!detecting) return;
+		void runDetection();
+	}, [detecting, runDetection]);
+
+	return (
+		<SetupWizard
+			state={state}
+			platform={state.platform}
+			installCommandFor={installCommand}
+			onRetryDetection={() => void runDetection()}
+			onBeginDownload={state.beginDownload}
+			onCopyCommand={state.copyInstallCommand}
+			onProviderContinue={state.resolveProvider}
+			onChooseMode={state.setApprovalMode}
+			onFinish={state.finish}
+			onBack={state.goBack}
+			onRetry={state.retry}
+		/>
 	);
 }

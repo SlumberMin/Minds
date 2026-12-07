@@ -7,7 +7,15 @@
 	},
 	"files": {
 		"ignoreUnknown": true,
-		"includes": ["**", "!**/dist", "!**/target", "!**/gen", "!.research", "!scripts/design-lint"]
+		"includes": [
+			"**",
+			"!**/dist",
+			"!**/target",
+			"!**/gen",
+			"!.research",
+			"!scripts/design-lint",
+			"!crates/vendor"
+		]
 	},
 	"formatter": {
 		"enabled": true,

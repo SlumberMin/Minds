@@ -147,9 +147,9 @@ pub struct ApprovalRequest {
 
 ## 4. TS 侧
 
-### 4.1 `packages/runtime-contract`（Phase 1 创建）
+### 4.1 `packages/runtime-contract`（Phase 1 线 A 已创建）
 
-与 Rust 领域类型一一对应的 TS 类型，以及 `RuntimePort` 接口。类型映射保持手工同步，并用一个双向契约测试锁定（同一份 JSON 样例在 Rust 侧序列化、在 TS 侧解析，反之亦然）。
+与 Rust 领域类型一一对应的 TS 类型，以及 `RuntimePort` 接口。类型映射手工同步，用一份共享 fixture 双向锁定：`crates/runtime/tests/fixtures.rs` 把 `packages/runtime-contract/fixtures/*.json` 反序列化再序列化，逐字段比对。
 
 ```ts
 export interface RuntimePort {
@@ -158,18 +158,53 @@ export interface RuntimePort {
 }
 
 export interface RuntimeHandle {
-	descriptor: RuntimeDescriptor;
+	readonly descriptor: RuntimeDescriptor;
 	submit(command: HostCommand): Promise<void>;
-	events(): AsyncIterable<RuntimeEvent>;
+	/** 批次投递；消费者渲染后 ack，未 ack 的批次数就是背压信号 */
+	events(signal?: AbortSignal): AsyncIterable<RuntimeBatch>;
+	ack(seq: number): Promise<void>;
 	close(): Promise<void>;
 }
 ```
 
+模块划分（全部零依赖、手写校验）：
+
+| 文件                                    | 内容                                                |
+| --------------------------------------- | --------------------------------------------------- |
+| `src/domain.ts`                         | 领域类型与 `RuntimeBatch`                           |
+| `src/validate-primitives.ts`            | `ContractViolation` 与基础断言                      |
+| `src/validate-runtime.ts`               | `RuntimeDescriptor` / `Capabilities` / `SessionRef` |
+| `src/validate-interaction.ts`           | `UiRequest` / `UiAnswer` / `HostCommand`            |
+| `src/validate-event.ts`                 | `RuntimeEvent`                                      |
+| `src/script.ts` / `src/script-parse.ts` | 事件剧本格式与校验                                  |
+| `src/replay.ts`                         | 内存版 `RuntimePort`（浏览器预览与测试）            |
+| `src/normalize.ts`                      | 契约比较用的归一化                                  |
+
 ### 4.2 渲染层的使用方式
 
-- store 只依赖 `RuntimePort`，不依赖 Tauri API；
-- 测试与设计稿用内存版 `RuntimePort` 替代，回放与 Rust 合成适配器同一份事件剧本（§3.6）；
+- store 只依赖 `RuntimePort`，不依赖 Tauri API；`bridge/runtime-port.ts` 是唯一 import `@tauri-apps/api` 的模块；
+- 浏览器预览（`bun run dev:web`）使用内存版 `RuntimePort`，回放与 Rust 合成适配器同一份事件剧本（§3.6）；
 - 任何组件出现 OMP 专有名词（如 `extension_ui_request`、`prompt_result`）即为违规。
+
+### 4.3 Rust 侧落地状态（2026-12-07）
+
+| 模块                               | 内容                                                       |
+| ---------------------------------- | ---------------------------------------------------------- |
+| `crates/runtime/src/adapter.rs`    | `RuntimeAdapter` trait                                     |
+| `crates/runtime/src/supervisor.rs` | 崩溃退避状态机、generation、槽位释放（纯状态机，不起进程） |
+| `crates/runtime/src/pump.rs`       | 合批 + 背压 + 暂停                                         |
+| `crates/runtime/src/slots.rs`      | 会话槽位表                                                 |
+| `crates/runtime-synthetic/`        | 剧本回放适配器；`Clock::Real` 演示 / `Clock::Instant` 测试 |
+| `src-tauri/src/session.rs`         | 每会话一线程：适配器 + 泵 + 控制通道（命令 / ack / 停止）  |
+
+**尚未接线（线 B 的首要工作）**：`Supervisor` 目前只有测试在调用，`SessionManager` 直接持有适配器、没有走监督器。
+这是有意的 —— 合成适配器不会崩溃重启，接线也验证不了。线 B 起真实进程时必须补上：
+
+1. 由监督器分配 generation 与进程 id，仅在 `process_ready` 之后才允许 `claim_session`；
+2. 适配器事件流结束后调用 `process_exited(uptime)`，按返回的 `RestartAfter` / `GiveUp` 决定重启还是交给 UI 手动重试；
+3. 重启时新建适配器，旧句柄按 generation 丢弃迟到帧（`GenerationCounter::accepts` 已实现该判断）。
+
+会话槽位目前由 `SessionManager` 自己维护（`slots.claim`），与监督器里的槽位表是两套；接线时应合并为一套，避免会话的持有者在两个地方各记一份。
 
 ## 5. 能力协商
 
