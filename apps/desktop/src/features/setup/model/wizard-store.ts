@@ -31,6 +31,35 @@ import {
 /** Marks the wizard as completed in Minds' own settings (not the runtime's). */
 const COMPLETION_KEY = "minds.setup.completed";
 
+/**
+ * The approval mode the user chose.
+ *
+ * Stored here rather than pushed into the runtime's own config: ADR-0007 keeps
+ * Minds out of `~/.omp` semantics, and the mode is passed per process on the
+ * command line instead.
+ */
+const APPROVAL_MODE_KEY = "minds.setup.approvalMode";
+
+export function savedApprovalMode(): ApprovalMode {
+	try {
+		const value = localStorage.getItem(APPROVAL_MODE_KEY);
+		if (value === "read-only" || value === "ask-before-write" || value === "yolo") {
+			return value;
+		}
+	} catch {
+		// Storage may be unavailable; fall through to the safe default.
+	}
+	return "ask-before-write";
+}
+
+function saveApprovalMode(mode: ApprovalMode): void {
+	try {
+		localStorage.setItem(APPROVAL_MODE_KEY, mode);
+	} catch {
+		// ignore
+	}
+}
+
 export function setupCompleted(): boolean {
 	try {
 		return localStorage.getItem(COMPLETION_KEY) === "1";
@@ -135,8 +164,10 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 	},
 
 	finish: () => {
+		const mode = get().approvalMode;
 		set((state) => finishChoosingMode(state));
 		markCompleted();
+		saveApprovalMode(mode);
 	},
 
 	retry: () => {

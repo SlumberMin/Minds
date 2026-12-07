@@ -4,6 +4,64 @@
 
 ---
 
+## 2026-12-07 · OMP 实装与真实端到端
+
+### 完成
+
+**安装与配置**
+
+- `bun install -g @oh-my-pi/pi-coding-agent@19.4.6`，与 `runtime.lock` 锁定的版本一致（npm 上已有 19.4.7，故意不装更新的）。
+- OMP 只读 `~/.omp/agent/models.yml`。用户原有的配置在 `~/.pi/agent/models.json`（另一个产品的格式）；按 OMP 文档"同目录有 `models.json` 会自动迁移成 `models.yml`"，复制到 `~/.omp/agent/` 后由 OMP 自行完成迁移，密钥未离开用户的配置目录，也未打印。
+
+**真实握手与帧捕获**
+
+- 第一次拿到真实 `ready` 帧：`protocolVersion: 1`，`supportedProtocolVersions: [1,2]`，与 vendored 客户端一致。
+- 用 `--approval-mode always-ask` 捕获到完整审批帧：`method: "select"`、标题 `Allow tool: write
+Path: c.txt
+Content:
+OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后发 `method: "cancel", targetId: <审批 id>`。
+- 26 帧存入 `crates/runtime-omp/tests/fixtures/real-turn-write-approval.jsonl`，驱动 6 个新的契约测试。
+
+**真实帧推翻的四个假设**
+
+| 假设                                     | 真实情况                                             | 后果                                                           |
+| ---------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| 不传审批模式，用 OMP 默认                | 默认**自动放行写入**（write 工具跑完没有任何审批帧） | 所有审批会被静默绕过；现在总是显式传 `--approval-mode`         |
+| 工具调用在 `tool_execution_start` 才出现 | `message_start` 的助手消息里就已携带 `toolCall` 块   | 不处理 `message_start` 时每个真实审批都是 `Partial`            |
+| 工具开始后就不该再关联审批               | OMP 先 `tool_execution_start`，**再**发审批 `select` | 开始时清空 pending 会让真实审批全部降级；改为保留到工具结束    |
+| 宣布的 toolCall 参数是完整的             | 是流式部分值（实测 `{"path": ""}`）                  | 路径抽取结果为空；改用 `tool_execution_start` 的完整 args 覆盖 |
+
+**两个端到端才暴露的 bug**
+
+- `--no-ui-context` 不是 OMP 的 flag，进程直接拒绝启动。
+- `prompt_and_wait` 会阻塞到整轮结束，worker 线程因此读不到自己该转发的事件帧——写操作会一直挂到超时（实测 601 秒）。改用 `call`（只等 ack）后，两个真实测试 6 秒跑完。
+
+**验证**
+
+| 检查                      | 结果                                                                                       |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| 真实端到端（`--ignored`） | 2 个通过：对话流式返回 `"MINDS"`；写工具触发审批，`confidence=Exact`，三个真实选项标签完整 |
+| `cargo test --workspace`  | 全部通过（omp 56 单测 + 19 契约 + 2 真实）                                                 |
+| `bun run check`           | 通过                                                                                       |
+| 崩溃重启                  | 新增测试：`crash-recovery` 剧本触发 `Stopped` 后，监督器重启并发出 `runtime.restart` 通知  |
+
+### 决定
+
+- **真实端到端测试标 `#[ignore]`**：CI 没有 OMP 也没有 Provider。它们的存在价值是本地手动跑，且确实抓到了两个只有真机才有的 bug。
+- 桌面端 `list_runtimes` 现在先报真实 OMP，渲染层取第一个，浏览器预览自然回退到合成 Runtime。
+
+### 发现
+
+- **录制帧能证明"解析对"，证明不了"接线对"**：`prompt_and_wait` 阻塞事件循环这类问题，只有在真实进程里跑一轮才会暴露。
+- **不要相信"看起来像 flag"的东西**：`--no-ui-context` 是我按语义编的，`omp --help` 里没有。凡是拼进 `Command` 的参数都该对照 `--help` 或 `flag-tables.ts` 核一遍。
+- **协议文档写的是主流路径，边界行为要自己试**：默认审批模式、`message_start` 里的 toolCall、流式部分参数，文档都没明说。
+
+### 下一步
+
+1. 表单渲染器 + 约束校验（ADR-0008 排除的部分），完成后 `ask` 工具可用。
+2. 会话索引接进 UI（列表与切换）。
+3. 审批模式的用户可见选择（向导已选，但桌面端目前硬编码 `always-ask`）。
+
 ## 2026-12-07 · 线 B 第一批：vendoring、版本锁、真实适配器、会话索引
 
 ### 完成

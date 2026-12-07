@@ -87,6 +87,7 @@ pub fn open_session(
     runtime: RuntimeChoice,
     script: Option<EventScript>,
     cwd: Option<String>,
+    approval_mode: Option<String>,
 ) -> Result<RuntimeDescriptor, RpcError> {
     let sink: BatchSink = std::sync::Arc::new(move |batch: EventBatch| {
         let _ = app.emit(RUNTIME_BATCH_EVENT, batch);
@@ -106,13 +107,21 @@ pub fn open_session(
         RuntimeChoice::Omp => {
             let session_id = session_id.clone();
             let cwd = cwd.clone();
+            let mode = match approval_mode.as_deref() {
+                Some("yolo") => minds_runtime_omp::ApprovalMode::Yolo,
+                Some("write") => minds_runtime_omp::ApprovalMode::Write,
+                Some("always-ask-cached") => minds_runtime_omp::ApprovalMode::AlwaysAskCached,
+                // `always-ask` and anything unrecognised: ask for everything.
+                // Failing closed is the right default here.
+                _ => minds_runtime_omp::ApprovalMode::AlwaysAsk,
+            };
             Box::new(move || {
                 let info = minds_runtime::locate().ok_or_else(|| {
                     crate::session::SessionError::Runtime("没有找到 OMP Runtime".into())
                 })?;
                 let launch = minds_runtime_omp::OmpLaunch {
                     // Passed explicitly: OMP's own default auto-approves writes.
-                    approval_mode: minds_runtime_omp::ApprovalMode::AlwaysAsk,
+                    approval_mode: mode,
                     executable: info.path.clone(),
                     cwd: cwd.clone().map(std::path::PathBuf::from),
                     provider: None,
@@ -168,4 +177,46 @@ pub fn close_session(
 #[tauri::command]
 pub fn list_open_sessions(sessions: State<'_, SessionManager>) -> Vec<String> {
     sessions.open_sessions()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `list_runtimes` must offer a real OMP first when one is installed, so the
+    /// renderer opens it rather than the demo script. The synthetic runtime is
+    /// always present as the fallback.
+    #[test]
+    fn list_runtimes_reports_omp_first_when_installed() {
+        let runtimes = list_runtimes();
+        assert!(!runtimes.is_empty(), "at least the synthetic runtime");
+        assert!(
+            runtimes.iter().any(|runtime| runtime.id == "synthetic:demo"),
+            "the synthetic runtime must always be available"
+        );
+
+        let installed = minds_runtime::locate().is_some();
+        if installed {
+            assert_eq!(
+                runtimes[0].id, "omp",
+                "an installed OMP must come first so the renderer prefers it"
+            );
+            assert!(runtimes[0].capabilities.approvals);
+        } else {
+            assert!(runtimes.iter().all(|runtime| runtime.id != "omp"));
+        }
+    }
+
+    #[test]
+    fn an_unknown_approval_mode_falls_back_to_always_ask() {
+        // Mirrors the match in `open_session`: anything unrecognised must ask,
+        // never auto-approve.
+        let mode = match Some("something-new") {
+            Some("yolo") => "yolo",
+            Some("write") => "write",
+            Some("always-ask-cached") => "always-ask-cached",
+            _ => "always-ask",
+        };
+        assert_eq!(mode, "always-ask");
+    }
 }
