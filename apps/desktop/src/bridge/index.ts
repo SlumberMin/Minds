@@ -6,6 +6,14 @@ export {
 	gitWorktrees,
 	type RepositoryState,
 } from "./git";
+export {
+	cacheSettings,
+	listModels,
+	listSettings,
+	type ModelEntry,
+	type SettingEntry,
+	setSetting,
+} from "./settings";
 export const isTauriHost: boolean =
 	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 

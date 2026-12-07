@@ -14,6 +14,7 @@ import { registerDefaultCommands } from "../features/palette/model/default-comma
 import { CommandPalette } from "../features/palette/ui/command-palette";
 import { useSessionListStore } from "../features/sessions/model/session-list-store";
 import { SessionList } from "../features/sessions/ui/session-list";
+import { SettingsView } from "../features/settings/ui/settings-view";
 import { installCommand } from "../features/setup/model/wizard-state";
 import {
 	savedApprovalMode,
@@ -183,26 +184,7 @@ export function App() {
 						</Suspense>
 					</ViewBoundary>
 				) : view === "settings" ? (
-					<main className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col gap-3 overflow-y-auto px-6 py-6">
-						<h1 className="text-xl font-semibold tracking-tight">设置</h1>
-						<p className="text-sm leading-relaxed text-muted-foreground">
-							设置页会随 Phase 4 补齐：Provider 与模型、MCP、Skills、工具权限策略。
-							目前审批模式在顶栏可见，选择在首次启动向导里完成。
-						</p>
-						<section className="glass-float rounded-xl border border-border p-4">
-							<h2 className="text-sm font-medium">当前审批模式</h2>
-							<p className="mt-1 text-2xs text-muted-foreground">
-								<ApprovalBadge mode={savedApprovalMode()} />
-								<span className="ml-2">修改后需要重新打开会话。</span>
-							</p>
-						</section>
-						<section className="glass-float rounded-xl border border-border p-4">
-							<h2 className="text-sm font-medium">主题</h2>
-							<div className="mt-2">
-								<ThemeSwitcher />
-							</div>
-						</section>
-					</main>
+					<SettingsView />
 				) : (
 					// Two columns as in the design doc §12.1: the session list, then the
 					// conversation. The list is read-only over the runtime's own files.

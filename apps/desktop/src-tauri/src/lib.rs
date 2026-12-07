@@ -40,6 +40,7 @@ pub fn run() {
             Ok(())
         })
         .manage(session::SessionManager::new())
+        .manage(std::sync::Mutex::new(Vec::<minds_runtime_omp::settings::SettingEntry>::new()))
         .manage(std::sync::Mutex::new(minds_workspace::WorkspaceRegistry::new()))
         .manage(std::sync::Mutex::new(minds_terminal::TerminalRegistry::new()))
         .invoke_handler(tauri::generate_handler![
@@ -60,6 +61,10 @@ pub fn run() {
             commands::git::git_status,
             commands::git::git_worktrees,
             commands::git::git_diff,
+            commands::settings::list_settings,
+            commands::settings::set_setting,
+            commands::settings::cache_settings,
+            commands::settings::list_models,
             commands::terminal::open_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,

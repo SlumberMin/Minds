@@ -1,0 +1,132 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** Mirror of `SettingEntry` in crates/runtime-omp/src/settings.rs. */
+export interface SettingEntry {
+	key: string;
+	/** `string`, `boolean`, `number`, `enum`, `array`, `record`. */
+	kind: string;
+	value: unknown;
+	description: string;
+	choices: string[] | null;
+}
+
+/** Mirror of `ModelEntry`. */
+export interface ModelEntry {
+	provider: string;
+	kind: string;
+	id: string;
+	selector: string;
+	name: string;
+	contextWindow: number | null;
+	maxTokens: number | null;
+	reasoning: boolean;
+	thinking: string[];
+	input: string[];
+	pricingStatus: string | null;
+}
+
+function toError(error: unknown): Error {
+	if (typeof error === "object" && error !== null) {
+		const shape = error as { message?: unknown };
+		if (typeof shape.message === "string") return new Error(shape.message);
+	}
+	return new Error(String(error));
+}
+
+function asObject(value: unknown, path: string): Record<string, unknown> {
+	if (typeof value !== "object" || value === null) {
+		throw new Error(`${path}: expected an object`);
+	}
+	return value as Record<string, unknown>;
+}
+
+function asString(record: Record<string, unknown>, key: string, path: string): string {
+	const field = record[key];
+	if (typeof field !== "string") throw new Error(`${path}.${key}: expected a string`);
+	return field;
+}
+
+function optionalNumber(record: Record<string, unknown>, key: string): number | null {
+	const field = record[key];
+	return typeof field === "number" && Number.isFinite(field) ? field : null;
+}
+
+function stringList(record: Record<string, unknown>, key: string): string[] {
+	const field = record[key];
+	if (!Array.isArray(field)) return [];
+	return field.filter((item): item is string => typeof item === "string");
+}
+
+function parseSetting(value: unknown, path: string): SettingEntry {
+	const record = asObject(value, path);
+	const choices = record.choices;
+	return {
+		key: asString(record, "key", path),
+		kind: asString(record, "kind", path),
+		// A setting with no value in any layer arrives as null.
+		value: record.value ?? null,
+		description: typeof record.description === "string" ? record.description : "",
+		choices: Array.isArray(choices)
+			? choices.filter((choice): choice is string => typeof choice === "string")
+			: null,
+	};
+}
+
+function parseModel(value: unknown, path: string): ModelEntry {
+	const record = asObject(value, path);
+	return {
+		provider: asString(record, "provider", path),
+		kind: asString(record, "kind", path),
+		id: asString(record, "id", path),
+		selector: asString(record, "selector", path),
+		name: asString(record, "name", path),
+		contextWindow: optionalNumber(record, "contextWindow"),
+		maxTokens: optionalNumber(record, "maxTokens"),
+		reasoning: record.reasoning === true,
+		thinking: stringList(record, "thinking"),
+		input: stringList(record, "input"),
+		pricingStatus: typeof record.pricingStatus === "string" ? record.pricingStatus : null,
+	};
+}
+
+/** Every setting the runtime exposes. */
+export async function listSettings(): Promise<SettingEntry[]> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("list_settings");
+	} catch (error) {
+		throw toError(error);
+	}
+	if (!Array.isArray(raw)) throw new Error("settings: expected an array");
+	return raw.map((entry, index) => parseSetting(entry, `settings[${index}]`));
+}
+
+/** Change one setting. The shell validates the value against its type first. */
+export async function setSetting(key: string, value: string): Promise<void> {
+	try {
+		await invoke("set_setting", { key, value });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/** Warm the shell's copy of the schema so a later write need not re-read it. */
+export async function cacheSettings(): Promise<void> {
+	try {
+		await invoke("cache_settings");
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/** Models the runtime can run. */
+export async function listModels(): Promise<ModelEntry[]> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("list_models");
+	} catch (error) {
+		throw toError(error);
+	}
+	if (!Array.isArray(raw)) throw new Error("models: expected an array");
+	return raw.map((entry, index) => parseModel(entry, `models[${index}]`));
+}

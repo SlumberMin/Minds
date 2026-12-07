@@ -1,0 +1,304 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+	isTauriHost,
+	listModels,
+	listSettings,
+	type ModelEntry,
+	type SettingEntry,
+	setSetting,
+} from "../../../bridge";
+import {
+	displayValue,
+	editorFor,
+	filterSettings,
+	formatTokens,
+	groupSettings,
+	modelsByProvider,
+} from "../model/settings-model";
+
+type Phase =
+	| { state: "loading" }
+	| { state: "ready"; settings: SettingEntry[]; models: ModelEntry[] }
+	| { state: "failed"; message: string };
+
+/**
+ * The settings surface.
+ *
+ * Everything shown comes from the runtime's own schema (`omp config list`), and
+ * everything written goes back through `omp config set`. There is no local copy
+ * of the settings file anywhere in this app: the runtime owns its layered
+ * config, including fields a newer version may add.
+ */
+export function SettingsView() {
+	const [phase, setPhase] = useState<Phase>({ state: "loading" });
+	const [query, setQuery] = useState("");
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		let cancelled = false;
+		void (async () => {
+			// The browser preview has no shell to ask.
+			if (!isTauriHost) {
+				if (!cancelled) setPhase({ state: "ready", settings: [], models: [] });
+				return;
+			}
+			try {
+				const [settings, models] = await Promise.all([listSettings(), listModels()]);
+				if (!cancelled) setPhase({ state: "ready", settings, models });
+			} catch (failure) {
+				if (!cancelled) {
+					setPhase({
+						state: "failed",
+						message: failure instanceof Error ? failure.message : String(failure),
+					});
+				}
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
+	const groups = useMemo(() => {
+		if (phase.state !== "ready") return [];
+		return groupSettings(filterSettings(phase.settings, query));
+	}, [phase, query]);
+
+	if (phase.state === "loading") {
+		return (
+			<div className="flex flex-1 items-center justify-center" aria-busy="true">
+				<span className="text-2xs text-muted-foreground">正在读取 Runtime 设置…</span>
+			</div>
+		);
+	}
+
+	if (phase.state === "failed") {
+		return (
+			<div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
+				<p role="alert" className="text-sm">
+					无法读取设置。
+				</p>
+				<p className="max-w-md text-2xs leading-relaxed text-muted-foreground">{phase.message}</p>
+			</div>
+		);
+	}
+
+	return (
+		<div className="flex min-h-0 flex-1 flex-col">
+			<div className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
+				<h1 className="text-sm font-medium tracking-tight">设置</h1>
+				<input
+					type="search"
+					value={query}
+					placeholder="搜索设置项…"
+					className="h-7 w-64 rounded-md border border-border bg-transparent px-2 text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					onChange={(event) => setQuery(event.target.value)}
+				/>
+				<span className="ml-auto text-2xs text-muted-foreground">
+					{phase.models.length} 个模型 · {phase.settings.length} 项设置
+				</span>
+			</div>
+
+			{error && (
+				<p role="alert" className="border-b border-destructive/40 px-4 py-1.5 text-2xs">
+					{error}
+				</p>
+			)}
+
+			<div className="min-h-0 flex-1 overflow-y-auto">
+				<section className="border-b border-border px-4 py-4">
+					<h2 className="mb-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+						模型
+					</h2>
+					<ModelList models={phase.models} />
+				</section>
+
+				{groups.map((group) => (
+					<section key={group.label} className="border-b border-border px-4 py-4">
+						<h2 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+							{group.label} · {group.entries.length}
+						</h2>
+						<ul className="divide-y divide-border/60">
+							{group.entries.map((entry) => (
+								<SettingRow
+									key={entry.key}
+									entry={entry}
+									onError={setError}
+									onChanged={(next) => {
+										if (phase.state !== "ready") return;
+										setPhase({
+											state: "ready",
+											settings: phase.settings.map((item) => (item.key === next.key ? next : item)),
+											models: phase.models,
+										});
+									}}
+								/>
+							))}
+						</ul>
+					</section>
+				))}
+
+				{groups.length === 0 && (
+					<p className="px-4 py-8 text-center text-2xs text-muted-foreground">没有匹配的设置项。</p>
+				)}
+			</div>
+		</div>
+	);
+}
+
+function ModelList({ models }: { models: ModelEntry[] }) {
+	if (models.length === 0) {
+		return <p className="text-2xs text-muted-foreground">没有可用的模型。</p>;
+	}
+	return (
+		<div className="space-y-3">
+			{modelsByProvider(models).map((group) => (
+				<div key={group.provider}>
+					<p className="mb-1 font-mono text-2xs text-muted-foreground">{group.provider}</p>
+					<ul className="space-y-0.5">
+						{group.models.map((model) => (
+							<li
+								key={model.selector}
+								className="flex items-center gap-3 rounded-md px-2 py-1 text-2xs hover:bg-accent/50"
+							>
+								<span className="min-w-0 flex-1 truncate font-mono">{model.name || model.id}</span>
+								{model.reasoning && (
+									<span className="shrink-0 text-muted-foreground" title="支持推理档位">
+										{model.thinking.join("/") || "推理"}
+									</span>
+								)}
+								<span className="w-14 shrink-0 text-right text-muted-foreground">
+									{formatTokens(model.contextWindow)}
+								</span>
+								<span className="w-20 shrink-0 text-right text-muted-foreground">
+									{model.input.includes("image") ? "文本+图像" : "文本"}
+								</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			))}
+		</div>
+	);
+}
+
+function SettingRow({
+	entry,
+	onChanged,
+	onError,
+}: {
+	entry: SettingEntry;
+	onChanged: (entry: SettingEntry) => void;
+	onError: (message: string | null) => void;
+}) {
+	const control = editorFor(entry);
+	const [editing, setEditing] = useState<string>(() => asText(entry.value));
+	const [saving, setSaving] = useState(false);
+
+	const commit = async (value: string): Promise<void> => {
+		setSaving(true);
+		onError(null);
+		try {
+			await setSetting(entry.key, value);
+			// Only advance after the CLI accepted it, so the row never shows a
+			// value the runtime did not take.
+			onChanged({ ...entry, value: asValue(entry, value) });
+		} catch (failure) {
+			onError(failure instanceof Error ? failure.message : String(failure));
+			// Put the row back to what the runtime still has.
+			setEditing(asText(entry.value));
+		} finally {
+			setSaving(false);
+		}
+	};
+
+	return (
+		<li className="flex items-center gap-3 py-1.5">
+			<div className="min-w-0 flex-1">
+				<p className="truncate font-mono text-2xs">{entry.key}</p>
+				{entry.description && (
+					<p className="mt-0.5 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
+						{entry.description}
+					</p>
+				)}
+			</div>
+			<div className="flex w-56 shrink-0 items-center justify-end gap-1.5">
+				{control === "boolean" ? (
+					<button
+						type="button"
+						aria-pressed={entry.value === true}
+						disabled={saving}
+						className={
+							entry.value === true
+								? "rounded-md bg-primary px-2 py-0.5 text-2xs text-primary-foreground"
+								: "rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+						}
+						onClick={() => void commit(entry.value === true ? "false" : "true")}
+					>
+						{displayValue(entry)}
+					</button>
+				) : control === "enum" ? (
+					<select
+						value={String(entry.value ?? "")}
+						disabled={saving}
+						className="h-6 max-w-full rounded-md border border-border bg-transparent px-1 text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						onChange={(event) => void commit(event.target.value)}
+					>
+						{/* A value the runtime has but the recovered choices lack stays
+						    selectable rather than being silently dropped. */}
+						{!entry.choices?.includes(String(entry.value ?? "")) && entry.value !== null && (
+							<option value={String(entry.value)}>{String(entry.value)}</option>
+						)}
+						{entry.choices?.map((choice) => (
+							<option key={choice} value={choice}>
+								{choice}
+							</option>
+						))}
+					</select>
+				) : control === null ? (
+					<span className="truncate text-2xs text-muted-foreground">{displayValue(entry)}</span>
+				) : (
+					<form
+						className="flex items-center gap-1"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void commit(editing);
+						}}
+					>
+						<input
+							value={editing}
+							disabled={saving}
+							className="h-6 w-32 rounded-md border border-border bg-transparent px-1.5 font-mono text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							onChange={(event) => setEditing(event.target.value)}
+						/>
+						<button
+							type="submit"
+							disabled={saving || editing === asText(entry.value)}
+							className="rounded-md border border-border px-1.5 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+						>
+							保存
+						</button>
+					</form>
+				)}
+			</div>
+		</li>
+	);
+}
+
+/** A setting value as editable text. */
+function asText(value: unknown): string {
+	if (value === null || value === undefined) return "";
+	if (typeof value === "string") return value;
+	if (typeof value === "number" || typeof value === "boolean") return String(value);
+	return JSON.stringify(value);
+}
+
+/** The value the runtime will hold after a successful write. */
+function asValue(entry: SettingEntry, text: string): unknown {
+	if (entry.kind === "boolean") return text === "true";
+	if (entry.kind === "number") {
+		const parsed = Number(text);
+		return Number.isFinite(parsed) ? parsed : entry.value;
+	}
+	return text;
+}

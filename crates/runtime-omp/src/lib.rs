@@ -23,6 +23,7 @@ pub mod approval;
 pub mod history;
 pub mod offline_history;
 pub mod session_index;
+pub mod settings;
 pub mod startup;
 pub mod translate;
 pub mod ui;
