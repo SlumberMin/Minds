@@ -86,6 +86,16 @@ export interface ConversationState {
 	model: { provider: string; modelId: string; modelName: string } | null;
 }
 
+/** One finished turn's usage, kept for the usage trend chart. */
+export interface TurnUsage {
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	totalTokens: number;
+	cost: number;
+}
+
 /** Session totals, kept separate from any single turn's report. */
 export interface UsageTotals {
 	turns: number;
@@ -95,6 +105,8 @@ export interface UsageTotals {
 	cacheWriteTokens: number;
 	totalTokens: number;
 	cost: number;
+	/** One entry per finished turn, in arrival order. */
+	history: TurnUsage[];
 }
 
 const NO_USAGE: UsageTotals = {
@@ -105,6 +117,7 @@ const NO_USAGE: UsageTotals = {
 	cacheWriteTokens: 0,
 	totalTokens: 0,
 	cost: 0,
+	history: [],
 };
 
 /** Add one turn's report to the running totals. */
@@ -117,6 +130,17 @@ export function addUsage(totals: UsageTotals, report: UsageReport): UsageTotals 
 		cacheWriteTokens: totals.cacheWriteTokens + report.cacheWriteTokens,
 		totalTokens: totals.totalTokens + report.totalTokens,
 		cost: totals.cost + report.cost.total,
+		history: [
+			...totals.history,
+			{
+				inputTokens: report.inputTokens,
+				outputTokens: report.outputTokens,
+				cacheReadTokens: report.cacheReadTokens,
+				cacheWriteTokens: report.cacheWriteTokens,
+				totalTokens: report.totalTokens,
+				cost: report.cost.total,
+			},
+		],
 	};
 }
 

@@ -1067,3 +1067,31 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - 桌面真机：禁用内置 agent 后开新会话，确认 OMP 的 task 工具描述同步移除该 agent。
 - 4.7 用量图表开工前先拍板 `--chart-*` 彩色 token 与 ADR-0007 单色决策的冲突。
+
+## 2026-12-07 · 4.7 用量图表
+
+### 完成
+
+- `UsageTotals` 新增逐回合 `history`，`addUsage` 追加；纯函数 `usage-model.ts` 计算四类 token 构成与趋势序列，
+  5 个单测。空会话与非法数值（NaN/负数）都不会产生 NaN 几何。
+- `usage-panel.tsx` 在原有数字表之上加：四段构成堆叠条、图例、最近 24 回合 token 趋势。
+  用 `color-mix` + 斜线/点阵图案区分系列，全部取中性 token，**不碰 `--chart-*` 彩色槽位**（ADR-0007）。
+- `usage-panel.render.test.tsx` 用现有 `react-dom/server` 做静态渲染断言（无新增依赖）：
+  空态、图表出现、一个回合不出趋势、断言 HTML 不含 `--chart-`。前端共 271 测试。
+
+### 与原计划的偏离（有意）
+
+- 原计划写 "`get_session_stats` + ECharts"。实际未接 RPC、未引 ECharts，理由：
+  1. `RuntimeAdapter::submit` 是单向投递，`get_session_stats` 是请求-响应；接入需扩展宿主契约并加事件回传关联，
+     而图表所需的 token/cost 已由每个 `TurnEnded` 的 `UsageReport` 提供，事件累积即权威逐回合数据。
+  2. `SessionStats` 主要补充消息/工具调用计数，`contextUsage`、`routedModels` 等是后续面板才需要；
+     当前图表不需要为一个属性引入整套请求-响应机制。
+  3. ECharts 约 1 MB；单色约束下 CSS 图案已能区分四个系列，且 print/greyscale 可读。
+- `--chart-1..5` 是 shadcn 组件预留槽位（design/README.md:147 要求不改名），设计 lint 显式跳过它们，
+  因此不修改其值，也不在 Minds 自己的组件中使用。
+
+### 下一步
+
+- 若后续要做「权威统计」面板（消息数、工具调用数、上下文占用、模型分布），再扩展 RuntimeAdapter 请求-响应契约，
+  把 `get_session_stats` / `get_session_lease` 一起接上，避免两次改契约。
+- 桌面真机：跑几个回合看趋势柱与缓存命中比例是否符合直觉；浏览器 dev:web 无 Runtime，只能看空态。
