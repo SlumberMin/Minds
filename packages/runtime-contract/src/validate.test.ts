@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import crash from "../fixtures/crash-recovery.json";
 import demo from "../fixtures/demo-conversation.json";
+import interactions from "../fixtures/interactions.json";
 import { ContractViolation, parseEventScript, parseHostCommand, parseRuntimeEvent } from "./index";
 
 describe("parseEventScript", () => {
@@ -123,5 +124,15 @@ describe("parseHostCommand", () => {
 				answer: { kind: "form", requestId: "r1", values: { name: 42 } },
 			}),
 		).toThrow(/values\.name/);
+	});
+});
+
+describe("interactions fixture", () => {
+	it("parses and contains every UI request variant", () => {
+		const script = parseEventScript(interactions);
+		const kinds = script.steps.flatMap((step) =>
+			step.kind === "emit" && step.event.type === "ui-requested" ? [step.event.request.kind] : [],
+		);
+		expect(kinds).toEqual(["input", "editor", "ask", "form", "confirm"]);
 	});
 });

@@ -3,11 +3,11 @@ import { useEffect } from "react";
 import { RuntimeStatusDot } from "../components/runtime-status-dot";
 import { ThemeSwitcher } from "../components/theme-switcher";
 import { useConversationStore } from "../features/conversation/model/conversation-store";
+import { getDemoRuntimeId } from "../features/conversation/model/runtime-port";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
 
 /** Demo session until the session index lands (Phase 2). */
 const DEMO_SESSION = { sessionId: "demo-session", cwd: null, title: "演示会话" } as const;
-const DEMO_RUNTIME_ID = "synthetic:demo";
 
 export function App() {
 	useThemeSync();
@@ -16,7 +16,7 @@ export function App() {
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
 
 	useEffect(() => {
-		void open(DEMO_SESSION, DEMO_RUNTIME_ID);
+		void open(DEMO_SESSION, getDemoRuntimeId());
 	}, [open]);
 
 	return (

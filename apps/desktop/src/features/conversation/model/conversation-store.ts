@@ -156,7 +156,11 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 
 		answer: async (answer) => {
 			const handle = activeHandle;
-			if (!handle) return;
+			if (!handle) {
+				throw new Error("会话已结束，无法提交回答。");
+			}
+			// Submit first, then drop the card: if the runtime rejected the answer
+			// the request is still pending and the card must stay answerable.
 			await handle.submit({ kind: "answer-ui", answer });
 			set((state) => removeRequest(state, answer.requestId));
 		},

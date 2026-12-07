@@ -1,0 +1,118 @@
+{
+	"name": "interactions",
+	"description": "Exercises every interaction variant in order: input, editor, ask, form, confirm. Used to verify the interaction cards and to keep the parsers honest.",
+	"runtime": {
+		"id": "synthetic:interactions",
+		"kind": "custom",
+		"displayName": "Synthetic Interactions Runtime",
+		"version": "0.1.0",
+		"source": "synthetic",
+		"capabilities": {
+			"streaming": true,
+			"toolCalls": false,
+			"interrupt": true,
+			"uiRequests": true,
+			"approvals": false,
+			"sessionList": false,
+			"subagents": false,
+			"modelSwitch": false
+		}
+	},
+	"steps": [
+		{
+			"kind": "emit",
+			"event": {
+				"type": "bound",
+				"session": { "sessionId": "interactions-session", "cwd": null, "title": "交互卡片演示" }
+			}
+		},
+		{ "kind": "expect", "match": { "kind": "prompt", "textContains": null } },
+		{ "kind": "emit", "event": { "type": "turn-started", "turnId": "t1" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "message-updated",
+				"messageId": "m1",
+				"role": "assistant",
+				"patch": { "appendText": "我先问你几个问题。" }
+			}
+		},
+		{
+			"kind": "emit",
+			"event": {
+				"type": "ui-requested",
+				"request": {
+					"kind": "input",
+					"requestId": "req-input",
+					"title": "请输入项目名",
+					"placeholder": "my-project",
+					"defaultValue": null
+				}
+			}
+		},
+		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-input" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "ui-requested",
+				"request": {
+					"kind": "editor",
+					"requestId": "req-editor",
+					"title": "编辑配置片段",
+					"initialText": "{\n  \"name\": \"demo\"\n}\n"
+				}
+			}
+		},
+		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-editor" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "ui-requested",
+				"request": {
+					"kind": "ask",
+					"requestId": "req-ask",
+					"title": "需要你确认两个问题",
+					"questions": ["目标平台是什么？", "是否需要 TypeScript？"]
+				}
+			}
+		},
+		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-ask" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "ui-requested",
+				"request": {
+					"kind": "form",
+					"requestId": "req-form",
+					"title": "填写发布信息",
+					"fields": ["版本号", "更新说明"]
+				}
+			}
+		},
+		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-form" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "ui-requested",
+				"request": {
+					"kind": "confirm",
+					"requestId": "req-confirm",
+					"title": "确认写入？",
+					"message": "将覆盖 2 个文件。"
+				}
+			}
+		},
+		{ "kind": "expect", "match": { "kind": "answer-ui", "requestId": "req-confirm" } },
+		{
+			"kind": "emit",
+			"event": {
+				"type": "message-updated",
+				"messageId": "m1",
+				"role": "assistant",
+				"patch": { "appendText": "收到，全部处理完毕。", "status": "complete" }
+			}
+		},
+		{ "kind": "emit", "event": { "type": "turn-yielded", "turnId": "t1", "status": "completed" } },
+		{ "kind": "emit", "event": { "type": "session-settled" } }
+	]
+}

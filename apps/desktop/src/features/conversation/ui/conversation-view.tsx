@@ -166,7 +166,7 @@ export function ConversationView() {
 
 			{request && (
 				<div className="mb-3">
-					<InteractionCard request={request} onAnswer={(value) => void answer(value)} />
+					<InteractionCard key={request.requestId} request={request} onAnswer={answer} />
 				</div>
 			)}
 

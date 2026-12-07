@@ -1,8 +1,14 @@
-/**
- * Bundled demo script, embedded so the browser preview and the desktop app use
- * exactly the same synthetic timeline as the Rust contract tests.
- */
 import demoScript from "@minds/runtime-contract/fixtures/demo-conversation.json";
+import interactionsScript from "@minds/runtime-contract/fixtures/interactions.json";
 
-/** Convenience re-export: the raw JSON shape; validate with `parseEventScript`. */
+/**
+ * Bundled demo scripts, embedded so the browser preview and the desktop app use
+ * exactly the same synthetic timelines as the Rust contract tests.
+ *
+ * These raw JSON shapes are validated with `parseEventScript` before use; a
+ * broken fixture fails loudly at startup rather than at replay time.
+ */
 export const demoEventScript = demoScript;
+
+/** Exercises every interaction variant; selected with `?script=interactions`. */
+export const interactionsEventScript = interactionsScript;

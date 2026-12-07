@@ -1,136 +1,202 @@
 import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
+import { useCallback, useState } from "react";
+import {
+	beginSubmission,
+	completeSubmission,
+	failSubmission,
+	isSubmittable,
+	retryMessage,
+	type SubmissionState,
+} from "../model/submission-state";
+import { MultiFieldInteraction } from "./interaction-multi-field";
+import { TextInteraction } from "./interaction-text";
 
 interface InteractionCardProps {
 	request: UiRequest;
-	onAnswer: (answer: UiAnswer) => void;
-}
-
-function cancel(requestId: string): UiAnswer {
-	return { kind: "cancel", requestId };
+	/** Resolves when the runtime accepted the answer; rejects on failure. */
+	onAnswer: (answer: UiAnswer) => Promise<void>;
 }
 
 /**
  * Inline card for the request the runtime is currently blocked on.
  *
- * Phase 1 line A: the shape and keyboard affordances for approval / select /
- * confirm are final; text-bearing variants (input / editor / ask / form) get
- * full editing in Phase 2 (migration plan A7 / 2.5).
+ * Every variant can be answered and skipped. Submission is guarded by
+ * `submission-state` so a double click cannot answer twice, and a rejected
+ * answer unlocks the card with a retry hint instead of leaving it spinning.
  */
 export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
+	// Keyed by requestId at the call site, so a new request starts fresh.
+	const [submission, setSubmission] = useState<SubmissionState>({ status: "idle" });
+
+	const answer = useCallback(
+		async (value: UiAnswer) => {
+			setSubmission((current) => beginSubmission(current, request));
+			try {
+				await onAnswer(value);
+				setSubmission(completeSubmission());
+			} catch (error) {
+				setSubmission((current) =>
+					failSubmission(current, error instanceof Error ? error.message : String(error)),
+				);
+			}
+		},
+		[onAnswer, request],
+	);
+
+	const busy = !isSubmittable(submission, request);
+	const failure = retryMessage(submission, request);
+
 	return (
 		<section aria-label="需要你处理" className="glass-float rounded-xl border border-border p-3.5">
 			<h3 className="text-sm font-medium">{request.title}</h3>
 
 			{request.kind === "approval" && (
+				<ApprovalBody request={request} busy={busy} onAnswer={answer} />
+			)}
+
+			{request.kind === "select" && (
 				<>
-					<p className="mt-1 text-2xs text-muted-foreground">
-						工具 <span className="font-mono">{request.tool}</span>
-						{request.confidence === "partial" && "（未能确认是哪个工具调用）"}
-					</p>
-					{request.paths.length > 0 && (
-						<ul className="mt-2 space-y-0.5">
-							{request.paths.map((path) => (
-								<li key={`${path.access}:${path.path}`} className="font-mono text-2xs">
-									<span className="text-muted-foreground">
-										{path.access === "write" ? "写" : "读"}
-									</span>{" "}
-									{path.path}
-								</li>
-							))}
-						</ul>
-					)}
-					<div className="mt-3 flex flex-wrap gap-2">
-						{request.choices.map((choice, index) => (
-							<button
-								key={choice.id}
-								type="button"
-								// First choice is the primary affordance in the runtime's ordering.
-								className={
-									index === 0
-										? "rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-										: "rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-								}
-								onClick={() =>
-									onAnswer({ kind: "choice", requestId: request.requestId, value: choice.id })
-								}
-							>
-								{choice.label}
-							</button>
+					<ul className="mt-2 space-y-1">
+						{request.choices.map((choice) => (
+							<li key={choice}>
+								<button
+									type="button"
+									disabled={busy}
+									className="w-full rounded-md border border-border px-3 py-1.5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+									onClick={() =>
+										void answer({
+											kind: "choice",
+											requestId: request.requestId,
+											value: choice,
+										})
+									}
+								>
+									{choice}
+								</button>
+							</li>
 						))}
+					</ul>
+					<div className="mt-2 flex justify-end">
+						<button
+							type="button"
+							disabled={busy}
+							className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+							onClick={() => void answer({ kind: "cancel", requestId: request.requestId })}
+						>
+							跳过
+						</button>
 					</div>
 				</>
 			)}
 
-			{request.kind === "select" && (
-				<ul className="mt-2 space-y-1">
-					{request.choices.map((choice) => (
-						<li key={choice}>
-							<button
-								type="button"
-								className="w-full rounded-md border border-border px-3 py-1.5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-								onClick={() =>
-									onAnswer({ kind: "choice", requestId: request.requestId, value: choice })
-								}
-							>
-								{choice}
-							</button>
+			{request.kind === "confirm" && (
+				<>
+					{request.message && (
+						<p className="mt-1 text-2xs leading-relaxed text-muted-foreground">{request.message}</p>
+					)}
+					<div className="mt-3 flex gap-2">
+						<button
+							type="button"
+							disabled={busy}
+							className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+							onClick={() =>
+								void answer({ kind: "confirm", requestId: request.requestId, value: true })
+							}
+						>
+							确认
+						</button>
+						<button
+							type="button"
+							disabled={busy}
+							className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+							onClick={() =>
+								void answer({ kind: "confirm", requestId: request.requestId, value: false })
+							}
+						>
+							取消
+						</button>
+					</div>
+				</>
+			)}
+
+			{(request.kind === "input" || request.kind === "editor") && (
+				<TextInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
+			)}
+
+			{(request.kind === "ask" || request.kind === "form") && (
+				<MultiFieldInteraction
+					request={request}
+					busy={busy}
+					onAnswer={(value) => void answer(value)}
+				/>
+			)}
+
+			{failure && (
+				<p role="alert" className="mt-2 text-2xs text-destructive">
+					提交失败：{failure}
+				</p>
+			)}
+		</section>
+	);
+}
+
+function ApprovalBody({
+	request,
+	busy,
+	onAnswer,
+}: {
+	request: Extract<UiRequest, { kind: "approval" }>;
+	busy: boolean;
+	onAnswer: (answer: UiAnswer) => Promise<void>;
+}) {
+	return (
+		<>
+			<p className="mt-1 text-2xs text-muted-foreground">
+				工具 <span className="font-mono">{request.tool}</span>
+				{request.confidence === "partial" && "（未能确认是哪个工具调用）"}
+			</p>
+			{request.paths.length > 0 && (
+				<ul className="mt-2 space-y-0.5">
+					{request.paths.map((path) => (
+						<li key={`${path.access}:${path.path}`} className="font-mono text-2xs">
+							<span className="text-muted-foreground">{path.access === "write" ? "写" : "读"}</span>{" "}
+							{path.path}
 						</li>
 					))}
 				</ul>
 			)}
-
-			{request.kind === "confirm" && (
-				<div className="mt-3 flex gap-2">
+			<div className="mt-3 flex flex-wrap items-center gap-2">
+				{request.choices.map((choice, index) => (
 					<button
+						key={choice.id}
 						type="button"
-						className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-						onClick={() => onAnswer({ kind: "confirm", requestId: request.requestId, value: true })}
-					>
-						确认
-					</button>
-					<button
-						type="button"
-						className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						disabled={busy}
+						// The runtime's first choice is the primary affordance.
+						className={
+							index === 0
+								? "rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+								: "rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+						}
 						onClick={() =>
-							onAnswer({ kind: "confirm", requestId: request.requestId, value: false })
+							void onAnswer({
+								kind: "choice",
+								requestId: request.requestId,
+								value: choice.id,
+							})
 						}
 					>
-						取消
+						{choice.label}
 					</button>
-				</div>
-			)}
-
-			{(request.kind === "input" || request.kind === "editor") && (
-				<>
-					<p className="mt-2 text-2xs text-muted-foreground">文本输入卡片将在下一步支持编辑。</p>
-					<button
-						type="button"
-						className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
-						onClick={() => onAnswer(cancel(request.requestId))}
-					>
-						跳过
-					</button>
-				</>
-			)}
-
-			{(request.kind === "ask" || request.kind === "form") && (
-				<>
-					<ul className="mt-2 space-y-0.5">
-						{(request.kind === "ask" ? request.questions : request.fields).map((item) => (
-							<li key={item} className="text-2xs text-muted-foreground">
-								{item}
-							</li>
-						))}
-					</ul>
-					<button
-						type="button"
-						className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
-						onClick={() => onAnswer(cancel(request.requestId))}
-					>
-						跳过
-					</button>
-				</>
-			)}
-		</section>
+				))}
+				<button
+					type="button"
+					disabled={busy}
+					className="ml-auto rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+					onClick={() => void onAnswer({ kind: "cancel", requestId: request.requestId })}
+				>
+					跳过
+				</button>
+			</div>
+		</>
 	);
 }
