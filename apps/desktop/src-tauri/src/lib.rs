@@ -94,6 +94,8 @@ pub fn run() {
             commands::runtime::diagnostics_path,
             commands::runtime::log_from_renderer,
             commands::runtime::window_material,
+            commands::runtime::diagnostics_report,
+            commands::runtime::save_diagnostics,
             commands::session::list_runtimes,
             commands::session::open_session,
             commands::session::submit_command,

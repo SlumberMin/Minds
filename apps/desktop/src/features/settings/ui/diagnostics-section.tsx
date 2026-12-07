@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { diagnosticsPath, isTauriHost } from "../../../bridge";
+import { diagnosticsPath, diagnosticsReport, isTauriHost } from "../../../bridge";
 
 /**
  * Where the log is.
@@ -9,6 +9,7 @@ import { diagnosticsPath, isTauriHost } from "../../../bridge";
  */
 export function DiagnosticsSection() {
 	const [path, setPath] = useState<string | null>(null);
+	const [copied, setCopied] = useState(false);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -35,6 +36,29 @@ export function DiagnosticsSection() {
 				Minds 不发送任何遥测。运行时的启动、重启与失败会写进本地日志，反馈问题时附上即可。
 			</p>
 			{path && <p className="mt-1.5 font-mono text-2xs break-all">{path}</p>}
+			<div className="mt-2 flex items-center gap-2">
+				<button
+					type="button"
+					disabled={!isTauriHost}
+					className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+					onClick={() => {
+						void (async () => {
+							try {
+								// Copied rather than written to a file the user has to find:
+								// the next step is pasting it into a message, and the clipboard is
+								// where that starts.
+								await navigator.clipboard.writeText(await diagnosticsReport());
+								setCopied(true);
+							} catch {
+								setCopied(false);
+							}
+						})();
+					}}
+				>
+					复制诊断信息
+				</button>
+				{copied && <span className="text-2xs text-muted-foreground">已复制</span>}
+			</div>
 		</section>
 	);
 }

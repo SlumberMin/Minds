@@ -72,3 +72,24 @@ pub fn window_material() -> Option<crate::material::MaterialInfo> {
     // once and that is what callers get.
     crate::material::current()
 }
+
+/// The diagnostics report, as text the user can read before sharing it.
+///
+/// A plain text file rather than an archive: the point is that the user can see
+/// what is in it. Secrets were redacted on the way into the log.
+#[tauri::command]
+pub fn diagnostics_report() -> String {
+    crate::logging::diagnostics_report()
+}
+
+/// Write the report to a file the user picks later.
+///
+/// Returns the path so the UI can tell the user where it went; the caller decides
+/// where, because a dialog belongs in the shell.
+#[tauri::command]
+pub fn save_diagnostics(directory: String) -> Result<String, String> {
+    let path = std::path::Path::new(&directory).join("minds-diagnostics.txt");
+    std::fs::write(&path, crate::logging::diagnostics_report())
+        .map_err(|error| error.to_string())?;
+    Ok(path.display().to_string())
+}

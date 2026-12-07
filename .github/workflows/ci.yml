@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  # R6: the bundle smoke job runs weekly even when nothing is pushed, so a
+  # platform-level breakage surfaces before a release does.
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -53,3 +58,43 @@ jobs:
       - run: cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --package minds-workspace --package minds-terminal --check
       - run: cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings
       - run: cargo test --workspace --exclude minds-desktop
+
+  # R6: a Tauri build on all three desktop OSes, weekly and on demand.
+  #
+  # The `rust` job above excludes the app crate because it needs the built
+  # frontend and platform libraries; that exclusion is exactly how a signature or
+  # bundling problem would reach a release unnoticed. This job is the one place
+  # `tauri build` runs for real.
+  smoke:
+    name: Bundle smoke (${{ matrix.os }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux system libraries
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+      - run: bun install --frozen-lockfile
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+      # `--no-bundle` is deliberately not used: bundling is the part that breaks.
+      - run: bun run tauri build --debug
+      - name: Report artefact sizes
+        shell: bash
+        run: |
+          find target/debug/bundle -type f -printf '%s %p\n' 2>/dev/null | sort -rn | head -10 || true

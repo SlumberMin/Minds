@@ -222,3 +222,13 @@ export async function switchModel(
 		throw toError(error);
 	}
 }
+
+/** The diagnostics report, as text the user can read before sharing. */
+export async function diagnosticsReport(): Promise<string> {
+	try {
+		const raw = await invoke<unknown>("diagnostics_report");
+		return typeof raw === "string" ? raw : "";
+	} catch (error) {
+		throw toError(error);
+	}
+}

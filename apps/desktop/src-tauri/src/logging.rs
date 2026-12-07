@@ -251,3 +251,51 @@ mod tests {
         assert_eq!(civil_from_days(18_993), (2022, 1, 1));
     }
 }
+
+/// Bundle the log with the facts a bug report needs, into one text file.
+///
+/// Deliberately a plain text file rather than a zip: the user can read it before
+/// sending it, which is the whole reason it is offered. Secrets are already
+/// redacted on the way in; this adds the environment facts that are otherwise the
+/// first three questions of any report.
+pub fn diagnostics_report() -> String {
+    let mut out = String::new();
+    out.push_str("Minds diagnostics
+");
+    out.push_str(&format!("version: {}
+", env!("CARGO_PKG_VERSION")));
+    out.push_str(&format!("os: {} {}
+", std::env::consts::OS, std::env::consts::ARCH));
+    out.push_str(&format!("log: {}
+", log_path().map(|path| path.display().to_string()).unwrap_or_else(|| "off".into())));
+
+    match minds_runtime::locate() {
+        Some(info) => {
+            let version = info
+                .version
+                .map(|version| version.raw)
+                .unwrap_or_else(|| "unknown".into());
+            out.push_str(&format!(
+                "omp: {} (v{version}, {})
+",
+                info.path.display(),
+                info.source.as_str()
+            ));
+        }
+        None => out.push_str("omp: not found
+"),
+    }
+
+    out.push_str("
+--- log ---
+");
+    match log_path().and_then(|path| std::fs::read_to_string(path).ok()) {
+        Some(text) => {
+            // Every line is already one event, so no formatting is needed here.
+            out.push_str(&text);
+        }
+        None => out.push_str("(no log)
+"),
+    }
+    out
+}

@@ -9,6 +9,7 @@ export {
 export {
 	cacheSettings,
 	diagnosticsPath,
+	diagnosticsReport,
 	listModels,
 	listSettings,
 	logFromRenderer,
