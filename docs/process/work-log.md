@@ -4,6 +4,46 @@
 
 ---
 
+## 2026-12-07 · 线 A 收尾：交互卡片、首次启动向导、设计门禁
+
+### 完成
+
+**A7 交互卡片（六类全部可作答）**
+
+- 拆成 `interaction-actions`（提交 / 跳过）、`interaction-text`（input / editor）、`interaction-multi-field`（ask / form）三个组件，卡片本体只管分发。
+- input：自动聚焦，Enter 提交、Esc 跳过，空值禁用提交；editor：等宽预填，Ctrl/Cmd+Enter 提交（普通 Enter 必须是换行，代码里不能抢）；
+  ask 按顺序收集位置答案，form 按字段名收集键值对 —— 两种运行时语义不同，转换放在提交时。
+- **confirm 之前不显示 `message`**（"将覆盖 2 个文件"这类关键信息被吞了），已补。
+- 提交状态抽成纯模块 `submission-state`：同一请求不可重复提交，失败后解锁并显示重试提示，而不是永久转圈。
+- 新增 `interactions.json` 剧本一次覆盖全部变体；浏览器用 `?script=interactions` 选择，运行 id 从剧本读，不再硬编码。
+
+**A9 首次启动向导**
+
+- 四步：检测 → 获取 → 配 Provider → 选审批模式。状态机纯函数 + 声明式副作用，17 个单测覆盖两条检测结果、进度收敛、回退、以及"重试回到真正失败的那一步"。
+- 默认 `ask-before-write`；yolo 需要独立的危险样式确认（风险 R6）。
+- 托管下载属发布清单 R2，尚未实现：向导如实报错并指引去跑官方安装命令，重试落到安装步而不是死循环。
+- 桌面壳里检测是真的（复用 Phase 0 的发现命令）；浏览器预览用 `?runtime=missing` 走未安装路径 —— 迁移计划要求这条路径在线 B 之前就能完整演示。
+
+**A10 设计门禁**
+
+- 发现此前的 `design:lint` 只查 `apps/desktop/index.html`，而那个文件里一个颜色都没有 —— 门禁一直在空转。
+- 新增 `design-lint-app.mjs`：把应用真正加载的三张样式表拼成一个页面再走第三方 linter，OKLCH 先展开成 hex。注入 `color: #ff00aa` 验证会失败，撤销后恢复通过。
+- 新增 `check-token-drift.mjs`：`theme.css` 的语义 token 与 `minds.md` 的清单双向比对。第一次跑就抓出 8 个 `--sidebar-*` 声明了但没记录，已补文档。
+- 两者合成 `bun run check:design`，进 `bun run check` 与 CI。
+
+### 发现
+
+- **测试全绿不等于功能可用**：A7 的 confirm 丢 `message`、向导返回后卡在"正在查找…"，都是浏览器实测才发现的。凡是"用户会看见"的行为，都值得在真实浏览器里走一遍。
+- **门禁的价值取决于它查什么**：一个只查空文件的 lint 和没有 lint 在"通过率"上无法区分。写门禁时要先证明它会失败。
+- **`--chart-1`…`--chart-5` 与单色品牌决策冲突**（带色相，且目前无人消费）。没有擅自改色，也没让门禁永久红，而是记录为待决问题，并让两个脚本显式跳过 —— 做用量图表（Phase 4.7）前必须先定灰阶还是开 ADR 例外。
+
+### 下一步
+
+1. A8 流式 Markdown（子 agent 进行中）。
+2. 线 B：安装 OMP → vendoring `omp-rpc` → `crates/runtime-omp`。
+
+---
+
 ## 2026-12-07 · Phase 1 线 A 落地：契约、合成 Runtime、事件泵、对话视图
 
 ### 完成

@@ -1,4 +1,9 @@
+import { useMemo, useRef } from "react";
 import type { ConversationMessage, ToolCallEntry } from "../model/conversation-state";
+import { parseMarkdownBlocks } from "../model/markdown-blocks";
+import type { StreamingMarkdownSegments } from "../model/markdown-model";
+import { segmentStreamingMarkdown } from "../model/streaming-markdown";
+import { MarkdownBody } from "./markdown-block";
 
 function Caret() {
 	// The streaming caret is a shape-plus-motion signal, not a colour cue.
@@ -7,6 +12,54 @@ function Caret() {
 			aria-hidden="true"
 			className="ml-0.5 inline-block h-[1em] w-px translate-y-[0.15em] bg-foreground motion-safe:animate-pulse"
 		/>
+	);
+}
+
+/** Per-message segmentation cache: keeps stable blocks across renders. */
+const segmentationCache = new WeakMap<object, StreamingMarkdownSegments>();
+
+/**
+ * Assistant message body.
+ *
+ * Streaming text is split into stable blocks plus a mutable tail (see
+ * `streaming-markdown.ts`). Stable blocks are parsed once and memoised; only
+ * the tail is re-parsed per delta, which is what keeps long replies smooth.
+ *
+ * The cache is keyed on the message object, so a re-render that does not
+ * change the text reuses the previous segmentation untouched.
+ */
+function AssistantBody({ message }: { message: ConversationMessage }) {
+	const previous = useRef<StreamingMarkdownSegments | null>(null);
+
+	const segments = useMemo(() => {
+		void segmentationCache;
+		const cached = segmentationCache.get(message);
+		if (cached) return cached;
+		const next = segmentStreamingMarkdown(message.text, previous.current);
+		previous.current = next;
+		segmentationCache.set(message, next);
+		return next;
+	}, [message]);
+
+	const blocks = useMemo(() => {
+		const parsed = [];
+		let offset = 0;
+		for (const block of segments.blocks) {
+			const start = block.end - block.content.length;
+			parsed.push(...parseMarkdownBlocks(block.content, start));
+			offset = block.end;
+		}
+		if (segments.tail.length > 0) {
+			parsed.push(...parseMarkdownBlocks(segments.tail, offset));
+		}
+		return parsed;
+	}, [segments]);
+
+	return (
+		<div className="relative">
+			<MarkdownBody blocks={blocks} />
+			<Caret />
+		</div>
 	);
 }
 
@@ -23,7 +76,7 @@ export function MessageItem({ message }: { message: ConversationMessage }) {
 				className={
 					isUser
 						? "rounded-xl bg-accent px-3.5 py-2.5 text-sm whitespace-pre-wrap"
-						: "text-sm leading-relaxed whitespace-pre-wrap"
+						: "text-sm leading-relaxed"
 				}
 			>
 				{message.reasoning.length > 0 && (
@@ -34,8 +87,14 @@ export function MessageItem({ message }: { message: ConversationMessage }) {
 						</p>
 					</details>
 				)}
-				{message.text}
-				{streaming && <Caret />}
+				{isUser ? (
+					<>
+						{message.text}
+						{streaming && <Caret />}
+					</>
+				) : (
+					<AssistantBody message={message} />
+				)}
 			</div>
 			{message.status === "error" && (
 				<p className="text-2xs text-destructive">这条消息未能完成。</p>

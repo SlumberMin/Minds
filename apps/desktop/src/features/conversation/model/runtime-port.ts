@@ -14,7 +14,7 @@
 import type { RuntimePort } from "@minds/runtime-contract";
 import { createReplayPort, parseEventScript } from "@minds/runtime-contract";
 import { isTauriHost, TauriRuntimePort } from "../../../bridge";
-import { demoEventScript, interactionsEventScript } from "./demo-script";
+import { demoEventScript, interactionsEventScript, markdownEventScript } from "./demo-script";
 
 let cached: RuntimePort | null = null;
 let cachedRuntimeId: string | null = null;
@@ -22,7 +22,9 @@ let cachedRuntimeId: string | null = null;
 function selectedScript(): unknown {
 	if (typeof window === "undefined") return demoEventScript;
 	const requested = new URLSearchParams(window.location.search).get("script");
-	return requested === "interactions" ? interactionsEventScript : demoEventScript;
+	if (requested === "interactions") return interactionsEventScript;
+	if (requested === "markdown") return markdownEventScript;
+	return demoEventScript;
 }
 
 export function getRuntimePort(): RuntimePort {

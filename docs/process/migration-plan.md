@@ -40,20 +40,20 @@
 
 ### 3.1 线 A · 契约与合成 Runtime（无需 OMP，立即开始）
 
-> 2026-12-07：A1–A6 已完成，见 [工作日志](work-log.md)。剩余 A7–A10。
+> 2026-12-07：A1–A7、A9、A10 已完成，见 [工作日志](work-log.md)。剩余 A8（流式 Markdown，进行中）。
 
-| #   | 任务                                                                                    | 来源                                                               | 说明                                                                                        |
-| --- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| A1  | ✅ 创建 `packages/runtime-contract`：领域类型 + `RuntimePort` + 边界校验                | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §4     | 已落地；校验按关注点拆为四个模块，失败带 JSON 路径                                          |
-| A2  | ✅ 事件剧本格式（JSON 时间线）与回放器                                                  | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §3.6   | 剧本在 `packages/runtime-contract/fixtures/`，TS 与 Rust 共用                               |
-| A3  | ✅ `crates/runtime`：`RuntimeAdapter` trait、监督器、事件泵（含背压）                   | 移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` / `event-batcher.ts` | 39 个单测：崩溃退避、generation、槽位占用、背压合并                                         |
-| A4  | ✅ `crates/runtime-synthetic`：实现 `RuntimeAdapter` 的合成适配器                       | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 可注入崩溃、慢消费者、未知事件；7 个契约测试                                                |
-| A5  | ✅ Tauri 侧：会话槽位管理、类型化命令、合批事件                                         | 新写                                                               | `session.rs` + `commands/session.rs` + `bridge/runtime-port.ts`                             |
-| A6  | ✅ 最小对话视图：输入区、流式消息、工具调用占位、中止                                   | 新写；[设计总纲](../design/README.md) §12                          | 五种状态全覆盖；浏览器实测跑通完整一轮                                                      |
-| A7  | 交互卡片原型：审批 / 提问 / 表单                                                        | 参考 OMP Studio `InteractionDeck.tsx`                              | 审批 / 选择 / 确认已可用；文本类（input / editor / ask / form）待补编辑与校验               |
-| A8  | Streamdown 对比验证                                                                     | 目标栈                                                             | 与搬运的 `streaming-markdown.ts` 在大段代码 / 表格 / 公式下对比重解析开销与滚动稳定性，择一 |
-| A9  | 首次启动向导骨架：Runtime 检测 → 安装引导 → Provider 引导 → 审批模式选择（默认非 yolo） | 风险 R6；[ADR-0007](adr/0007-public-release-scope.md)              | 未安装状态在本线就能完整演示                                                                |
-| A10 | design lint 接入 CI（已支持 OKLCH）                                                     | [07](../research/07-mechanisms-to-adopt.md) F6                     | `bun run design:lint` 对交付的 HTML 产物跑 token 校验                                       |
+| #   | 任务                                                                     | 来源                                                               | 说明                                                                                              |
+| --- | ------------------------------------------------------------------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| A1  | ✅ 创建 `packages/runtime-contract`：领域类型 + `RuntimePort` + 边界校验 | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §4     | 已落地；校验按关注点拆为四个模块，失败带 JSON 路径                                                |
+| A2  | ✅ 事件剧本格式（JSON 时间线）与回放器                                   | 新写；[runtime-adapter](../architecture/runtime-adapter.md) §3.6   | 剧本在 `packages/runtime-contract/fixtures/`，TS 与 Rust 共用                                     |
+| A3  | ✅ `crates/runtime`：`RuntimeAdapter` trait、监督器、事件泵（含背压）    | 移植 omp GUI `sidecar.ts` / `sidecar-pool.ts` / `event-batcher.ts` | 39 个单测：崩溃退避、generation、槽位占用、背压合并                                               |
+| A4  | ✅ `crates/runtime-synthetic`：实现 `RuntimeAdapter` 的合成适配器        | 移植 omp GUI `e2e/sidecar-fixture.ts` 思路                         | 可注入崩溃、慢消费者、未知事件；7 个契约测试                                                      |
+| A5  | ✅ Tauri 侧：会话槽位管理、类型化命令、合批事件                          | 新写                                                               | `session.rs` + `commands/session.rs` + `bridge/runtime-port.ts`                                   |
+| A6  | ✅ 最小对话视图：输入区、流式消息、工具调用占位、中止                    | 新写；[设计总纲](../design/README.md) §12                          | 五种状态全覆盖；浏览器实测跑通完整一轮                                                            |
+| A7  | ✅ 交互卡片原型：审批 / 提问 / 表单                                      | 参考 OMP Studio `InteractionDeck.tsx`                              | 六类全部可作答；提交状态纯模块化，防重复提交与失败重试；`interactions.json` 覆盖全变体            |
+| A8  | Streamdown 对比验证                                                      | 目标栈                                                             | 与搬运的 `streaming-markdown.ts` 在大段代码 / 表格 / 公式下对比重解析开销与滚动稳定性，择一       |
+| A9  | ✅ 首次启动向导骨架                                                      | 风险 R6；[ADR-0007](adr/0007-public-release-scope.md)              | 四步状态机 17 个单测；托管下载按 R2 如实报未实现，重试回到安装步；`?runtime=missing` 演示未装路径 |
+| A10 | ✅ design lint 接入 CI                                                   | [07](../research/07-mechanisms-to-adopt.md) F6                     | 改查真实样式表（此前只查空 HTML）；新增 token 漂移检查，已修 8 处 `--sidebar-*` 漏记              |
 
 ### 3.2 线 B · 接入真实 OMP
 
@@ -163,17 +163,17 @@
 
 ## 8. 验证矩阵
 
-| 检查             | 命令                  | 时机                                |
-| ---------------- | --------------------- | ----------------------------------- |
-| 类型             | `bun run typecheck`   | 每次提交                            |
-| Lint / Format    | `bun run lint`        | 每次提交（pre-commit 自动修复）     |
-| 前端单测         | `bun run test`        | 每次提交                            |
-| Rust 格式与 lint | `bun run check:rust`  | 每次提交                            |
-| Rust 单测        | `bun run test:rust`   | 每次提交                            |
-| 协议契约测试     | Phase 1 起加入        | Runtime 版本变动、每次发布前        |
-| 设计 token lint  | `bun run design:lint` | 交付 HTML 前；Phase 1（A10）起进 CI |
-| 版本锁一致性     | Phase 1（B2）起加入   | 每次提交                            |
-| 全量             | `bun run check:all`   | 合并前                              |
+| 检查             | 命令                   | 时机                                               |
+| ---------------- | ---------------------- | -------------------------------------------------- |
+| 类型             | `bun run typecheck`    | 每次提交                                           |
+| Lint / Format    | `bun run lint`         | 每次提交（pre-commit 自动修复）                    |
+| 前端单测         | `bun run test`         | 每次提交                                           |
+| Rust 格式与 lint | `bun run check:rust`   | 每次提交                                           |
+| Rust 单测        | `bun run test:rust`    | 每次提交                                           |
+| 协议契约测试     | Phase 1 起加入         | Runtime 版本变动、每次发布前                       |
+| 设计门禁         | `bun run check:design` | 每次提交（A10 起进 CI）：样式表裸色值 + token 漂移 |
+| 版本锁一致性     | Phase 1（B2）起加入    | 每次提交                                           |
+| 全量             | `bun run check:all`    | 合并前                                             |
 
 ## 9. 回滚策略
 

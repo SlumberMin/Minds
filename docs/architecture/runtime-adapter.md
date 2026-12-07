@@ -197,6 +197,15 @@ export interface RuntimeHandle {
 | `crates/runtime-synthetic/`        | 剧本回放适配器；`Clock::Real` 演示 / `Clock::Instant` 测试 |
 | `src-tauri/src/session.rs`         | 每会话一线程：适配器 + 泵 + 控制通道（命令 / ack / 停止）  |
 
+**尚未接线（线 B 的首要工作）**：`Supervisor` 目前只有测试在调用，`SessionManager` 直接持有适配器、没有走监督器。
+这是有意的 —— 合成适配器不会崩溃重启，接线也验证不了。线 B 起真实进程时必须补上：
+
+1. 由监督器分配 generation 与进程 id，仅在 `process_ready` 之后才允许 `claim_session`；
+2. 适配器事件流结束后调用 `process_exited(uptime)`，按返回的 `RestartAfter` / `GiveUp` 决定重启还是交给 UI 手动重试；
+3. 重启时新建适配器，旧句柄按 generation 丢弃迟到帧（`GenerationCounter::accepts` 已实现该判断）。
+
+会话槽位目前由 `SessionManager` 自己维护（`slots.claim`），与监督器里的槽位表是两套；接线时应合并为一套，避免会话的持有者在两个地方各记一份。
+
 ## 5. 能力协商
 
 - 不用版本号判断特性；以 `ready` 帧的能力位与运行时探测结果为准。
