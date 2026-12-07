@@ -35,6 +35,7 @@ const MESSAGE_STATUSES = ["streaming", "complete", "error"] as const;
 const EVENT_TYPES = [
 	"bound",
 	"commands-available",
+	"model-changed",
 	"turn-started",
 	"message-updated",
 	"tool-call",
@@ -142,6 +143,13 @@ export function parseRuntimeEvent(value: unknown, path = "event"): RuntimeEvent 
 			return {
 				type,
 				session: parseSessionRef(required(object, "session", path), `${path}.session`),
+			};
+		case "model-changed":
+			return {
+				type,
+				provider: asString(required(object, "provider", path), `${path}.provider`),
+				modelId: asString(required(object, "modelId", path), `${path}.modelId`),
+				modelName: asString(required(object, "modelName", path), `${path}.modelName`),
 			};
 		case "commands-available":
 			return {

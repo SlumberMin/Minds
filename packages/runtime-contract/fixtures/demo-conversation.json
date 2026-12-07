@@ -67,6 +67,15 @@
 			}
 		},
 		{
+			"kind": "emit",
+			"event": {
+				"type": "model-changed",
+				"provider": "synthetic",
+				"modelId": "demo-model",
+				"modelName": "demo-model"
+			}
+		},
+		{
 			"kind": "expect",
 			"match": {
 				"kind": "prompt",

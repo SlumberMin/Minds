@@ -62,9 +62,10 @@ fn demo_fixture_contains_the_expected_shape() {
         event_types,
         vec![
             "bound",
-            // The demo script carries the runtime's command catalog, which is
-            // what the composer's slash menu renders.
+            // The demo script carries the command catalog and the model: the
+            // composer's slash menu and the header badge are built from them.
             "commands-available",
+            "model-changed",
             "turn-started",
             "message-updated",
             "message-updated",
@@ -126,6 +127,7 @@ fn event_name(event: &RuntimeEvent) -> &'static str {
     match event {
         RuntimeEvent::Bound { .. } => "bound",
         RuntimeEvent::CommandsAvailable { .. } => "commands-available",
+        RuntimeEvent::ModelChanged { .. } => "model-changed",
         RuntimeEvent::TurnStarted { .. } => "turn-started",
         RuntimeEvent::MessageUpdated { .. } => "message-updated",
         RuntimeEvent::ToolCall { .. } => "tool-call",

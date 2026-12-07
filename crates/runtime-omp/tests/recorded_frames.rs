@@ -165,6 +165,7 @@ fn a_recorded_turn_becomes_the_expected_domain_event_sequence() {
         .map(|event| match event {
             RuntimeEvent::Bound { .. } => "bound",
             RuntimeEvent::CommandsAvailable { .. } => "commands-available",
+            RuntimeEvent::ModelChanged { .. } => "model-changed",
             RuntimeEvent::TurnStarted { .. } => "turn-started",
             RuntimeEvent::MessageUpdated { .. } => "message-updated",
             RuntimeEvent::ToolCall { .. } => "tool-call",
@@ -418,6 +419,7 @@ fn a_real_turn_produces_the_expected_domain_sequence() {
             RuntimeEvent::Unknown { .. } => "unknown",
             RuntimeEvent::Bound { .. } => "bound",
             RuntimeEvent::CommandsAvailable { .. } => "commands-available",
+            RuntimeEvent::ModelChanged { .. } => "model-changed",
             RuntimeEvent::TurnStarted { .. } => "turn-started",
             RuntimeEvent::Subagent { .. } => "subagent",
             RuntimeEvent::Stopped { .. } => "stopped",

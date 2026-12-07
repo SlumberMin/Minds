@@ -96,6 +96,10 @@ fn prompt_is_required_before_the_demo_script_advances() {
         .recv_timeout(std::time::Duration::from_millis(100))
         .expect("the command catalog arrives immediately");
     assert!(matches!(second, RuntimeEvent::CommandsAvailable { .. }));
+    let third = events
+        .recv_timeout(std::time::Duration::from_millis(100))
+        .expect("the model announcement arrives immediately");
+    assert!(matches!(third, RuntimeEvent::ModelChanged { .. }));
     assert!(
         events
             .recv_timeout(std::time::Duration::from_millis(100))
@@ -202,6 +206,7 @@ fn event_name(event: &RuntimeEvent) -> &'static str {
     match event {
         RuntimeEvent::Bound { .. } => "bound",
         RuntimeEvent::CommandsAvailable { .. } => "commands-available",
+        RuntimeEvent::ModelChanged { .. } => "model-changed",
         RuntimeEvent::TurnStarted { .. } => "turn-started",
         RuntimeEvent::MessageUpdated { .. } => "message-updated",
         RuntimeEvent::ToolCall { .. } => "tool-call",

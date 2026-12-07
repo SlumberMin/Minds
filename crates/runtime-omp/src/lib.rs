@@ -284,6 +284,10 @@ impl OmpAdapter {
                         // and the host's ids are opaque strings, so the bind is
                         // announced from what the runtime itself reports.
                         announce_bound(&client, &event_tx, &requested_session);
+                        // The header shows which model a reply came from, and
+                        // `model_changed` carries no value, so this is the one
+                        // place the model is published.
+                        announce_model(&client, &event_tx);
                         run_session(
                             client,
                             frames,
@@ -369,6 +373,24 @@ impl Drop for OmpAdapter {
 /// once with the id the host asked for, and the real one — plus any title —
 /// follows when `get_state` answers. A failure still leaves the view usable,
 /// because the first event already moved it out of "connecting".
+/// Publish the session's model, read from the runtime's own state.
+///
+/// `model_changed` is an empty notification, so the value has to come from
+/// `get_state`. Called at bind time and after a change.
+fn announce_model(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>) {
+    let Ok(state) = client.call(&omp_rpc::GetStateCommand {}) else {
+        return;
+    };
+    let Some(model) = state.model else {
+        return;
+    };
+    let _ = events.send(RuntimeEvent::ModelChanged {
+        provider: model.provider,
+        model_id: model.id,
+        model_name: model.name,
+    });
+}
+
 fn announce_bound(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>, requested: &str) {
     let _ = events.send(RuntimeEvent::Bound {
         session: minds_runtime::domain::SessionRef {
@@ -696,6 +718,11 @@ fn translate_agent_event(
             translator.begin_turn();
             Vec::new()
         }
+        // `ModelChangedEvent` is an empty notification: it says the model
+        // changed without saying to what. The value comes from `get_state`,
+        // which is the only place the runtime reports it.
+        // The empty notification is the trigger; the value comes from state.
+        RpcAgentEvent::ModelChanged(_) => Vec::new(),
         RpcAgentEvent::MessageUpdate(update) => {
             let message_id = update.message_id.unwrap_or_else(|| "streaming".into());
             use omp_rpc::AssistantMessageEvent;

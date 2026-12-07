@@ -57,9 +57,10 @@ describe("ReplayRuntimePort", () => {
 
 		expect(events.map((event) => event.type)).toEqual([
 			"bound",
-			// The demo script announces the runtime's command catalog right after
-			// binding, which is what the composer's slash menu is built from.
+			// The demo script announces the command catalog and the model right
+			// after binding: the menu and the header are both built from them.
 			"commands-available",
+			"model-changed",
 			"turn-started",
 			"message-updated",
 			"message-updated",
@@ -127,7 +128,7 @@ describe("ReplayRuntimePort", () => {
 		// transport's business, so asserting an exact prefix would fail whenever
 		// the script grows an event that shares a batch with `bound`.
 		expect(seen[0]?.type).toBe("bound");
-		expect(seen.length).toBeLessThan(3);
+		expect(seen.length).toBeLessThan(4);
 	});
 });
 

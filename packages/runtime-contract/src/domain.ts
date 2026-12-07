@@ -283,6 +283,8 @@ export interface SlashCommand {
 export type RuntimeEvent =
 	| { type: "bound"; session: SessionRef }
 	| { type: "commands-available"; commands: SlashCommand[] }
+	/** The session's model, whenever the runtime reports it. */
+	| { type: "model-changed"; provider: string; modelId: string; modelName: string }
 	| { type: "turn-started"; turnId: TurnId }
 	| {
 			type: "message-updated";

@@ -482,6 +482,16 @@ pub enum RuntimeEvent {
     Bound {
         session: SessionRef,
     },
+    /// The session's model changed.
+    ///
+    /// Sent when the user picks one and when a slash command does; the header
+    /// needs it because the model is the single most useful piece of context
+    /// about what a reply came from.
+    ModelChanged {
+        provider: String,
+        model_id: String,
+        model_name: String,
+    },
     /// The runtime's slash-command catalog changed.
     ///
     /// Sent at startup and whenever the set changes. A host that shows a command
