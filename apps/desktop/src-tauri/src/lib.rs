@@ -57,6 +57,8 @@ pub fn run() {
             commands::workspace::list_workspace_dir,
             commands::workspace::read_workspace_file,
             commands::workspace::write_workspace_file,
+            commands::git::git_status,
+            commands::git::git_worktrees,
             commands::terminal::open_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,

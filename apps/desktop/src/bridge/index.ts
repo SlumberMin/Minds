@@ -1,3 +1,10 @@
+export {
+	type GitFileChange,
+	type GitWorktree,
+	gitStatus,
+	gitWorktrees,
+	type RepositoryState,
+} from "./git";
 export const isTauriHost: boolean =
 	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 

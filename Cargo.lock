@@ -1841,6 +1841,7 @@ checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 name = "minds-desktop"
 version = "0.0.1"
 dependencies = [
+ "minds-git",
  "minds-runtime",
  "minds-runtime-omp",
  "minds-runtime-synthetic",
@@ -1851,6 +1852,13 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+]
+
+[[package]]
+name = "minds-git"
+version = "0.0.1"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

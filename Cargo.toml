@@ -4,6 +4,7 @@ resolver = "3"
 # a package), so the vendored client is listed explicitly instead.
 members = [
 	"apps/desktop/src-tauri",
+	"crates/git",
 	"crates/runtime",
 	"crates/runtime-omp",
 	"crates/runtime-synthetic",

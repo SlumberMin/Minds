@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
-import { addWorkspace, isTauriHost, listWorkspaces, type WorkspaceDto } from "../../../bridge";
+import {
+	addWorkspace,
+	gitStatus,
+	isTauriHost,
+	listWorkspaces,
+	type WorkspaceDto,
+} from "../../../bridge";
 import { FileTree } from "./file-tree";
+import { GitPanel } from "./git-panel";
 import { MonacoViewer } from "./monaco-viewer";
 import { TerminalPane } from "./terminal-pane";
 
@@ -34,6 +41,8 @@ export function WorkspaceView() {
 	// The right pane shows either a file or a shell; a shell needs a pty, which
 	// only the desktop shell has.
 	const [pane, setPane] = useState<"file" | "terminal">("file");
+	/** Left sidebar: the file tree or the repository view. */
+	const [sidebar, setSidebar] = useState<"files" | "git">("files");
 
 	/** Register a directory and show it; a dismissed dialog changes nothing. */
 	const openFolder = async (): Promise<void> => {
@@ -122,14 +131,50 @@ export function WorkspaceView() {
 						打开…
 					</button>
 				</div>
+				<div className="flex h-7 shrink-0 items-center gap-1 border-b border-border px-2">
+					{/* Two ways to look at the same folder: its files, or what changed. */}
+					<button
+						type="button"
+						aria-pressed={sidebar === "files"}
+						className={
+							sidebar === "files"
+								? "rounded-md bg-accent px-2 py-0.5 text-2xs"
+								: "rounded-md px-2 py-0.5 text-2xs text-muted-foreground hover:bg-accent"
+						}
+						onClick={() => setSidebar("files")}
+					>
+						文件
+					</button>
+					<button
+						type="button"
+						aria-pressed={sidebar === "git"}
+						className={
+							sidebar === "git"
+								? "rounded-md bg-accent px-2 py-0.5 text-2xs"
+								: "rounded-md px-2 py-0.5 text-2xs text-muted-foreground hover:bg-accent"
+						}
+						onClick={() => setSidebar("git")}
+					>
+						Git
+					</button>
+				</div>
 				<div className="min-h-0 flex-1 overflow-y-auto">
-					{active && (
-						<FileTree
-							workspaceId={active.id}
-							selectedPath={openFile}
-							onOpenFile={(path) => setOpenFile(path)}
-						/>
-					)}
+					{active &&
+						(sidebar === "git" ? (
+							<GitPanel
+								workspaceId={active.id}
+								load={gitStatus}
+								onOpenFile={(path) => {
+									setOpenFile(path);
+								}}
+							/>
+						) : (
+							<FileTree
+								workspaceId={active.id}
+								selectedPath={openFile}
+								onOpenFile={(path) => setOpenFile(path)}
+							/>
+						))}
 				</div>
 			</aside>
 			<main className="flex min-h-0 min-w-0 flex-1 flex-col">
