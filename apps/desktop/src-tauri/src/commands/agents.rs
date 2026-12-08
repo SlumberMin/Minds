@@ -29,10 +29,12 @@ impl From<agents::AgentsError> for AgentsRpcError {
 }
 
 fn executable() -> Result<PathBuf, AgentsRpcError> {
-    minds_runtime::locate().map(|info| info.path).ok_or_else(|| AgentsRpcError {
-        code: "no-runtime".into(),
-        message: "没有找到 OMP Runtime".into(),
-    })
+    minds_runtime::locate()
+        .map(|info| info.path)
+        .ok_or_else(|| AgentsRpcError {
+            code: "no-runtime".into(),
+            message: "没有找到 OMP Runtime".into(),
+        })
 }
 
 /// `<omp config dir>/agents` — the user-level directory OMP reads.

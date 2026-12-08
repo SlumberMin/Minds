@@ -36,5 +36,8 @@ desktop.ini
 .vite/
 .cache/
 
+# Agent workspace memory (local notes, not project code)
+.workbuddy/
+
 # Local protocol probes (real runtime captures, throwaway)
 .probe/

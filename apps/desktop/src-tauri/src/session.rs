@@ -22,7 +22,8 @@ use minds_runtime::{RuntimeAdapter, ShutdownMode};
 /// Builds a fresh adapter. Called once on open and again after a crash, so the
 /// supervisor can restart a dead runtime without the session manager knowing
 /// which runtime it is.
-pub type AdapterFactory = Arc<dyn Fn() -> Result<Box<dyn RuntimeAdapter>, SessionError> + Send + Sync>;
+pub type AdapterFactory =
+    Arc<dyn Fn() -> Result<Box<dyn RuntimeAdapter>, SessionError> + Send + Sync>;
 
 /// Where a batch goes. The Tauri layer implements this as an `emit`.
 pub type BatchSink = Arc<dyn Fn(EventBatch) + Send + Sync>;
@@ -347,7 +348,10 @@ fn pump_loop(
 
             let action = supervisor.process_exited(1, started_at.elapsed());
             match action {
-                SupervisorAction::RestartAfter { delay, generation: next } => {
+                SupervisorAction::RestartAfter {
+                    delay,
+                    generation: next,
+                } => {
                     crate::logging::warn(
                         "supervisor",
                         &format!("runtime exited; restarting in {delay:?} as generation {next}"),
@@ -368,7 +372,10 @@ fn pump_loop(
                                 continue 'session;
                             }
                             None => {
-                                crate::logging::error("supervisor", "restart produced no event stream");
+                                crate::logging::error(
+                                    "supervisor",
+                                    "restart produced no event stream",
+                                );
                                 sink(failure_notice("新进程没有事件流"));
                                 break 'session;
                             }
@@ -509,19 +516,9 @@ mod tests {
         let config = PumpConfig::default();
 
         manager
-            .open(
-                "s1".into(),
-                synthetic_factory(),
-                sink.clone(),
-                config,
-            )
+            .open("s1".into(), synthetic_factory(), sink.clone(), config)
             .expect("first open");
-        let second = manager.open(
-            "s1".into(),
-            synthetic_factory(),
-            sink,
-            config,
-        );
+        let second = manager.open("s1".into(), synthetic_factory(), sink, config);
         assert!(matches!(second, Err(SessionError::AlreadyOpen { .. })));
         manager.close("s1").expect("close");
     }
@@ -577,8 +574,10 @@ mod tests {
         let factory: AdapterFactory = {
             let script = script.clone();
             Arc::new(move || {
-                Ok(Box::new(SyntheticAdapter::new(script.clone(), Clock::Instant))
-                    as Box<dyn RuntimeAdapter>)
+                Ok(
+                    Box::new(SyntheticAdapter::new(script.clone(), Clock::Instant))
+                        as Box<dyn RuntimeAdapter>,
+                )
             })
         };
 
@@ -685,10 +684,7 @@ impl SessionIndexState {
     }
 
     /// Run `action` against a refreshed index.
-    pub fn with_report<T>(
-        &self,
-        action: impl FnOnce(minds_runtime_omp::IndexReport) -> T,
-    ) -> T {
+    pub fn with_report<T>(&self, action: impl FnOnce(minds_runtime_omp::IndexReport) -> T) -> T {
         let mut index = self.0.lock().expect("session index lock");
         action(index.refresh_default())
     }

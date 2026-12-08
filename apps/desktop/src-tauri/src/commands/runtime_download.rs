@@ -10,7 +10,10 @@ use tauri::{AppHandle, Emitter, Manager};
 /// Never `~/.omp`: that is the runtime's state, and putting a binary there would
 /// be pretending to be its installer.
 fn runtime_directory(app: &AppHandle, version: &str) -> Result<std::path::PathBuf, String> {
-    let base = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    let base = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?;
     Ok(base.join("runtimes").join(version))
 }
 
@@ -34,7 +37,8 @@ pub struct DownloadOutcome {
 #[tauri::command]
 pub async fn download_runtime(app: AppHandle, version: String) -> Result<DownloadOutcome, String> {
     let directory = runtime_directory(&app, &version)?;
-    let manifest = minds_runtime::download::fetch_manifest(&version).map_err(|error| error.to_string())?;
+    let manifest =
+        minds_runtime::download::fetch_manifest(&version).map_err(|error| error.to_string())?;
 
     // A previous attempt may already have produced the binary; verifying it again
     // is cheaper than 322 MB, and it is the only way to know it is intact.

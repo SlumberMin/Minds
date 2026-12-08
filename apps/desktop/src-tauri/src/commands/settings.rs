@@ -127,7 +127,9 @@ fn apply_user_values(entries: &mut [SettingEntry], directory: Option<&Path>) {
 
 /// Settings ready to render.
 #[tauri::command]
-pub async fn settings_snapshot(app: tauri::AppHandle) -> Result<SettingsSnapshot, SettingsRpcError> {
+pub async fn settings_snapshot(
+    app: tauri::AppHandle,
+) -> Result<SettingsSnapshot, SettingsRpcError> {
     let executable = executable()?;
     let directory = app.path().app_config_dir().ok();
     let mut entries = load_schema(&executable, directory.as_deref())?;
@@ -223,7 +225,10 @@ fn read_models(directory: &Path) -> Option<ModelSnapshot> {
             model_count: list.len(),
         });
     }
-    Some(ModelSnapshot { models, providers: summaries })
+    Some(ModelSnapshot {
+        models,
+        providers: summaries,
+    })
 }
 
 /// The model catalog for the settings page.

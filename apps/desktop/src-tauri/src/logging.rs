@@ -37,7 +37,10 @@ pub fn init(directory: &Path) {
         *sink = Some(path.clone());
     }
     // A first line with the version makes a pasted log identifiable.
-    info("app", &format!("Minds {} starting", env!("CARGO_PKG_VERSION")));
+    info(
+        "app",
+        &format!("Minds {} starting", env!("CARGO_PKG_VERSION")),
+    );
 }
 
 /// Where the log is being written, for a "reveal diagnostics" action.
@@ -71,7 +74,11 @@ fn write(level: &str, scope: &str, message: &str) {
         timestamp(),
         redact(&flattened)
     );
-    let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) else {
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    else {
         return;
     };
     let _ = file.write_all(line.as_bytes());
@@ -182,9 +189,9 @@ fn redact_token(token: &str) -> Option<String> {
         || lower.starts_with("github_pat_")
         || lower.starts_with("aiza")
         || (token.len() >= 32
-            && token
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+            && token.chars().all(|character| {
+                character.is_ascii_alphanumeric() || character == '-' || character == '_'
+            })
             && !token.contains('/'));
     if looks_like_key {
         return Some("<redacted>".to_string());
@@ -193,9 +200,16 @@ fn redact_token(token: &str) -> Option<String> {
     for separator in ['=', ':'] {
         if let Some((name, _value)) = token.split_once(separator) {
             let name = name.to_ascii_lowercase();
-            let sensitive = ["key", "token", "secret", "password", "authorization", "bearer"]
-                .iter()
-                .any(|needle| name.contains(needle));
+            let sensitive = [
+                "key",
+                "token",
+                "secret",
+                "password",
+                "authorization",
+                "bearer",
+            ]
+            .iter()
+            .any(|needle| name.contains(needle));
             if sensitive {
                 return Some(format!("{name}{separator}<redacted>"));
             }
@@ -260,14 +274,28 @@ mod tests {
 /// first three questions of any report.
 pub fn diagnostics_report() -> String {
     let mut out = String::new();
-    out.push_str("Minds diagnostics
-");
-    out.push_str(&format!("version: {}
-", env!("CARGO_PKG_VERSION")));
-    out.push_str(&format!("os: {} {}
-", std::env::consts::OS, std::env::consts::ARCH));
-    out.push_str(&format!("log: {}
-", log_path().map(|path| path.display().to_string()).unwrap_or_else(|| "off".into())));
+    out.push_str(
+        "Minds diagnostics
+",
+    );
+    out.push_str(&format!(
+        "version: {}
+",
+        env!("CARGO_PKG_VERSION")
+    ));
+    out.push_str(&format!(
+        "os: {} {}
+",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    ));
+    out.push_str(&format!(
+        "log: {}
+",
+        log_path()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "off".into())
+    ));
 
     match minds_runtime::locate() {
         Some(info) => {
@@ -282,20 +310,26 @@ pub fn diagnostics_report() -> String {
                 info.source.as_str()
             ));
         }
-        None => out.push_str("omp: not found
-"),
+        None => out.push_str(
+            "omp: not found
+",
+        ),
     }
 
-    out.push_str("
+    out.push_str(
+        "
 --- log ---
-");
+",
+    );
     match log_path().and_then(|path| std::fs::read_to_string(path).ok()) {
         Some(text) => {
             // Every line is already one event, so no formatting is needed here.
             out.push_str(&text);
         }
-        None => out.push_str("(no log)
-"),
+        None => out.push_str(
+            "(no log)
+",
+        ),
     }
     out
 }

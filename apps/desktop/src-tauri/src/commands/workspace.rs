@@ -81,7 +81,11 @@ pub fn list_workspaces(
     registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
 ) -> Vec<WorkspaceDto> {
     let registry = registry.lock().expect("workspace registry lock");
-    registry.list().into_iter().map(WorkspaceDto::from).collect()
+    registry
+        .list()
+        .into_iter()
+        .map(WorkspaceDto::from)
+        .collect()
 }
 
 /// List one directory of a workspace.
@@ -129,7 +133,8 @@ pub fn write_workspace_file(
             .ok()
     };
     if let (Some(previous), Ok(directory)) = (previous, app.path().app_data_dir()) {
-        let store = minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+        let store =
+            minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
         // A failed snapshot must not stop the save the user asked for.
         let _ = store.record(&path, previous.as_bytes());
     }
@@ -147,7 +152,8 @@ pub fn list_checkpoints(
     let Ok(directory) = app.path().app_data_dir() else {
         return Vec::new();
     };
-    minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints")).for_path(&path)
+    minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"))
+        .for_path(&path)
 }
 
 /// Restore one checkpoint, snapshotting the current contents first.
@@ -162,15 +168,20 @@ pub fn restore_checkpoint(
     path: String,
     checkpoint_id: u64,
 ) -> Result<(), WorkspaceRpcError> {
-    let directory = app.path().app_data_dir().map_err(|error| WorkspaceRpcError {
-        code: "io".into(),
-        message: error.to_string(),
-    })?;
+    let directory = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| WorkspaceRpcError {
+            code: "io".into(),
+            message: error.to_string(),
+        })?;
     let store = minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
-    let contents = store.contents(checkpoint_id).ok_or_else(|| WorkspaceRpcError {
-        code: "unknown-checkpoint".into(),
-        message: "no such checkpoint".into(),
-    })?;
+    let contents = store
+        .contents(checkpoint_id)
+        .ok_or_else(|| WorkspaceRpcError {
+            code: "unknown-checkpoint".into(),
+            message: "no such checkpoint".into(),
+        })?;
     let text = String::from_utf8(contents).map_err(|_| WorkspaceRpcError {
         code: "invalid-checkpoint".into(),
         message: "checkpoint is not valid UTF-8".into(),
@@ -208,13 +219,29 @@ mod tests {
         // The DTO must not contain the absolute path.
         let dto: WorkspaceDto = workspace.into();
         assert!(!dto.id.contains(':'), "id must be opaque: {}", dto.id);
-        assert!(!dto.name.contains(':'), "name must not be a path: {}", dto.name);
+        assert!(
+            !dto.name.contains(':'),
+            "name must not be a path: {}",
+            dto.name
+        );
 
         let listing = registry.list_dir(&dto.id, "").expect("list");
-        assert!(listing.entries.iter().any(|entry| entry.name == "hello.txt"));
-        assert!(listing.entries.iter().all(|entry| !entry.path.contains(':')));
+        assert!(
+            listing
+                .entries
+                .iter()
+                .any(|entry| entry.name == "hello.txt")
+        );
+        assert!(
+            listing
+                .entries
+                .iter()
+                .all(|entry| !entry.path.contains(':'))
+        );
 
-        let text = registry.read_file(&dto.id, "hello.txt", 1024).expect("read");
+        let text = registry
+            .read_file(&dto.id, "hello.txt", 1024)
+            .expect("read");
         assert_eq!(text, "hi");
 
         let _ = std::fs::remove_dir_all(&dir);

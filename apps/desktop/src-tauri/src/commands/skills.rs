@@ -29,10 +29,12 @@ impl From<skills::SkillsError> for SkillsRpcError {
 }
 
 fn executable() -> Result<PathBuf, SkillsRpcError> {
-    minds_runtime::locate().map(|info| info.path).ok_or_else(|| SkillsRpcError {
-        code: "no-runtime".into(),
-        message: "没有找到 OMP Runtime".into(),
-    })
+    minds_runtime::locate()
+        .map(|info| info.path)
+        .ok_or_else(|| SkillsRpcError {
+            code: "no-runtime".into(),
+            message: "没有找到 OMP Runtime".into(),
+        })
 }
 
 /// Resolve the workspace id to a path, falling back to the home directory when

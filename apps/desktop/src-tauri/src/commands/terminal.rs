@@ -72,10 +72,7 @@ pub fn open_terminal(
         // actually hands the path to a shell.
         (None, Some(id)) => {
             let workspaces = workspaces.lock().expect("workspace registry lock");
-            workspaces
-                .root(&id)
-                .map(std::path::Path::to_path_buf)
-                .ok()
+            workspaces.root(&id).map(std::path::Path::to_path_buf).ok()
         }
         (None, None) => None,
     };

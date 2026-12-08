@@ -7,9 +7,7 @@
 
 use tauri::{AppHandle, Emitter, State};
 
-use minds_runtime::domain::{
-    HostCommand, RuntimeDescriptor, RuntimeQuery, RuntimeQueryResult,
-};
+use minds_runtime::domain::{HostCommand, RuntimeDescriptor, RuntimeQuery, RuntimeQueryResult};
 use minds_runtime::pump::{EventBatch, PumpConfig};
 use minds_runtime_synthetic::{Clock, EventScript, SyntheticAdapter};
 
@@ -136,6 +134,9 @@ pub enum RuntimeChoice {
 /// resolves the binary and takes an optional working directory. Constructing
 /// the adapter is all that differs — the session manager, pump and IPC are
 /// identical for both, which is the point of the adapter boundary.
+// The argument list is the renderer-facing API: a Tauri command boundary
+// cannot take a struct without changing what the renderer sends.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub fn open_session(
     app: AppHandle,
@@ -242,7 +243,9 @@ pub fn open_session(
 /// case so that stays true as sessions grow.
 #[tauri::command]
 pub fn search_sessions(
-    index: State<'_, crate::session::SessionIndexState>,needle: String) -> Vec<minds_runtime_omp::search::SearchHit> {
+    index: State<'_, crate::session::SessionIndexState>,
+    needle: String,
+) -> Vec<minds_runtime_omp::search::SearchHit> {
     let trimmed = needle.trim();
     if trimmed.is_empty() {
         return Vec::new();
@@ -261,11 +264,7 @@ pub fn search_sessions(
         };
         use std::io::BufRead;
         let reader = std::io::BufReader::new(file);
-        let lines: Vec<String> = reader
-            .lines()
-            .map_while(Result::ok)
-            .take(2_000)
-            .collect();
+        let lines: Vec<String> = reader.lines().map_while(Result::ok).take(2_000).collect();
         minds_runtime_omp::search::search_lines(
             &session.id,
             lines.iter().map(String::as_str),
@@ -401,7 +400,12 @@ pub fn check_session_lease(
     targets: Vec<String>,
 ) -> Result<SessionLeaseDto, RpcError> {
     sessions
-        .query(&session_id, RuntimeQuery::SessionLease { session_ids: targets })
+        .query(
+            &session_id,
+            RuntimeQuery::SessionLease {
+                session_ids: targets,
+            },
+        )
         .and_then(|answer| match answer {
             RuntimeQueryResult::Lease { held, unknown } => Ok(SessionLeaseDto { held, unknown }),
             _ => Err(SessionError::Runtime("unexpected query answer".into())),
@@ -461,7 +465,9 @@ mod tests {
         let runtimes = tauri::async_runtime::block_on(list_runtimes());
         assert!(!runtimes.is_empty(), "at least the synthetic runtime");
         assert!(
-            runtimes.iter().any(|runtime| runtime.id == "synthetic:demo"),
+            runtimes
+                .iter()
+                .any(|runtime| runtime.id == "synthetic:demo"),
             "the synthetic runtime must always be available"
         );
 
@@ -498,7 +504,9 @@ mod tests {
 /// read separately and rendered with indentation.
 #[tauri::command]
 pub fn session_tree(
-    index: State<'_, crate::session::SessionIndexState>,session_id: String) -> minds_runtime_omp::branch_tree::BranchTree {
+    index: State<'_, crate::session::SessionIndexState>,
+    session_id: String,
+) -> minds_runtime_omp::branch_tree::BranchTree {
     let empty = minds_runtime_omp::branch_tree::BranchTree::default();
     let Some(session) = index.with_report(|report| {
         report
@@ -528,7 +536,9 @@ pub struct SessionHistoryDto {
 /// one whose file has vanished, yields an empty transcript rather than an error.
 #[tauri::command]
 pub fn read_session_history(
-    index: State<'_, crate::session::SessionIndexState>,session_id: String) -> SessionHistoryDto {
+    index: State<'_, crate::session::SessionIndexState>,
+    session_id: String,
+) -> SessionHistoryDto {
     let empty = SessionHistoryDto {
         events: Vec::new(),
         usage: None,
@@ -573,7 +583,8 @@ pub struct SessionSummaryDto {
 /// error: a fresh install has no sessions.
 #[tauri::command]
 pub fn list_sessions(
-    index: State<'_, crate::session::SessionIndexState>,) -> Vec<SessionSummaryDto> {
+    index: State<'_, crate::session::SessionIndexState>,
+) -> Vec<SessionSummaryDto> {
     let report = index.with_report(|report| report);
     report
         .sessions
