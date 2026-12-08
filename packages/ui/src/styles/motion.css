@@ -136,6 +136,83 @@
 	animation: minds-check-draw var(--motion-fast) var(--ease-decelerate) both;
 }
 
+/* --- Pressable (buttons, clickable rows) ---------------------------------- */
+/* Press feedback is the one motion every control gets: a 3% scale down on
+   press. Colour and opacity cross-fade on hover/focus. */
+.minds-pressable {
+	transition:
+		transform var(--motion-instant) var(--ease-standard),
+		background-color var(--motion-fast) var(--ease-standard),
+		border-color var(--motion-fast) var(--ease-standard),
+		opacity var(--motion-fast) var(--ease-standard);
+}
+
+.minds-pressable:active:not(:disabled) {
+	transform: scale(var(--motion-scale-press));
+}
+
+/* Floating-layer variant: also lifts on hover (navigation, floating toolbars). */
+.minds-pressable-lift {
+	transition:
+		transform var(--motion-fast) var(--ease-standard),
+		background-color var(--motion-fast) var(--ease-standard),
+		box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.minds-pressable-lift:hover:not(:disabled) {
+	transform: translateY(calc(var(--motion-rise) * -0.5));
+}
+
+/* --- Switch ---------------------------------------------------------------- */
+/* The thumb travels with a slight overshoot; the track colour cross-fades. */
+.minds-switch-track {
+	transition: background-color var(--motion-normal) var(--ease-standard);
+}
+
+.minds-switch-thumb {
+	transition: transform var(--motion-normal) var(--ease-spring);
+}
+
+.minds-switch-thumb[data-state="on"] {
+	transform: translateX(var(--switch-travel, 16px));
+}
+
+/* --- Field (text input) ---------------------------------------------------- */
+/* Focus adds a soft edge glow instead of a hard colour swap. */
+.minds-field {
+	transition:
+		border-color var(--motion-fast) var(--ease-standard),
+		box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.minds-field:focus-visible {
+	border-color: var(--ring);
+	box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 22%, transparent);
+}
+
+/* --- Menu item ------------------------------------------------------------- */
+.minds-menu-item {
+	transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+/* --- Loading dots (inside buttons, replaces spinners) ---------------------- */
+@keyframes minds-dot {
+	0%,
+	80%,
+	100% {
+		opacity: 0.3;
+		transform: translateY(0);
+	}
+	40% {
+		opacity: 1;
+		transform: translateY(-2px);
+	}
+}
+
+.minds-loading-dot {
+	animation: minds-dot 900ms var(--ease-standard) infinite;
+}
+
 /* --- Reduced motion: every keyframe effect above collapses to the end state */
 @media (prefers-reduced-motion: reduce) {
 	.minds-enter,
@@ -148,6 +225,11 @@
 
 	.minds-skeleton::after {
 		animation: none;
+	}
+
+	.minds-loading-dot {
+		animation: none;
+		opacity: 0.6;
 	}
 
 	.minds-check-draw {

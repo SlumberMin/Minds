@@ -77,7 +77,7 @@ export function ModelPicker({
 				type="button"
 				aria-expanded={open}
 				title={sessionId ? "切换当前会话的模型" : "先打开一个会话"}
-				className="rounded-md hover:bg-accent/60"
+				className="minds-pressable rounded-md hover:bg-accent/60"
 				onClick={() => setOpen((value) => !value)}
 			>
 				<ModelBadge model={model} />
@@ -90,7 +90,7 @@ export function ModelPicker({
 						role="dialog"
 						aria-modal="true"
 						aria-label="选择模型"
-						className="glass-modal absolute top-full right-0 z-50 mt-1 w-80 rounded-xl border border-border p-2 shadow-lg"
+						className="minds-modal-in glass-modal absolute top-full right-0 z-50 mt-1 w-80 rounded-xl border border-border p-2 shadow-lg"
 					>
 						<input
 							ref={searchRef}
@@ -128,7 +128,7 @@ export function ModelPicker({
 											key={entry.selector}
 											type="button"
 											disabled={busy || !sessionId || !isTauriHost}
-											className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-2xs hover:bg-accent disabled:opacity-40"
+											className="minds-menu-item flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-2xs hover:bg-accent disabled:opacity-40"
 											onClick={() => void select(entry)}
 										>
 											<span className="min-w-0 flex-1 truncate">{entry.name || entry.id}</span>

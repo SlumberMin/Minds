@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { GitFileChange, RepositoryState } from "../../../bridge";
+import { Button } from "../../../components/ui/button";
 
 /** The two letters a file's state reads as, in one place. */
 export function changeLabel(change: GitFileChange): string {
@@ -233,16 +234,19 @@ export function GitPanel({
 						placeholder="提交信息（用自己的话，不代写）"
 						rows={2}
 						aria-label="提交信息"
-						className="w-full resize-none rounded-md border border-border bg-transparent px-2 py-1.5 text-2xs placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						className="minds-field w-full resize-none rounded-md border border-border bg-transparent px-2 py-1.5 text-2xs placeholder:text-muted-foreground"
 					/>
-					<button
-						type="button"
-						disabled={message.trim() === "" || committing}
+					<Button
+						variant="primary"
+						size="sm"
+						loading={committing}
+						loadingLabel="正在提交"
+						disabled={message.trim() === ""}
 						onClick={() => void submitCommit()}
-						className="mt-1.5 w-full rounded-md border border-border px-2 py-1 text-2xs hover:bg-accent disabled:opacity-40"
+						className="mt-1.5 w-full"
 					>
-						{committing ? "提交中…" : `提交 ${staged.length} 个已暂存变更`}
-					</button>
+						{committing ? "正在提交" : `提交 ${staged.length} 个已暂存变更`}
+					</Button>
 				</div>
 			)}
 		</div>
