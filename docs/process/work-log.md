@@ -1268,3 +1268,49 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - M2：基础控件动效落地（按钮按压/开关 spring/输入边缘光/勾选描边），随组件逐个接。
 - M5 掠光与边缘高光跟 ADR-0010 第四阶段（原生渲染）一起做。
+
+## 2026-12-08（午）：Motion M2-M4 + 材质 Token + 原生玻璃接入
+
+### CI 修复（先做，用户收到邮件报的就是这个）
+
+- 两次 CI 失败根因都不是 TypeScript 类型问题：
+  1. `839bd6b` 的 work-log.md 没过 Biome formatter——**提交前漏跑 lint**。修复：格式化后补提交。
+  2. `f7e17ee` 引入 `motion.css` 后 build 失败：`@minds/ui` 的 package.json `exports` 没导出 `./styles/motion.css`，Tailwind 的 @import 解析不到。修复：补 exports 条目。
+- 更严重的一条：`f7e17ee` **漏提交了 drift 门禁修复的三个文件**（minds.md 的 Motion 表、check-token-drift 的合并处、design-tokens 的 SECTIONS）。当时超长 heredoc 命令被 shell 截断，拆分后只提交了 work-log，本地靠未提交的工作区改动才过门禁——**CI 会挂**。已补提交 `763ecfa`。
+- 教训固化：**提交前必须跑 `bun run check:all`（含 lint + build + drift），不能只跑 typecheck**；且要看 `git status` 确认没有漏下的改动。
+
+### Motion M2（基础控件组件库）
+
+- 新建 `apps/desktop/src/components/ui/`：`button.tsx`（Button/IconButton，variant primary/secondary/ghost、size sm/md、loading 用三点呼吸不用 spinner、press scale 0.97）、`switch.tsx`（role=switch + spring 滑块 + 整行可点）、`text-field.tsx`（label 绑定、focus 边缘光、error 时抖动一次）。
+- motion.css 增控件级动效类：`.minds-pressable` / `.minds-pressable-lift` / `.minds-switch-track` / `.minds-switch-thumb` / `.minds-field` / `.minds-menu-item` / `.minds-loading-dot`。
+- 6 个渲染测试（renderToStaticMarkup 路线，项目既有写法）。前端测试 284 → 290。
+
+### Motion M3（浮层与玻璃层）
+
+- 命令面板入场用 `minds-modal-in-emphasized`（命令面板要"贴住按键"的手感），遮罩 `minds-scrim` 淡入，审批卡 `minds-enter` 入场。
+- 玻璃层掠光 `.minds-glare`：导航栏悬停时一道斜向高光掠过表面——**这是 CSS 档近似**，真折射随原生层到来（ADR-0011）。
+
+### Motion M4（列表与反馈）
+
+- 会话列表交错入场（`--stagger-index` 30ms 步进，上限 8 项）+ 骨架屏（3 行占位，带扫光）；设置页加载态同样上骨架。
+- 复制确认：对勾沿笔画描边（stroke-dashoffset，`--check-length: 14`），1.5s 后换回。
+
+### 材质分层 Token 落地（Liquid Glass 第二阶段）
+
+- 零散的 `--glass-blur-nav/float/modal` 换成三档材质 token：`--mat-liquid-*`（导航/浮层：透光度 82%/70%、饱和度、两个 blur 档）、`--mat-smoke-*`（模态：透光度 88%、blur、scrim）、`--mat-standard-*`（内容层：表面/描边/投影）。暗色主题单独覆盖（暗背景需要更低透光度、更重遮罩）。
+- glass.css 改为引用 token；强度三档（subtle/vivid）改为覆盖材质 token。
+- design-lint 解析器扩到 6 个 section（新增 motion、materials），漂移门禁覆盖新 token。
+
+### 原生 Liquid Glass 接入（ADR-0011，代码已就绪，真机待验）
+
+- 上游 `alphamerics/liquid-glass`（MIT，13.2k 行 Win32/D3D11/HLSL）：**git 依赖锁 commit**（`50ee08e5`），`cfg(windows)` 条件依赖，不 vendor。crates.io 上的 `liquid-glass` 是 macOS 版，不是同一个东西。
+- 新增 `crates/glass-broker`：我们自己的 trampoline 二进制（`liquid_glass::broker::run()`），与 app 同 commit 保证协议一致；非 Windows 编译出提示信息，三平台 CI 不受影响。
+- 新增 `apps/desktop/src-tauri/src/native_glass.rs`：创建 surface（圆角 18px）、设材质参数（折射 14、色散 1.2/0.35、tint 0.08、blur 3）、窗口移动/缩放时 `sync_bounds`。
+- 三个工程坑：`GlassSurface` 只有 `Send` 没有 `Sync`（Tauri `manage` 要求两者）→ `Mutex` 包装；上游 crate 没有 `tracing` → 用项目自己的 `logging` 模块；`hwnd` 从 `window.hwnd()?.0 as isize` 取。
+- **默认关闭**，用 `MINDS_NATIVE_GLASS` 环境变量开启——原生路径还没在真机（多显示器/DPI/HDR）验证过，不能影响默认体验。失败静默降级回 CSS 玻璃。
+
+### 下一步
+
+- 真机验证：装 broker（`cargo build -p minds-glass-broker --release`，exe 需与 app 同目录）、`MINDS_NATIVE_GLASS=1 bun run tauri dev`，截图与参考图并排比对；确认透明无边框 overlay 的窗口配置改造（decorations:false + `--force-device-scale-factor=1`）。
+- 打包时 broker 的分发方式（externalBin / resources）。
+- M5 掠光与原生层联调。
