@@ -1350,6 +1350,16 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Windows 侧的 broker 可执行文件，和三平台 CI 直接冲突。现在先给两个脚本——`bun run build:glass-broker`（release）与 `build:glass-broker:dev`（`tauri dev` 用）——broker 放在 app 可执行文件同目录，上游会自动把它拉起来（上游的查找顺序是：可执行文件同目录 → `%LOCALAPPDATA%\LiquidGlass` → PATH）。
 
+### 差点打挂三平台打包（提交后自查发现）
+
+新加的浮窗接线让 `minds-desktop` **在 Linux/macOS 上编译不过**：`Surfaces::add` 是 Windows-only 的方法，而调用点 `glass_overlay.rs` 不是。CI 的 `rust` 作业排除了 `minds-desktop`（它要前端产物和平台库），所以本地与 CI 都没暴露——只有每周的 `tauri build` 三平台打包、或打 tag 时的发布作业会挂。
+
+修法：`Surface` 在所有平台都有定义（其它平台是空类型），`Surfaces::add` 在其它平台是空实现，`requested()` 在其它平台直接返回 false。
+
+验证方式：把三个文件里的 `target_os = "windows"` 临时换成 `target_os = "windows_x"`（于是 Windows 分支被关掉、非 Windows 分支被打开），在 Windows 上 `cargo check` —— 这就模拟了非 Windows 编译，报错即不通过。
+
+顺手加了一道 CI 防线：新增 `app` 作业，在三平台上 `cargo check -p minds-desktop --features custom-protocol`。它比打包便宜得多，每次 push 都跑；这类"只在某个平台编译"的分支不再等到每周的 smoke 才发现。
+
 ### 一处已知偏离
 
 浮窗目前**在应用启动时自动打开**。原生档是实验档、需要它来验证与截图，这个行为只影响显式开启 `MINDS_NATIVE_GLASS` 的场合；正式档应改为快捷键触发（命令面板已经有 `Ctrl K`）。

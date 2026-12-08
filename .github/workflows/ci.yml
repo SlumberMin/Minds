@@ -59,6 +59,48 @@ jobs:
       - run: cargo clippy --workspace --exclude minds-desktop --all-targets -- -D warnings
       - run: cargo test --workspace --exclude minds-desktop
 
+  # The app crate itself, on all three platforms.
+  #
+  # The `rust` job above excludes `minds-desktop` because it needs the built
+  # frontend and the platform libraries. That exclusion has a cost: a
+  # platform-conditional branch that only compiles on Windows — the native
+  # glass surface — is invisible until the weekly bundle smoke job runs, or
+  # until a release. This job compiles the app crate on every platform on
+  # every push, which is far cheaper than bundling and catches the same
+  # class of break.
+  app:
+    name: App crate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "."
+      - name: Install Linux system libraries
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf
+      - run: bun install --frozen-lockfile
+      # The app crate embeds the built frontend, so the bundle has to exist
+      # before cargo runs.
+      - run: bun run build
+      # `custom-protocol` is what makes the app serve the bundled frontend
+      # instead of the dev server; every real build has it.
+      - run: cargo check -p minds-desktop --features custom-protocol
+
   # R6: a Tauri build on all three desktop OSes, weekly and on demand.
   #
   # The `rust` job above excludes the app crate because it needs the built

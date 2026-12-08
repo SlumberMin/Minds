@@ -12,6 +12,7 @@
 //! usable GPU path — the app keeps the CSS glass and says so in the log. The
 //! user is never blocked by a missing material.
 
+#[cfg(target_os = "windows")]
 use std::sync::Mutex;
 
 /// What the native surface ended up being, for the log.
@@ -37,7 +38,13 @@ impl Native {
 /// The native path is opt-in until it has been validated on real hardware
 /// (multi-monitor, DPI scaling, HDR): the CSS glass stays the shipped default
 /// and the fallback wherever the native path is unavailable.
+///
+/// The tier is Windows-only, so the other platforms answer no whatever the
+/// environment says.
 pub fn requested() -> bool {
+    if !cfg!(target_os = "windows") {
+        return false;
+    }
     match std::env::var("MINDS_NATIVE_GLASS") {
         Ok(value) => !value.is_empty() && value != "0",
         Err(_) => false,
@@ -51,11 +58,13 @@ pub fn requested() -> bool {
 /// own backdrop refracts itself. The price is that a screenshot of the glass
 /// shows nothing — so the screenshot regression check turns the exclusion
 /// off, and accepts the self-sampling it causes.
+#[cfg(target_os = "windows")]
 pub fn capturable() -> bool {
     flag("MINDS_GLASS_CAPTURABLE")
 }
 
 /// Whether an environment flag is set to something other than "0".
+#[cfg(target_os = "windows")]
 fn flag(name: &str) -> bool {
     match std::env::var(name) {
         Ok(value) => !value.is_empty() && value != "0",
@@ -92,6 +101,13 @@ impl Surfaces {
         guard.push(surface);
     }
 
+    /// Keep a surface for as long as the app runs.
+    ///
+    /// The other platforms have no surface to keep; the call site is the same
+    /// everywhere so that the overlay does not need a platform branch.
+    #[cfg(not(target_os = "windows"))]
+    pub fn add(&self, _surface: Surface) {}
+
     /// Re-align every surface with its host window.
     pub fn sync_all(&self) {
         #[cfg(target_os = "windows")]
@@ -119,6 +135,13 @@ pub struct Surface {
     inner: Mutex<liquid_glass::GlassSurface>,
     host: isize,
 }
+
+/// The glass surface, kept alive for as long as the window is.
+///
+/// The other platforms have no native surface; the type exists so the call
+/// site does not need a platform branch.
+#[cfg(not(target_os = "windows"))]
+pub struct Surface;
 
 #[cfg(target_os = "windows")]
 impl Surface {
@@ -233,7 +256,7 @@ pub fn enable(window: &tauri::WebviewWindow) -> Option<Surface> {
 
 /// Every other platform keeps the CSS glass; there is no native tier here.
 #[cfg(not(target_os = "windows"))]
-pub fn enable(_window: &tauri::WebviewWindow) -> Option<()> {
+pub fn enable(_window: &tauri::WebviewWindow) -> Option<Surface> {
     None
 }
 
