@@ -1,5 +1,8 @@
 import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { DECISION_LABEL, effectiveDecision, evaluate } from "../../settings/model/path-rules";
+import { usePathRulesStore } from "../../settings/model/path-rules-store";
+import { savedApprovalMode } from "../../setup/model/wizard-store";
 import {
 	beginSubmission,
 	completeSubmission,
@@ -18,13 +21,6 @@ interface InteractionCardProps {
 	onAnswer: (answer: UiAnswer) => Promise<void>;
 }
 
-/**
- * Inline card for the request the runtime is currently blocked on.
- *
- * Every variant can be answered and skipped. Submission is guarded by
- * `submission-state` so a double click cannot answer twice, and a rejected
- * answer unlocks the card with a retry hint instead of leaving it spinning.
- */
 /** The runtime's deadline, shown so a timeout is never a surprise. */
 function TimeoutHint({ timeoutMs }: { timeoutMs: number }) {
 	const seconds = Math.round(timeoutMs / 1000);
@@ -35,6 +31,13 @@ function TimeoutHint({ timeoutMs }: { timeoutMs: number }) {
 	);
 }
 
+/**
+ * Card for the request the runtime is currently blocked on.
+ *
+ * Every variant can be answered and skipped. Submission is guarded by
+ * `submission-state` so a double click cannot answer twice, and a rejected
+ * answer unlocks the card with a retry hint instead of leaving it spinning.
+ */
 export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	// Keyed by requestId at the call site, so a new request starts fresh.
 	const [submission, setSubmission] = useState<SubmissionState>({ status: "idle" });
@@ -60,7 +63,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	return (
 		<section
 			aria-label="需要你处理"
-			className="minds-enter glass-float rounded-xl border border-border p-3.5"
+			className="minds-enter rounded-xl border border-border bg-card p-3.5"
 		>
 			<h3 className="text-sm font-medium">
 				{request.kind === "open-url" ? "需要你在浏览器里完成" : request.title}
@@ -171,6 +174,25 @@ function ApprovalBody({
 	busy: boolean;
 	onAnswer: (answer: UiAnswer) => Promise<void>;
 }) {
+	const ruleSet = usePathRulesStore((state) => state.set);
+	const matchOptions = usePathRulesStore((state) => state.matchOptions);
+	const ensureLoaded = usePathRulesStore((state) => state.ensureLoaded);
+
+	useEffect(() => {
+		void ensureLoaded();
+	}, [ensureLoaded]);
+
+	// What the user's own table says about each path the runtime named. It is
+	// annotation only: OMP decides whether it asks, and Minds neither approves
+	// nor refuses on the user's behalf.
+	const mode = savedApprovalMode();
+	const verdicts = request.paths.map((entry) => {
+		if (!matchOptions) return null;
+		const { decision, rule } = evaluate(ruleSet, entry.path, entry.access, matchOptions);
+		return { entry, rule, decision: effectiveDecision(mode, entry.access, decision) };
+	});
+	const denied = verdicts.some((verdict) => verdict?.decision === "deny");
+
 	return (
 		<>
 			<p className="mt-1 text-2xs text-muted-foreground">
@@ -179,13 +201,35 @@ function ApprovalBody({
 			</p>
 			{request.paths.length > 0 && (
 				<ul className="mt-2 space-y-0.5">
-					{request.paths.map((path) => (
-						<li key={`${path.access}:${path.path}`} className="font-mono text-2xs">
-							<span className="text-muted-foreground">{path.access === "write" ? "写" : "读"}</span>{" "}
-							{path.path}
-						</li>
-					))}
+					{request.paths.map((path, index) => {
+						const verdict = verdicts[index];
+						return (
+							<li key={`${path.access}:${path.path}`} className="font-mono text-2xs">
+								<span className="text-muted-foreground">
+									{path.access === "write" ? "写" : "读"}
+								</span>{" "}
+								{path.path}
+								{verdict && (
+									<span
+										className={
+											verdict.decision === "deny"
+												? "ml-1.5 text-destructive"
+												: "ml-1.5 text-muted-foreground"
+										}
+									>
+										{verdict.rule ? `命中 ${verdict.rule.path}：` : "未命中规则："}
+										{DECISION_LABEL[verdict.decision]}
+									</span>
+								)}
+							</li>
+						);
+					})}
 				</ul>
+			)}
+			{denied && (
+				<p role="note" className="mt-2 text-2xs text-destructive">
+					你的路径规则拒绝其中至少一条。AI 引擎仍然会等你选择，Minds 不会替你决定。
+				</p>
 			)}
 			<div className="mt-3 flex flex-wrap items-center gap-2">
 				{request.choices.map((choice, index) => (

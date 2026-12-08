@@ -32,7 +32,10 @@
 	--destructive: oklch(0.577 0.245 27.325);
 	--destructive-foreground: oklch(0.985 0 0);
 	--border: oklch(0.9 0 0);
-	--input: oklch(0.9 0 0);
+	/* A field's edge is the only thing that says where to type, so it clears
+	   3:1 against the background (1.29:1 as a hairline). Dividers stay hairlines;
+	   see the prefers-contrast block for the mode where they do not. */
+	--input: oklch(0.62 0 0);
 	--ring: oklch(0.55 0 0);
 	--selection: oklch(0.235 0 0 / 0.12);
 	--code-bg: oklch(0.955 0 0);
@@ -46,11 +49,13 @@
 	--sidebar-accent-foreground: oklch(0.235 0 0);
 	--sidebar-border: oklch(0.9 0 0);
 	--sidebar-ring: oklch(0.55 0 0);
-	--chart-1: oklch(0.65 0.18 260);
-	--chart-2: oklch(0.62 0.14 180);
-	--chart-3: oklch(0.58 0.12 140);
-	--chart-4: oklch(0.72 0.16 80);
-	--chart-5: oklch(0.6 0.19 20);
+	/* Charts stay achromatic: the brand is one hue, and a series is told apart
+	   by lightness step plus texture, never by hue alone (docs/design §12.1). */
+	--chart-1: oklch(0.32 0 0);
+	--chart-2: oklch(0.45 0 0);
+	--chart-3: oklch(0.58 0 0);
+	--chart-4: oklch(0.71 0 0);
+	--chart-5: oklch(0.84 0 0);
 
 	/* glass (solid fallbacks; glass.css enhances under @supports) */
 	--surface-nav: oklch(0.985 0 0);
@@ -115,6 +120,12 @@
 	--radius-xl: 12px;
 	--radius-2xl: 16px;
 	--radius-3xl: 20px;
+	/* The glass panel and the cards that sit on it (docs/design/liquid-glass.md
+	   §1.5): the reference measures the panel at ~24px and the content cards at
+	   14–16px. The generic scale has no 24px step, and the native glass surface
+	   rounds itself to the panel's radius — the two have to agree. */
+	--radius-panel: 24px;
+	--radius-card: 14px;
 }
 
 .dark {
@@ -133,9 +144,11 @@
 	--accent: oklch(0.27 0 0);
 	--accent-foreground: oklch(0.93 0 0);
 	--destructive: oklch(0.65 0.2 25);
-	--destructive-foreground: oklch(0.97 0 0);
+	/* Dark danger fills are light enough that white text lands at 3.26:1;
+	   near-black clears 5.5:1 on the same fill. */
+	--destructive-foreground: oklch(0.15 0 0);
 	--border: oklch(1 0 0 / 9%);
-	--input: oklch(1 0 0 / 12%);
+	--input: oklch(0.5 0 0);
 	--ring: oklch(0.65 0 0);
 	--selection: oklch(0.93 0 0 / 0.16);
 	--code-bg: oklch(0.21 0 0);
@@ -148,11 +161,11 @@
 	--sidebar-accent-foreground: oklch(0.93 0 0);
 	--sidebar-border: oklch(1 0 0 / 9%);
 	--sidebar-ring: oklch(0.65 0 0);
-	--chart-1: oklch(0.7 0.16 265);
-	--chart-2: oklch(0.7 0.13 185);
-	--chart-3: oklch(0.68 0.12 145);
-	--chart-4: oklch(0.78 0.15 85);
-	--chart-5: oklch(0.68 0.18 25);
+	--chart-1: oklch(0.92 0 0);
+	--chart-2: oklch(0.79 0 0);
+	--chart-3: oklch(0.66 0 0);
+	--chart-4: oklch(0.53 0 0);
+	--chart-5: oklch(0.4 0 0);
 
 	--surface-nav: oklch(0.16 0 0);
 	--surface-float: oklch(0.19 0 0);
@@ -223,6 +236,8 @@
 	--radius-xl: var(--radius-xl);
 	--radius-2xl: var(--radius-2xl);
 	--radius-3xl: var(--radius-3xl);
+	--radius-panel: var(--radius-panel);
+	--radius-card: var(--radius-card);
 
 	--font-sans: var(--font-sans);
 	--font-mono: var(--font-mono);
@@ -244,4 +259,21 @@
 	--text-2xl--line-height: 1.35;
 	--text-3xl: 28px;
 	--text-3xl--line-height: 1.3;
+}
+
+/* More contrast, when the OS asks for it. This is an accessibility preference,
+   not a theme: edges that are hairlines by default become the muted-text grey,
+   which clears 3:1 in both themes, and the focus ring becomes the foreground
+   colour. Every override points at a token that already exists, so the palette
+   stays single-source and no new colour enters the design system. */
+@media (prefers-contrast: more) {
+	:root,
+	.dark {
+		--border: var(--muted-foreground);
+		--input: var(--muted-foreground);
+		--sidebar-border: var(--muted-foreground);
+		--mat-standard-border: var(--muted-foreground);
+		--ring: var(--foreground);
+		--sidebar-ring: var(--foreground);
+	}
 }

@@ -1,5 +1,5 @@
-import { cn } from "@minds/ui";
 import type { ReactNode } from "react";
+import { cn } from "../lib/cn";
 
 /**
  * A switch with a travelling thumb.

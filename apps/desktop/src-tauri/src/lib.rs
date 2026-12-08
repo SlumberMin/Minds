@@ -30,6 +30,23 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() != tauri_plugin_global_shortcut::ShortcutState::Pressed {
+                        return;
+                    }
+                    // The handler runs on the main thread, and creating a
+                    // WebView2 from there while the main thread waits for it
+                    // deadlocks — the same reason `open_glass_overlay` is
+                    // async. Hand the work to the async runtime.
+                    let handle = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        commands::glass::toggle(handle).await;
+                    });
+                })
+                .build(),
+        )
         .setup(|app| {
             // Start logging before anything else, so a failure during startup is
             // in the file rather than only on a screen nobody can read later.
@@ -76,6 +93,20 @@ pub fn run() {
             // DPI scaling, HDR): the CSS glass stays the shipped default and
             // the fallback wherever the native path is unavailable.
             app.manage(native_glass::Surfaces::new());
+
+            // The overlay's own hotkey. Registered only when the overlay can
+            // actually open: a global shortcut is a claim on a key the whole
+            // system shares, and taking Ctrl+Alt+K from every other app to
+            // open a panel that is switched off would be theft.
+            if native_glass::requested() {
+                use tauri_plugin_global_shortcut::GlobalShortcutExt;
+                match app.handle().global_shortcut().register("Ctrl+Alt+K") {
+                    Ok(()) => logging::info("window", "glass: hotkey Ctrl+Alt+K"),
+                    Err(error) => {
+                        logging::warn("window", &format!("glass: hotkey not registered: {error}"))
+                    }
+                }
+            }
 
             // Point discovery at a runtime this app downloaded on a previous run,
             // before anything asks for one. Done here rather than in `locate`
@@ -164,6 +195,8 @@ pub fn run() {
             commands::runtime_download::downloaded_runtime_path,
             commands::runtime_download::pinned_runtime_version,
             commands::glass::open_glass_overlay,
+            commands::glass::glass_overlay_available,
+            commands::glass::dismiss_glass_overlay,
             commands::session::list_runtimes,
             commands::session::open_session,
             commands::session::submit_command,
@@ -182,6 +215,7 @@ pub fn run() {
             commands::session::search_sessions,
             commands::workspace::add_workspace,
             commands::workspace::list_workspaces,
+            commands::workspace::locate_path,
             commands::workspace::list_workspace_dir,
             commands::workspace::read_workspace_file,
             commands::workspace::write_workspace_file,

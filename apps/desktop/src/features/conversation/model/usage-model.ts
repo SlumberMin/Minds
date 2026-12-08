@@ -5,7 +5,7 @@
  * and fill pattern rather than hue. The segment order is stable: the legend,
  * the stacked bar and the numbers in the panel all use the same one.
  */
-import type { UsageTotals } from "./conversation-state";
+import type { UsageTotals } from "./usage-state";
 
 export type UsageKind = "input" | "output" | "cacheRead" | "cacheWrite";
 
@@ -26,9 +26,9 @@ export interface UsageTrendPoint {
 
 const SEGMENTS: ReadonlyArray<{ kind: UsageKind; label: string; field: keyof UsageTotals }> = [
 	{ kind: "input", label: "输入", field: "inputTokens" },
-	{ kind: "cacheRead", label: "缓存命中", field: "cacheReadTokens" },
-	{ kind: "cacheWrite", label: "缓存写入", field: "cacheWriteTokens" },
 	{ kind: "output", label: "输出", field: "outputTokens" },
+	{ kind: "cacheRead", label: "缓存读取", field: "cacheReadTokens" },
+	{ kind: "cacheWrite", label: "缓存写入", field: "cacheWriteTokens" },
 ];
 
 /**

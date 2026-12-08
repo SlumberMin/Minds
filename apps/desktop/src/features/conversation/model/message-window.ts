@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
+import type { ConversationMessage, TurnEntry } from "./conversation-state";
+import { groupIntoTurns, orderItems, type TimelineTurn } from "./timeline";
+import type { ToolCallEntry } from "./tool-call-state";
 
-/** How many messages/tool calls render before the user asks for more. */
+/** How many rows render before the user asks for more. */
 export const MESSAGE_WINDOW_STEP = 50;
 
 /**
@@ -19,27 +22,32 @@ export function windowOf<T>(
 	return { window: items.slice(cutoff), hidden: cutoff };
 }
 
-export interface MessageWindow<M, T> {
-	/** The trailing slice of messages to render. */
-	messages: readonly M[];
-	/** The trailing slice of tool calls to render. */
-	toolCalls: readonly T[];
-	/** Combined count of items both slices hide. */
+export interface TimelineWindow {
+	/** The trailing turns to render, already grouped. */
+	blocks: readonly TimelineTurn[];
+	/** How many rows the window hides. */
 	hidden: number;
-	/** Grow both slices by one step. */
+	/** Grow the window by one step. */
 	expand: () => void;
 }
 
 /**
- * Windowed transcript state. The window resets when the session changes: a
- * freshly opened session starts from its tail again, exactly like the
- * follow-scroll does.
+ * Windowed transcript state.
+ *
+ * The window is taken over the merged stream, not over each list separately:
+ * a window that cut messages and tool calls independently would drop a tool
+ * call whose message is still on screen. Grouping happens after the cut, so a
+ * turn the window starts in the middle of still renders as one block.
+ *
+ * The window resets when the session changes: a freshly opened session starts
+ * from its tail again, exactly like the follow-scroll does.
  */
-export function useMessageWindow<M, T>(
-	messages: readonly M[],
-	toolCalls: readonly T[],
+export function useTimelineWindow(
+	messages: readonly ConversationMessage[],
+	toolCalls: readonly ToolCallEntry[],
+	turns: readonly TurnEntry[],
 	sessionKey: string | null,
-): MessageWindow<M, T> {
+): TimelineWindow {
 	const [visible, setVisible] = useState(MESSAGE_WINDOW_STEP);
 	// Reset on session change by adjusting state during render — React's own
 	// pattern for "derived reset", which avoids an effect and its dependency
@@ -51,13 +59,11 @@ export function useMessageWindow<M, T>(
 	}
 
 	return useMemo(() => {
-		const messagesWindow = windowOf(messages, visible);
-		const toolCallsWindow = windowOf(toolCalls, visible);
+		const { window, hidden } = windowOf(orderItems(messages, toolCalls), visible);
 		return {
-			messages: messagesWindow.window,
-			toolCalls: toolCallsWindow.window,
-			hidden: messagesWindow.hidden + toolCallsWindow.hidden,
+			blocks: groupIntoTurns(window, turns),
+			hidden,
 			expand: () => setVisible((count) => count + MESSAGE_WINDOW_STEP),
 		};
-	}, [messages, toolCalls, visible]);
+	}, [messages, toolCalls, turns, visible]);
 }

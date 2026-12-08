@@ -160,6 +160,28 @@ impl WorkspaceRegistry {
         self.roots.values().cloned().collect()
     }
 
+    /// Which workspace an absolute path belongs to, and where inside it.
+    ///
+    /// This is the one place an absolute path comes back in: the runtime reports
+    /// tool arguments and session working directories as absolute paths, and the
+    /// renderer may only ask "which workspace is this in". `None` means the path
+    /// is outside every open folder — the UI then says so instead of guessing a
+    /// workspace, and no root is exposed for the caller to work around.
+    pub fn locate(&self, path: &Path) -> Option<(String, String)> {
+        let resolved = resolve_existing(path)?;
+        for (id, root) in &self.roots {
+            if let Ok(relative) = resolved.strip_prefix(root) {
+                let relative = relative
+                    .components()
+                    .map(|component| component.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                return Some((id.clone(), relative));
+            }
+        }
+        None
+    }
+
     /// Re-add directories saved by a previous run.
     ///
     /// Failures are skipped rather than propagated: a folder can be deleted,
@@ -389,6 +411,32 @@ fn contains(root: &Path, candidate: &Path) -> bool {
 fn has_parent_step(path: &Path) -> bool {
     path.components()
         .any(|component| matches!(component, Component::ParentDir))
+}
+
+/// Canonicalise a path that may not exist yet.
+///
+/// A tool can name a file it is about to create, so `canonicalize` alone would
+/// refuse to place the most interesting paths. The deepest existing ancestor is
+/// canonicalised instead and the missing tail re-attached, which keeps symlink
+/// and `..` resolution in the part that exists.
+fn resolve_existing(path: &Path) -> Option<PathBuf> {
+    if let Ok(canonical) = path.canonicalize() {
+        return Some(canonical);
+    }
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut cursor = path;
+    while let Some(parent) = cursor.parent() {
+        tail.push(cursor.file_name()?.to_os_string());
+        if let Ok(canonical) = parent.canonicalize() {
+            let mut resolved = canonical;
+            for segment in tail.iter().rev() {
+                resolved.push(segment);
+            }
+            return Some(resolved);
+        }
+        cursor = parent;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -623,5 +671,40 @@ mod tests {
             registry.write_file(&id, "src", "x"),
             Err(WorkspaceError::InvalidPath { .. })
         ));
+    }
+
+    #[test]
+    fn an_absolute_path_is_placed_in_its_workspace() {
+        let (dir, registry, id) = temp_workspace("locate");
+        let (found, relative) = registry.locate(&dir.join("src/main.rs")).unwrap();
+        assert_eq!(found, id);
+        assert_eq!(relative, "src/main.rs");
+    }
+
+    /// A tool may name a file it is about to create; it still has to be placed.
+    #[test]
+    fn a_path_that_does_not_exist_yet_is_still_placed() {
+        let (dir, registry, id) = temp_workspace("locate-missing");
+        let (found, relative) = registry.locate(&dir.join("src/new-file.rs")).unwrap();
+        assert_eq!(found, id);
+        assert_eq!(relative, "src/new-file.rs");
+    }
+
+    #[test]
+    fn the_workspace_root_itself_resolves_to_an_empty_relative_path() {
+        let (dir, registry, id) = temp_workspace("locate-root");
+        let (found, relative) = registry.locate(&dir).unwrap();
+        assert_eq!(found, id);
+        assert_eq!(relative, "");
+    }
+
+    /// Outside every open folder means "no workspace", never a nearest guess.
+    #[test]
+    fn a_path_outside_every_workspace_is_not_placed() {
+        let (_dir, registry, _id) = temp_workspace("locate-outside");
+        let elsewhere =
+            std::env::temp_dir().join(format!("minds-ws-outside-{}", std::process::id()));
+        let _ = fs::create_dir_all(&elsewhere);
+        assert!(registry.locate(&elsewhere.join("file.txt")).is_none());
     }
 }

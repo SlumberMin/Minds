@@ -16,7 +16,7 @@ export {
 	gitWorktrees,
 	type RepositoryState,
 } from "./git";
-export { openGlassOverlay } from "./glass";
+export { dismissGlassOverlay, glassOverlayAvailable, openGlassOverlay } from "./glass";
 export { isTauriHost } from "./host";
 export {
 	type McpServer,
@@ -27,6 +27,7 @@ export {
 	mcpSnapshot,
 	mcpUpsertServer,
 } from "./mcp";
+export { homeDirectory } from "./paths";
 export {
 	detectRuntime,
 	type MaterialInfo,
@@ -90,10 +91,14 @@ export {
 } from "./terminal";
 export {
 	currentWindowLabel,
-	hideCurrentWindow,
 	OVERLAY_ACTION,
+	OVERLAY_STATE,
 	type OverlayAction,
+	type OverlayCommand,
+	type OverlayState,
 	onOverlayAction,
+	onOverlayState,
+	publishOverlayState,
 	sendOverlayAction,
 } from "./window";
 export {
@@ -101,9 +106,12 @@ export {
 	type CheckpointDto,
 	type DirEntryDto,
 	type DirListingDto,
+	type LocatedPathDto,
 	listCheckpoints,
 	listWorkspaceDir,
 	listWorkspaces,
+	locatePath,
+	pickWorkspaceFolder,
 	readWorkspaceFile,
 	restoreCheckpoint,
 	type WorkspaceDto,

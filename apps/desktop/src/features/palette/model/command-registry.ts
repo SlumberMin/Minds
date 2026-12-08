@@ -6,6 +6,7 @@
  * an `run` closure. That keeps this file small (the reference implementation is
  * a 2197-line monolith) and means adding a command never touches the palette.
  */
+import { recordCommandUse } from "./recency";
 
 export type CommandGroup = "会话" | "模型" | "工作区" | "设置" | "帮助";
 
@@ -20,12 +21,28 @@ export interface CommandDefinition {
 	shortcut?: string;
 	/** Runs the command. May be async; the palette closes first. */
 	run: () => void | Promise<void>;
-	/** When false the command is listed as disabled. */
-	enabled?: () => boolean;
+	/**
+	 * Why the command cannot run right now, or `null` when it can.
+	 *
+	 * A reason rather than a boolean: a greyed-out row the user cannot explain
+	 * reads as a bug, and the reason is usually one sentence ("先打开一个对话").
+	 */
+	disabledReason?: () => string | null;
+	/**
+	 * Listed only while searching, or when it is a recent command.
+	 *
+	 * Sessions and models are unbounded; browsing them would bury the commands
+	 * people actually reach for.
+	 */
+	searchOnly?: boolean;
 }
+
+/** Commands that exist because some state does — sessions, models, folders. */
+export type CommandSource = () => CommandDefinition[];
 
 export class CommandRegistry {
 	#commands = new Map<string, CommandDefinition>();
+	#sources = new Set<CommandSource>();
 
 	register(command: CommandDefinition): void {
 		// Last registration wins: a domain may replace a default with a
@@ -37,27 +54,47 @@ export class CommandRegistry {
 		for (const command of commands) this.register(command);
 	}
 
+	/** Add a source of live commands; returns the function that removes it. */
+	addSource(source: CommandSource): () => void {
+		this.#sources.add(source);
+		return () => {
+			this.#sources.delete(source);
+		};
+	}
+
 	get(id: string): CommandDefinition | undefined {
-		return this.#commands.get(id);
+		return this.all().find((command) => command.id === id);
 	}
 
 	all(): CommandDefinition[] {
-		return [...this.#commands.values()];
+		const merged = new Map(this.#commands);
+		// Sources win: they are the context-aware version of an id.
+		for (const source of this.#sources) {
+			for (const command of source()) merged.set(command.id, command);
+		}
+		return [...merged.values()];
 	}
 
 	size(): number {
-		return this.#commands.size;
+		return this.all().length;
 	}
 
 	clear(): void {
 		this.#commands.clear();
+		this.#sources.clear();
 	}
 
-	/** Run a command by id. Unknown ids are ignored, so a stale shortcut is safe. */
+	/**
+	 * Run a command by id. Unknown ids are ignored, so a stale shortcut is safe.
+	 *
+	 * Returns whether it ran: a command that cannot run right now says so and
+	 * does nothing, which is what a disabled row promises.
+	 */
 	async run(id: string): Promise<boolean> {
-		const command = this.#commands.get(id);
+		const command = this.get(id);
 		if (!command) return false;
-		if (command.enabled && !command.enabled()) return false;
+		if (command.disabledReason?.()) return false;
+		recordCommandUse(id);
 		await command.run();
 		return true;
 	}

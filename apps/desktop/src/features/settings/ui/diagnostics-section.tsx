@@ -1,7 +1,7 @@
+import { Button } from "@minds/ui";
 import { type CSSProperties, useEffect, useState } from "react";
 import { diagnosticsPath, diagnosticsReport, isTauriHost } from "../../../bridge";
 import { saveDiagnostics } from "../../../bridge/settings";
-import { Button } from "../../../components/ui/button";
 
 /**
  * Where the log is.
@@ -38,7 +38,7 @@ export function DiagnosticsSection() {
 				诊断
 			</h2>
 			<p className="text-2xs leading-relaxed text-muted-foreground">
-				Minds 不发送任何遥测。运行时的启动、重启与失败会写进本地日志，反馈问题时附上即可。
+				Minds 不发送任何遥测。AI 引擎的启动、重启与失败会写进本地日志，反馈问题时附上即可。
 			</p>
 			{path && <p className="mt-1.5 font-mono text-2xs break-all">{path}</p>}
 			<div className="mt-2 flex items-center gap-2">

@@ -50,6 +50,31 @@
 	scrollbar-width: thin;
 }
 
+.glass-overlay__status {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	font-size: var(--text-2xs);
+	line-height: var(--text-2xs--line-height);
+	color: var(--muted-foreground);
+}
+
+.glass-overlay__status-dot {
+	width: 6px;
+	height: 6px;
+	flex: none;
+	border-radius: var(--radius-sm);
+	background: var(--foreground);
+	opacity: 0.6;
+}
+
+.glass-overlay__status-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .glass-overlay__list {
 	list-style: none;
 	margin: 0;
@@ -101,6 +126,15 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-family: var(--font-mono);
+}
+
+.glass-overlay__meta kbd {
+	font-family: var(--font-mono);
+}
+
+/* A row that cannot run says why in its own meta line, so it only dims. */
+.glass-overlay__row--disabled {
+	opacity: 0.6;
 }
 
 .glass-overlay__hint {

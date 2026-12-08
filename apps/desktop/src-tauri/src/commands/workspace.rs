@@ -50,6 +50,14 @@ impl From<Workspace> for WorkspaceDto {
     }
 }
 
+/// An absolute path resolved to a workspace and a path relative to it.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocatedPathDto {
+    pub workspace_id: String,
+    pub path: String,
+}
+
 /// Register a directory as a workspace. Returns the opaque handle.
 ///
 /// The path is also remembered in the shell's settings file, so the folder is
@@ -86,6 +94,22 @@ pub fn list_workspaces(
         .into_iter()
         .map(WorkspaceDto::from)
         .collect()
+}
+
+/// Where an absolute path lives, as a workspace id plus a relative path.
+///
+/// The only command that takes an absolute path, and it never returns one: the
+/// runtime reports tool arguments and session directories as absolute paths, and
+/// the renderer needs to know which open folder they belong to. `null` means the
+/// path is outside every workspace.
+#[tauri::command]
+pub fn locate_path(
+    registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    path: String,
+) -> Option<LocatedPathDto> {
+    let registry = registry.lock().expect("workspace registry lock");
+    let (workspace_id, path) = registry.locate(std::path::Path::new(&path))?;
+    Some(LocatedPathDto { workspace_id, path })
 }
 
 /// List one directory of a workspace.

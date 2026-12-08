@@ -27,7 +27,8 @@
 		"check:all": "bun run check && bun run check:rust && bun run test:rust",
 		"design:lint": "node scripts/design-lint-oklch.mjs",
 		"design:tokens": "node scripts/check-token-drift.mjs",
-		"check:design": "node scripts/design-lint-app.mjs && node scripts/check-token-drift.mjs",
+		"design:contrast": "node scripts/check-contrast.mjs",
+		"check:design": "node scripts/design-lint-app.mjs && node scripts/check-token-drift.mjs && node scripts/check-contrast.mjs",
 		"check:runtime-lock": "node scripts/check-runtime-lock.mjs",
 		"fmt:rust": "cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --package minds-workspace --package minds-terminal",
 		"check:arch": "node scripts/check-architecture.mjs"

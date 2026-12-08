@@ -3,7 +3,6 @@ import type { ModelEntry, SettingEntry } from "../../../bridge";
 import {
 	displayValue,
 	editorFor,
-	filterSettings,
 	formatTokens,
 	groupOf,
 	groupSettings,
@@ -51,7 +50,7 @@ describe("settings model", () => {
 	// "model" is a prefix of "modelRoles" but so is "models."; the longest match
 	// wins so a future `models.x` does not land in the model group.
 	it("prefers the most specific prefix", () => {
-		expect(groupOf("providers.anthropic.slowMode")).toBe("Provider");
+		expect(groupOf("providers.anthropic.slowMode")).toBe("模型服务商");
 	});
 
 	it("renders values as a glance", () => {
@@ -82,18 +81,6 @@ describe("settings model", () => {
 	// than inventing a dropdown.
 	it("falls back to text for an enum with unknown options", () => {
 		expect(editorFor(setting({ kind: "enum", choices: null }))).toBe("text");
-	});
-
-	it("searches keys and descriptions case-insensitively", () => {
-		const entries = [
-			setting({ key: "theme.light", description: "Light theme name" }),
-			setting({ key: "tools.approvalMode", description: "Approval behaviour" }),
-		];
-		expect(filterSettings(entries, "THEME").map((entry) => entry.key)).toEqual(["theme.light"]);
-		expect(filterSettings(entries, "behaviour").map((entry) => entry.key)).toEqual([
-			"tools.approvalMode",
-		]);
-		expect(filterSettings(entries, "  ")).toHaveLength(2);
 	});
 
 	it("groups entries in the declared order and drops empty groups", () => {

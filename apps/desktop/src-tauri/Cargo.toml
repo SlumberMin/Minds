@@ -34,6 +34,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
 
 # Filesystem watcher for the session directory: the runtime (and the user) own
 # those files, so the app has to be told when they change.

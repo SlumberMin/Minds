@@ -4,7 +4,16 @@
 //! first one is still starting fails, and the overlay has nothing to gain from
 //! racing it.
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+
+/// Whether the overlay can be opened on this run.
+///
+/// Asked once at startup so the palette can say *why* the command is greyed
+/// out instead of offering a button that silently does nothing.
+#[tauri::command]
+pub fn glass_overlay_available() -> bool {
+    crate::native_glass::requested()
+}
 
 /// Open the glass overlay if the native tier is enabled.
 ///
@@ -30,5 +39,46 @@ pub async fn open_glass_overlay(app: AppHandle) -> Result<bool, String> {
             crate::logging::warn("window", &format!("glass overlay: {error}"));
             Err(error)
         }
+    }
+}
+
+/// Hide the overlay and hand the desktop back to the shell window.
+///
+/// Picking a conversation in the overlay is only half an action: the user
+/// asked to *go* somewhere, so the shell has to come forward with it.
+///
+/// Synchronous on purpose. Window calls are cheap and must not race: an async
+/// command would let a second intent (a rapid Enter, then Esc) interleave and
+/// leave the overlay visible behind the shell it just activated.
+#[tauri::command]
+pub fn dismiss_glass_overlay(app: AppHandle) {
+    dismiss(&app);
+}
+
+/// What `dismiss_glass_overlay` does, for the hotkey to call directly.
+pub fn dismiss(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(crate::glass_overlay::LABEL) {
+        let _ = window.hide();
+    }
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
+/// Open the overlay, or hide it when it is already up.
+///
+/// The global hotkey's behaviour: one key that brings the panel in and takes
+/// it away again, so the same shortcut that opened it can close it.
+pub async fn toggle(app: AppHandle) {
+    if let Some(window) = app.get_webview_window(crate::glass_overlay::LABEL)
+        && window.is_visible().unwrap_or(false)
+    {
+        dismiss(&app);
+        return;
+    }
+    if let Err(error) = open_glass_overlay(app).await {
+        crate::logging::warn("window", &format!("glass hotkey: {error}"));
     }
 }

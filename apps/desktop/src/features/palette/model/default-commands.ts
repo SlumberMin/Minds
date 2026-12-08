@@ -8,6 +8,7 @@
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../../conversation/model/runtime-port";
 import { newSessionId } from "../../conversation/model/session-id";
+import type { SettingsGroupId } from "../../settings/model/settings-nav";
 import { type CommandDefinition, commands, notifyCommandsChanged } from "../model/command-registry";
 
 /**
@@ -31,9 +32,13 @@ export function registerDefaultCommands(handlers: {
 	openPalette: () => void;
 	reloadSessions: () => void;
 	toggleTheme: () => void;
-	navigate: (view: "conversation" | "workspace" | "settings") => void;
+	toggleSidebar: () => void;
+	toggleContextPanel: () => void;
+	openSettings: (group: SettingsGroupId) => void;
+	openGlass: () => void;
+	/** Whether the glass overlay can be opened at all on this run. */
+	glassUnavailable: () => string | null;
 }): void {
-	const navigateToSettings = (): void => handlers.navigate("settings");
 	const definitions: CommandDefinition[] = [
 		{
 			id: "session.new",
@@ -56,6 +61,8 @@ export function registerDefaultCommands(handlers: {
 			group: "会话",
 			keywords: ["close", "end"],
 			run: () => useConversationStore.getState().close(),
+			disabledReason: () =>
+				useConversationStore.getState().sessionId ? null : "当前没有打开的对话",
 		},
 		{
 			id: "conversation.abort",
@@ -64,9 +71,11 @@ export function registerDefaultCommands(handlers: {
 			keywords: ["abort", "stop", "cancel", "interrupt"],
 			shortcut: "Esc",
 			run: () => useConversationStore.getState().abort(),
-			enabled: () => {
+			disabledReason: () => {
 				const { phase } = useConversationStore.getState();
-				return phase === "streaming" || phase === "awaiting-input";
+				return phase === "streaming" || phase === "awaiting-input"
+					? null
+					: "当前没有正在运行的回答";
 			},
 		},
 		{
@@ -74,12 +83,10 @@ export function registerDefaultCommands(handlers: {
 			title: "查看 AI 的操作权限",
 			group: "设置",
 			keywords: ["approval", "mode", "permission", "yolo"],
-			run: () => {
-				// Jumps to the settings page, where the mode is explained in full.
-				// `alert` would block the webview and say less: that panel states which
-				// `--approval-mode` the choice becomes and what OMP's own config holds.
-				navigateToSettings();
-			},
+			// Jumps to the permissions group, where the mode is explained in full.
+			// `alert` would block the webview and say less: that panel states which
+			// `--approval-mode` the choice becomes and what OMP's own config holds.
+			run: () => handlers.openSettings("permissions"),
 		},
 		{
 			id: "app.palette",
@@ -88,6 +95,30 @@ export function registerDefaultCommands(handlers: {
 			keywords: ["command", "palette", "search"],
 			shortcut: "Ctrl K",
 			run: handlers.openPalette,
+		},
+		{
+			id: "app.glass",
+			title: "打开玻璃浮窗",
+			group: "帮助",
+			keywords: ["glass", "overlay", "launcher", "float"],
+			shortcut: "Ctrl Alt K",
+			run: handlers.openGlass,
+			disabledReason: handlers.glassUnavailable,
+		},
+		{
+			id: "view.sidebar",
+			title: "收起或展开会话侧栏",
+			group: "工作区",
+			keywords: ["sidebar", "collapse", "expand", "panel"],
+			shortcut: "Ctrl B",
+			run: handlers.toggleSidebar,
+		},
+		{
+			id: "view.context-panel",
+			title: "打开或收起上下文面板",
+			group: "工作区",
+			keywords: ["panel", "execution", "usage", "pending", "context"],
+			run: handlers.toggleContextPanel,
 		},
 		{
 			id: "app.theme",

@@ -45,7 +45,7 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					step={1}
 					total={TOTAL_STEPS}
 					title="检查 AI 引擎"
-					description="Minds 会查找本机是否装有 AI 引擎（OMP）。"
+					description="Minds 会查找本机是否装有 AI 引擎。"
 				>
 					<div className="flex items-center gap-2.5" aria-busy="true">
 						<span className="size-2 animate-pulse rounded-full bg-muted-foreground" />
@@ -65,7 +65,7 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					step={1}
 					total={TOTAL_STEPS}
 					title="没有找到 AI 引擎"
-					description="安装 AI 引擎（OMP）之后 Minds 才能开始对话。可以自动下载，也可以自己运行官方安装命令。"
+					description="安装 AI 引擎之后 Minds 才能开始对话。可以自动下载，也可以自己运行官方安装命令。"
 					onBack={props.onBack}
 				>
 					<div className="flex flex-wrap gap-2">

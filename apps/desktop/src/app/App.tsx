@@ -1,34 +1,30 @@
-import { useThemeStore, useThemeSync } from "@minds/ui";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useThemeSync } from "@minds/ui";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { isTauriHost, windowMaterial } from "../bridge";
-import { ApprovalBadge } from "../components/approval-badge";
-import { ModelPicker } from "../components/model-picker";
 import { NavRail, type View } from "../components/nav-rail";
-import { RuntimeStatusDot } from "../components/runtime-status-dot";
-import { ThemeSwitcher } from "../components/theme-switcher";
 import { ViewBoundary } from "../components/view-boundary";
-import { canAbort, useConversationStore } from "../features/conversation/model/conversation-store";
+import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model/runtime-port";
 import { newSessionId } from "../features/conversation/model/session-id";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
-import { UsagePanel } from "../features/conversation/ui/usage-panel";
+import { RequestModalHost } from "../features/conversation/ui/request-modal";
 import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
-import { commands } from "../features/palette/model/command-registry";
-import { registerDefaultCommands } from "../features/palette/model/default-commands";
 import { CommandPalette } from "../features/palette/ui/command-palette";
-import { useSessionListStore } from "../features/sessions/model/session-list-store";
-import { BranchTreeView } from "../features/sessions/ui/branch-tree-view";
-import { SessionList } from "../features/sessions/ui/session-list";
-import { SessionSearch } from "../features/sessions/ui/session-search";
 import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
 import { SettingsView } from "../features/settings/ui/settings-view";
 import { installCommand } from "../features/setup/model/wizard-state";
-import {
-	savedApprovalMode,
-	setupCompleted,
-	useWizardStore,
-} from "../features/setup/model/wizard-store";
+import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
 import { SetupWizard } from "../features/setup/ui/setup-wizard";
+import { useShellStore } from "../features/shell/model/shell-store";
+import { useLayoutTier } from "../features/shell/model/use-layout-tier";
+import { useSidebarResize } from "../features/shell/model/use-sidebar-resize";
+import { AppHeader } from "../features/shell/ui/app-header";
+import { ContextPanel } from "../features/shell/ui/context-panel";
+import { SessionSidebar, type SidebarMode } from "../features/shell/ui/session-sidebar";
+import { useOpenTargetStore } from "../features/workspace/model/open-target-store";
+import { useWorkspaceStore } from "../features/workspace/model/workspace-store";
+import { useShellCommands } from "./use-shell-commands";
+import { useShellShortcuts } from "./use-shell-shortcuts";
 
 /**
  * The workbench is loaded on demand.
@@ -116,14 +112,24 @@ export function App() {
 	const runtimeId = useRuntimeId();
 	const switchTo = useConversationStore((state) => state.switchTo);
 	const sessionId = useConversationStore((state) => state.sessionId);
-	const usage = useConversationStore((state) => state.usage);
+	const cwd = useConversationStore((state) => state.cwd);
 	const model = useConversationStore((state) => state.model);
+	const pendingRequests = useConversationStore((state) => state.pendingRequests);
 	const [paletteOpen, setPaletteOpen] = useState(false);
-	const setTheme = useThemeStore((state) => state.setMode);
 	const [view, setView] = useState<View>("conversation");
 	// Two ways to read the sidebar: the list of sessions, or the current one's
 	// branches. The tree only makes sense for the session that is open.
-	const [sidebarMode, setSidebarMode] = useState<"list" | "branches">("list");
+	const [sidebarMode, setSidebarMode] = useState<SidebarMode>("list");
+
+	const tier = useLayoutTier();
+	const sidebarWidth = useShellStore((state) => state.sidebarWidth);
+	const sidebarCollapsed = useShellStore((state) => state.sidebarCollapsed);
+	const setSidebarCollapsed = useShellStore((state) => state.setSidebarCollapsed);
+	const toggleSidebar = useShellStore((state) => state.toggleSidebar);
+	const setPanelMode = useShellStore((state) => state.setPanelMode);
+	const { onPointerDown: onResizePointerDown } = useSidebarResize();
+	const openTarget = useOpenTargetStore((state) => state.open);
+	const setActiveWorkspace = useWorkspaceStore((state) => state.setActive);
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
@@ -135,6 +141,13 @@ export function App() {
 			if (!recovered) void open(NEW_SESSION, runtimeId);
 		})();
 	}, [completed, open, recoverExisting, runtimeId]);
+
+	// A window too narrow for four columns starts with the session list folded
+	// away. Widening the window again does not unfold it: the user's own choice
+	// in a wider window must not be overridden on the way back.
+	useEffect(() => {
+		if (tier === "narrow") setSidebarCollapsed(true);
+	}, [tier, setSidebarCollapsed]);
 
 	// Commands are registered once; the palette reads the registry at open time.
 	// Mark the document when a real OS material is behind the window, so the body
@@ -154,185 +167,98 @@ export function App() {
 		};
 	}, []);
 
-	// The glass overlay: the shell opens it and answers what it asks for.
+	// The glass overlay: the shell answers what it asks for, and never opens it
+	// on its own.
 	useGlassOverlay({ runtimeId, switchTo });
+	useShellCommands({ runtimeId, setPaletteOpen, setView });
+	useShellShortcuts({ paletteOpen, setPaletteOpen, setView });
 
-	useEffect(() => {
-		registerDefaultCommands({
-			openPalette: () => setPaletteOpen(true),
-			navigate: setView,
-			reloadSessions: () => void useSessionListStore.getState().load(),
-			toggleTheme: () => {
-				const mode = useThemeStore.getState().mode;
-				const next = mode === "dark" ? "light" : mode === "light" ? "system" : "dark";
-				setTheme(next);
-			},
-		});
-	}, [setTheme]);
+	/** A path in a tool call opens where the user can see it: the workspace. */
+	const handleOpenPath = useCallback(
+		(path: string, kind: "file" | "diff") => {
+			void openTarget(path, kind);
+			setView("workspace");
+		},
+		[openTarget],
+	);
 
-	// Keyboard shortcuts, in one place.
-	//
-	// The palette lists `Ctrl N` and `Esc` as shortcuts; before this they were
-	// labels with nothing behind them, which is worse than no label — a user who
-	// tries the shortcut and sees nothing happen assumes the feature is broken.
-	useEffect(() => {
-		const onKey = (event: KeyboardEvent): void => {
-			const meta = event.ctrlKey || event.metaKey;
-			if (meta && event.key.toLowerCase() === "k") {
-				event.preventDefault();
-				setPaletteOpen((current) => !current);
-				return;
-			}
-			if (meta && event.key.toLowerCase() === "n") {
-				event.preventDefault();
-				// Routed through the registry rather than a second copy: the palette
-				// entry owns the behaviour, so the shortcut cannot drift from it.
-				void commands.run("session.new");
-				return;
-			}
-			if (event.key === "Escape") {
-				if (paletteOpen) {
-					event.preventDefault();
-					setPaletteOpen(false);
-					return;
-				}
-				// Escape aborts a running turn, which is the muscle memory every
-				// terminal agent trains — but only while one is running.
-				if (canAbort(useConversationStore.getState())) {
-					event.preventDefault();
-					void useConversationStore.getState().abort();
-				}
-			}
-		};
-		window.addEventListener("keydown", onKey);
-		return () => window.removeEventListener("keydown", onKey);
-	}, [paletteOpen]);
+	const handleOpenWorkspace = useCallback(
+		(id: string) => {
+			setActiveWorkspace(id);
+			setView("workspace");
+		},
+		[setActiveWorkspace],
+	);
 
 	return (
 		<div className="flex h-full bg-background text-foreground">
 			<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
-			<NavRail active={view} onSelect={setView} />
+			<RequestModalHost />
+			<NavRail active={view} onSelect={setView} onOpenPalette={() => setPaletteOpen(true)} />
 			<div className="flex min-w-0 flex-1 flex-col">
-				<header className="flex h-11 shrink-0 items-center gap-3 border-b border-border px-4">
-					<span className="text-sm font-medium tracking-tight">Minds</span>
-					{sessionTitle && completed && (
+				<AppHeader
+					cwd={cwd}
+					sessionTitle={completed ? sessionTitle : null}
+					sessionId={sessionId}
+					model={model}
+					sidebarCollapsed={sidebarCollapsed}
+					onToggleSidebar={toggleSidebar}
+					onOpenPalette={() => setPaletteOpen(true)}
+					onOpenWorkspace={handleOpenWorkspace}
+					pendingCount={pendingRequests.length}
+					onShowPending={() => setPanelMode("auto")}
+				/>
+
+				{/* The context panel sits beside whatever view is open, so a blocked
+				    agent can be answered from the workspace and from settings too —
+				    not only from the transcript. `relative` is what it floats
+				    against when the window is too narrow for a fourth column. */}
+				<div className="relative flex min-h-0 flex-1">
+					{!completed ? (
+						<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+							<SetupShell />
+						</main>
+					) : view === "workspace" ? (
+						<ViewBoundary title="工作区加载失败。">
+							<Suspense
+								fallback={
+									<div className="flex flex-1 items-center justify-center" aria-busy="true">
+										<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
+									</div>
+								}
+							>
+								<WorkspaceView />
+							</Suspense>
+						</ViewBoundary>
+					) : view === "settings" ? (
+						<SettingsView />
+					) : (
 						<>
-							<span aria-hidden="true" className="text-muted-foreground">
-								/
-							</span>
-							<span className="truncate text-sm text-muted-foreground">{sessionTitle}</span>
+							{!sidebarCollapsed && (
+								<div className="relative shrink-0" style={{ width: `${sidebarWidth}px` }}>
+									<SessionSidebar
+										mode={sidebarMode}
+										onModeChange={setSidebarMode}
+										runtimeId={runtimeId}
+										onShowUsage={() => setPanelMode("usage")}
+									/>
+									<hr
+										aria-orientation="vertical"
+										aria-label="调整会话侧栏宽度"
+										className="absolute inset-y-0 -right-1 w-2 cursor-col-resize border-0"
+										onPointerDown={onResizePointerDown}
+									/>
+								</div>
+							)}
+							<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
+								<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col px-1">
+									<ConversationView onOpenPath={handleOpenPath} />
+								</div>
+							</main>
 						</>
 					)}
-					<div className="ml-auto flex items-center gap-3">
-						{completed && <ModelPicker sessionId={sessionId} model={model} />}
-						{completed && <ApprovalBadge mode={savedApprovalMode()} />}
-						<RuntimeStatusDot />
-						<ThemeSwitcher />
-					</div>
-				</header>
-
-				{!completed ? (
-					<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-						<SetupShell />
-					</main>
-				) : view === "workspace" ? (
-					<ViewBoundary title="工作区加载失败。">
-						<Suspense
-							fallback={
-								<div className="flex flex-1 items-center justify-center" aria-busy="true">
-									<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
-								</div>
-							}
-						>
-							<WorkspaceView />
-						</Suspense>
-					</ViewBoundary>
-				) : view === "settings" ? (
-					<SettingsView />
-				) : (
-					// Two columns as in the design doc §12.1: the session list, then the
-					// conversation. The list is read-only over the runtime's own files.
-					<div className="flex min-h-0 flex-1">
-						<aside className="flex w-48 shrink-0 flex-col border-r border-border xl:w-60">
-							<div className="flex items-center gap-1 px-3 pt-3 pb-1.5">
-								<button
-									type="button"
-									aria-pressed={sidebarMode === "list"}
-									className={
-										sidebarMode === "list"
-											? "rounded-md px-1.5 py-0.5 text-2xs font-medium"
-											: "rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent"
-									}
-									onClick={() => setSidebarMode("list")}
-								>
-									会话
-								</button>
-								<button
-									type="button"
-									aria-pressed={sidebarMode === "branches"}
-									disabled={!sessionId}
-									title={sessionId ? "查看这个会话的分支结构" : "先打开一个会话"}
-									className={
-										sidebarMode === "branches"
-											? "rounded-md px-1.5 py-0.5 text-2xs font-medium"
-											: "rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent disabled:opacity-40"
-									}
-									onClick={() => setSidebarMode("branches")}
-								>
-									分支
-								</button>
-							</div>
-							{sidebarMode === "list" && (
-								<SessionSearch
-									onOpen={(id) => {
-										// A hit knows its session; the working directory comes from the
-										// index, so the list is asked rather than guessed.
-										const found = useSessionListStore
-											.getState()
-											.sessions.find((session) => session.id === id);
-										if (!found) return;
-										void switchTo(
-											{ sessionId: found.id, cwd: found.cwd, title: found.title },
-											runtimeId ?? "omp",
-										);
-									}}
-								/>
-							)}
-							{sidebarMode === "branches" && sessionId ? (
-								<div className="flex min-h-0 flex-1 flex-col">
-									<BranchTreeView
-										sessionId={sessionId}
-										onChanged={() => void useSessionListStore.getState().load()}
-									/>
-								</div>
-							) : (
-								<div className="min-h-0 flex-1 overflow-y-auto pb-3">
-									<SessionList
-										activeId={sessionId}
-										onOpen={(session) => {
-											// The runtime needs the session's own working directory to
-											// find it; the index is the only place that knows it.
-											// `switchTo` paints the transcript from disk first and only
-											// then tears the old runtime down, so the click is instant.
-											void switchTo(
-												{ sessionId: session.id, cwd: session.cwd, title: session.title },
-												runtimeId ?? "omp",
-											);
-										}}
-									/>
-								</div>
-							)}
-							<div className="border-t border-border p-2">
-								<UsagePanel usage={usage} sessionId={sessionId ?? undefined} />
-							</div>
-						</aside>
-						<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
-							<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col px-1">
-								<ConversationView />
-							</div>
-						</main>
-					</div>
-				)}
+					<ContextPanel overlay={tier !== "wide"} />
+				</div>
 			</div>
 		</div>
 	);

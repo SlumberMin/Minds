@@ -8,6 +8,8 @@ interface FileTreeProps {
 	/** Called when a file row is chosen. */
 	onOpenFile: (path: string) => void;
 	selectedPath: string | null;
+	/** Git's word for each changed path, so a row says what happened to it. */
+	changeLabels?: ReadonlyMap<string, string>;
 }
 
 function EntryIcon({ entry }: { entry: DirEntryDto }) {
@@ -31,7 +33,7 @@ function EntryIcon({ entry }: { entry: DirEntryDto }) {
  * domain layer caps a single listing at 5000 entries, so lazy expansion is the
  * only sane shape.
  */
-export function FileTree({ workspaceId, onOpenFile, selectedPath }: FileTreeProps) {
+export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }: FileTreeProps) {
 	const listings = useTreeStore((state) => state.listings);
 	const expanded = useTreeStore((state) => state.expanded);
 	const loading = useTreeStore((state) => state.loading);
@@ -88,6 +90,7 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath }: FileTreeProp
 				const isExpanded = expanded.has(entry.path);
 				const isDirectory = entry.kind === "directory";
 				const size = entrySizeLabel(entry);
+				const change = changeLabels?.get(entry.path);
 				return (
 					<li key={entry.path}>
 						<button
@@ -119,6 +122,11 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath }: FileTreeProp
 								<EntryIcon entry={entry} />
 							</span>
 							<span className="truncate">{entry.name}</span>
+							{change && (
+								<span className="ml-auto shrink-0 pl-1 text-2xs text-muted-foreground">
+									{change}
+								</span>
+							)}
 							{loading.has(entry.path) && (
 								<span className="ml-auto text-2xs text-muted-foreground">…</span>
 							)}

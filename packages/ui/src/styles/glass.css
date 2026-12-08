@@ -97,8 +97,10 @@
 }
 
 /* Reduced transparency wins over the user's choice — an accessibility
-   preference is not a setting we get to override. */
-@media (prefers-reduced-transparency: reduce) {
+   preference is not a setting we get to override. Asking for more contrast
+   means the same thing here: a see-through panel cannot be read reliably
+   against an unknown wallpaper. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
 	.glass-nav,
 	.glass-float,
 	.glass-modal {

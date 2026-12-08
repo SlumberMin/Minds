@@ -18,6 +18,7 @@ import type {
 	UiAnswer,
 } from "@minds/runtime-contract";
 import { create } from "zustand";
+import { useCapabilityStore } from "./capability-store";
 import {
 	type ConversationState,
 	initialConversationState,
@@ -29,6 +30,14 @@ import { getRuntimePort } from "./runtime-port";
 interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
 	sessionId: string | null;
+	/**
+	 * Working directory of the open session, when the runtime reported one.
+	 *
+	 * The header shows it as the current workspace. It is `null` for a session
+	 * that was opened without a directory — the UI says so rather than
+	 * inventing a path.
+	 */
+	cwd: string | null;
 	open: (session: SessionRef, runtimeId: string) => Promise<void>;
 	/** Switch sessions without waiting for the old runtime to shut down. */
 	switchTo: (session: SessionRef, runtimeId: string) => Promise<void>;
@@ -69,14 +78,19 @@ function isAlreadyOpen(error: unknown): boolean {
  * a read error should not be the first thing the user sees on a new session.
  */
 async function loadOfflineHistory(
-	sessionId: string,
+	session: SessionRef,
 	set: (update: (state: ConversationStore) => Partial<ConversationStore>) => void,
 ): Promise<void> {
-	set(() => ({ ...initialConversationState, sessionId, phase: "opening" }));
+	set(() => ({
+		...initialConversationState,
+		sessionId: session.sessionId,
+		cwd: session.cwd ?? null,
+		phase: "opening",
+	}));
 	try {
 		const { isTauriHost, readSessionHistory } = await import("../../../bridge");
 		if (!isTauriHost) return;
-		const history = await readSessionHistory(sessionId);
+		const history = await readSessionHistory(session.sessionId);
 		if (history.events.length === 0) return;
 		set((state) => {
 			let next: ConversationState = state;
@@ -84,6 +98,9 @@ async function loadOfflineHistory(
 			return {
 				messages: next.messages,
 				toolCalls: next.toolCalls,
+				turns: next.turns,
+				currentTurnId: next.currentTurnId,
+				nextSeq: next.nextSeq,
 				notices: next.notices,
 				nextNoticeId: next.nextNoticeId,
 				usage: next.usage,
@@ -123,7 +140,10 @@ async function consume(
 
 export const useConversationStore = create<ConversationStore>()((set) => {
 	const apply = (event: RuntimeEvent): void => {
-		set((state) => reduceConversation(state, event));
+		// The host clock is passed in, not read inside the reducer: the runtime
+		// reports no timing, so what the UI shows as a duration is measured
+		// here and labelled as observed.
+		set((state) => reduceConversation(state, event, Date.now()));
 	};
 
 	/**
@@ -135,14 +155,21 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 	 * where it is — the transcript painted from the file plus whatever the
 	 * runtime reports from here on.
 	 */
-	const attachDirect = async (sessionId: string): Promise<void> => {
-		const handle = await getRuntimePort().reattach?.(sessionId);
+	const attachDirect = async (session: SessionRef): Promise<void> => {
+		const handle = await getRuntimePort().reattach?.(session.sessionId);
 		if (!handle) throw new Error("runtime 未持有该对话，无法接回");
 		activeHandle = handle;
-		activeSession = { sessionId, cwd: null, title: null };
+		activeSession = session;
 		activeRuntimeId = "omp";
 		opening = null;
-		set(() => ({ sessionId, phase: "ready", error: null, stopReason: null }));
+		useCapabilityStore.getState().setCapabilities(handle.descriptor.capabilities);
+		set(() => ({
+			sessionId: session.sessionId,
+			cwd: session.cwd,
+			phase: "ready",
+			error: null,
+			stopReason: null,
+		}));
 		void consume(handle, apply, () => {
 			if (activeHandle === handle) activeHandle = null;
 		}).catch((error: unknown) => {
@@ -164,6 +191,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				activeHandle = handle;
 				activeSession = session;
 				activeRuntimeId = runtimeId;
+				useCapabilityStore.getState().setCapabilities(handle.descriptor.capabilities);
 				// The transcript may already be on screen from the file read. Only
 				// fall back to "connecting" when there is nothing to show yet, so
 				// switching to a session with history never flashes an empty pane.
@@ -188,7 +216,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				// refused, and taking the stream back is the correct reaction.
 				if (isAlreadyOpen(error)) {
 					try {
-						await attachDirect(session.sessionId);
+						await attachDirect(session);
 						return;
 					} catch (reattachError) {
 						set({
@@ -214,6 +242,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 	return {
 		...initialConversationState,
 		sessionId: null,
+		cwd: null,
 
 		open: async (session, runtimeId) => {
 			// Refresh the target even when a handle is already live, so a later
@@ -225,7 +254,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			// Paint the transcript from disk first. A session file already holds its
 			// messages, so this is a file read (~ms) instead of the ~1.3 s a runtime
 			// takes to boot and answer `get_messages`. The runtime attaches after.
-			await loadOfflineHistory(session.sessionId, set);
+			await loadOfflineHistory(session, set);
 			// Deliberately not awaited by callers that only care about what is on
 			// screen: attaching is background work, and `send` awaits the same
 			// promise through `ensureOpen` when it actually needs the channel.
@@ -273,15 +302,26 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		},
 
 		recoverExisting: async () => {
-			const { isTauriHost, listOpenSessions } = await import("../../../bridge");
+			const { isTauriHost, listOpenSessions, listSessions } = await import("../../../bridge");
 			if (!isTauriHost) return false;
 			const ids = await listOpenSessions();
 			const sessionId = ids[0];
 			if (!sessionId) return false;
+			// The reload lost the working directory, and the runtime needs it to
+			// reopen this session later; the index on disk still knows it. An
+			// unreadable index must not cost the live stream, so it degrades to
+			// "no directory known" rather than failing the recovery.
+			const summaries = await listSessions().catch(() => []);
+			const summary = summaries.find((entry) => entry.id === sessionId);
+			const session: SessionRef = {
+				sessionId,
+				cwd: summary?.cwd ?? null,
+				title: summary?.title ?? null,
+			};
 			// Paint the transcript from disk first, then take the live stream
 			// back — the same two-step as `open`, minus the open.
-			await loadOfflineHistory(sessionId, set);
-			await attachDirect(sessionId);
+			await loadOfflineHistory(session, set);
+			await attachDirect(session);
 			return true;
 		},
 
@@ -337,7 +377,10 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			activeHandle = null;
 			activeSession = null;
 			activeRuntimeId = null;
-			set({ ...initialConversationState, sessionId: null });
+			// With no engine connected there is nothing to gate on; entries stay
+			// available until the next engine reports what it can do.
+			useCapabilityStore.getState().setCapabilities(null);
+			set({ ...initialConversationState, sessionId: null, cwd: null });
 			await handle?.close();
 		},
 	};

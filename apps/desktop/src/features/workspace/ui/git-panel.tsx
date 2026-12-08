@@ -1,6 +1,6 @@
+import { Button } from "@minds/ui";
 import { useEffect, useState } from "react";
 import type { GitFileChange, RepositoryState } from "../../../bridge";
-import { Button } from "../../../components/ui/button";
 
 /** The two letters a file's state reads as, in one place. */
 export function changeLabel(change: GitFileChange): string {

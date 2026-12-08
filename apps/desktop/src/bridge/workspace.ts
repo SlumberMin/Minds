@@ -80,6 +80,44 @@ export async function readWorkspaceFile(workspaceId: string, path: string): Prom
 	return raw;
 }
 
+/** Where a path the runtime named lives inside an open workspace. */
+export interface LocatedPathDto {
+	workspaceId: string;
+	/** Workspace-relative, so the renderer still never holds an absolute path. */
+	path: string;
+}
+
+/**
+ * Resolve an absolute path against the open workspaces.
+ *
+ * A tool call names paths in the runtime's own terms — absolute, and often
+ * outside anything the user opened. The shell resolves them so the renderer
+ * never has to: `null` means "not inside any open workspace", which is a
+ * normal answer, not an error.
+ */
+export async function locatePath(path: string): Promise<LocatedPathDto | null> {
+	const raw = await call<unknown>("locate_path", { path });
+	if (raw === null) return null;
+	const record = asObject(raw, "located path");
+	return {
+		workspaceId: asString(record, "workspaceId", "located path"),
+		path: asString(record, "path", "located path"),
+	};
+}
+
+/**
+ * Ask the OS for a directory.
+ *
+ * Returns the absolute path the user chose, or `null` when they dismissed the
+ * dialog. The path goes straight to `addWorkspace`; the renderer keeps only the
+ * id it gets back.
+ */
+export async function pickWorkspaceFolder(): Promise<string | null> {
+	const { open } = await import("@tauri-apps/plugin-dialog");
+	const selected = await open({ directory: true, multiple: false });
+	return typeof selected === "string" ? selected : null;
+}
+
 function asObject(value: unknown, path: string): Record<string, unknown> {
 	if (typeof value !== "object" || value === null) {
 		throw new Error(`${path}: expected an object`);

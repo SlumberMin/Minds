@@ -1370,3 +1370,143 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 窗口移动与缩放时表面跟随（`sync_bounds` 链路还没在真机上验过）；
 - broker 在安装包里的分发方式（`externalBin` / resources）；
 - 第五阶段：固定场景截图与参考图并排比对，纳入发布清单。
+
+## 2026-12-08（傍晚）：路径级三态规则表 · 模型层（4.8 第一步）
+
+- 新增 `apps/desktop/src/features/settings/model/path-rules.ts`，照搬 WorkBuddy `sandbox.orderedRules.file` 的形状：每条规则 `{id, source: preset|custom, path, isDirectory, read, write, delete}`，三个动作各自 `allow/ask/deny`。
+- 语义：按序匹配、首条命中；目录规则覆盖自身与子路径（`~/.ssh` 不误中 `~/.sshx`）；文件规则支持段内 `*`（`~/.ssh/*.pub`）；`~` 展开、`\` 与 `/` 统一，Windows 大小写不敏感；无命中时兜底为读允许、写询问、删询问。
+- preset / custom 分离：自定义规则插到最前以覆盖 preset；改、删、重排 preset 置 `customized`；`upgradePresets` 只在未定制时替换 preset，定制过只升版本号；`resetPresets` 恢复 preset、保留自定义。
+- 与全局审批档的合成 `effectiveDecision`：`deny` 永不被放宽；只读档把写/删变成 `deny`；yolo 把 `ask` 变成 `allow`（运行时本来不会问，UI 不能许诺做不到的事）。
+- 预置 11 条：ssh / gnupg / aws / kube / git-credentials / npmrc / shell profile。
+- `path-rules.test.ts` 11 个用例。**本轮未在本机跑测试与 `bun run check:all`**（没有可用的执行环境），提交前必须补跑。
+
+### 下一步
+
+- 设置页"权限"分区渲染规则表（三列下拉 + 上下移 + 恢复预置），与 `approval-model` 面板并列；
+- 持久化（Rust 侧 settings 存储）与 preset 升级迁移；
+- 接入审批卡：E6 结构化审批携带的路径逐条过 `evaluate`，卡片上标出命中的规则；OMP 侧暂无路径钩子，强制执行待 C4 hooks。
+
+## 2026-12-08（晚）：磁盘清理 + 复核上一批未提交的工作
+
+### 清理
+
+`target/` 下的 incremental 目录与 78 个 `minds-desktop` 历史构建变体、`.tmp` 里的验证截图，共释放约 30.8 GB（42.7 GB → 11.8 GB）。`.research`（8.7 GB）与 `node_modules` 按用户要求未动。
+
+### 复核发现的问题（都已修）
+
+1. **审批卡出现两次**：对话流里内联一张、右侧面板里又一张，违反设计稿 §0.6（面板替代内联卡）。删掉对话流里的内联卡；`queue-indicator.tsx` 随之失去唯一调用方一并删除 —— 面板的待处理队列本来就逐条编号列出，指示器是重复信息。
+2. **面板关不掉**：X 只能在三个视图间切换，有待处理时用户无法收起。shell store 增加 `hidden` 模式，X 真正收起；新请求到达时自动重开，关着时 header 的"待处理"徽标仍然可见且可点回面板。顺手删掉没人调用的 `cyclePanelMode`。
+3. **小窗口挤死**：窗口最小 960px，三栏放不下。新增 `use-compact-layout`（`max-width: 1099px`），窄窗口下面板改为覆盖式浮在对话之上，即设计稿 §0.6 要求的降级。
+4. **工具卡没有展开 affordance、且双层边框**：`<details>` 的原生标记被 `list-none` 去掉却没补 —— 加 `ChevronRight`（`group-open:rotate-90`）；行本身不再画边框与内边距，由容器决定（面板里是裸行，消息流里是卡片）。
+5. **浮窗的上下文通道是死代码**：`glass-context` / `glass-ready` 全仓没有监听方，浮窗自己调 `listSessions()`；`run-command` 动作从未被发送。删除后 shell 不再在每次阶段变化时把整份命令表序列化走一遍 IPC。设计稿 P3「浮窗支持命令与当前状态」仍然成立，届时按需重写。
+6. **`recoverExisting` 丢掉 cwd**：webview 重载后接回会话时把工作目录写成 null，之后 `send` 需要重开会话时 runtime 找不到目录。改为从磁盘索引补 cwd/title；索引读不出来时降级为"目录未知"，不牺牲已经活着的流。
+7. **`conversation-state.ts` 409 行**超 arch 门禁的 400 行上限：工具调用状态拆到 `tool-call-state.ts`。
+8. **`SessionSearch` 的 `onQueryChange` 是内联箭头**：父组件每次渲染都会让它的上报 effect 重跑一次 —— `useCallback` 固定身份。
+
+### 门禁
+
+`bun run check` 全绿：typecheck、lint、301 个测试、design lint（0 violation / 0 drift）、runtime-lock、arch（166 个文件 0 violation）。本轮未改 Rust。
+
+## 2026-12-08（夜）：路径级规则表 · 设置页 + 持久化 + 审批卡标注（4.8 收尾）
+
+模型层（`path-rules.ts`）上一轮已落，这一轮补齐它周围的三件事。
+
+- **持久化**：`path-rules-store.ts` 走 localStorage（键 `minds.settings.pathRules`），和审批档、外观、侧栏宽度同一处。ADR-0007 不让 Minds 写 `~/.omp`，而 Rust 侧也没有应用自有的文件存储可扩展 —— 为一张表新造一套持久化不值。读取时逐字段校验，整表任何一条不合规就整表丢弃并提示"已恢复预置规则"（丢一条规则等于悄悄少一层保护）。加载时跑 `upgradePresets`，未定制过的表直接吃新预置。
+- **设置页**：`path-rules-section.tsx` 渲染规则表 —— 上下移、三列下拉（读/写/删）、删除、添加（路径以 `/` 结尾即目录）、恢复预置（仅在 `customized` 时可用）。顺序就是语义，所以行就是规则本身，不做排序视图。
+- **审批卡标注**：`interaction-card.tsx` 的审批分支把 runtime 报的每条路径过一遍 `evaluate` + `effectiveDecision`，在路径旁标出"命中哪条规则 → 允许/询问/拒绝"；有任一条为拒绝时加一句说明。只标注不拦截：OMP 决定它要不要问，Minds 不替用户放行也不偷偷收紧（AGENTS 规则 4）。
+- **home 目录**：新增 `bridge/paths.ts`，用 `@tauri-apps/api/path` 的 `homeDir()`。拿不到时 `matchOptions` 为 null，规则表照常可编辑，只是审批卡不做标注 —— 猜一个 home 目录会让 `~` 规则静默错配。Windows 大小写不敏感由 home 路径形态（盘符或 UNC）判断。
+
+### 门禁
+
+`bun run check` 全绿：typecheck、lint、308 个测试（新增 7 个 store 用例）、design lint（0 violation / 0 drift）、runtime-lock、arch（170 个文件 0 violation）。
+
+## 2026-12-08（深夜）：路径规则的实测与标注的渲染测试
+
+上一轮只靠类型和单测保证，这一轮补上肉眼验证。
+
+- **设置页实测**（`bun run dev:web` + 内置浏览器）：11 条预置渲染正常；把 `~/.ssh/` 的读权限改成允许后"恢复预置"变为可用；添加 `~/.docker/` 得到 12 条、自定义规则排第一且上移禁用；下移生效；整页刷新后条数、顺序、预置改动都还在；"恢复预置"把 `~/.ssh/` 读权限改回询问、保留自定义规则并重新禁用自己。
+- **交互卡片实测**（`?script=interactions`）：提问卡、编辑卡、多问题卡、表单卡、确认卡依次出现在上下文面板，面板在有待处理请求时自动打开，与设计稿 §0.6 一致。
+- **标注只能靠测试验证**：浏览器预览不是 Tauri 宿主，`homeDirectory()` 返回 null，`matchOptions` 为 null 时审批卡按设计不标注；fixture 里的 `confirm` 请求也没有 `paths`。所以新增 `interaction-card.render.test.tsx` 直接渲染审批卡：命中规则、未命中兜底、拒绝时的提示与 `text-destructive`、以及"规则自己的 deny 不被 yolo 放宽"。
+  - 用 `createRoot` + `act` 而不是 `renderToStaticMarkup`：zustand 给服务端渲染的是初始快照，`setState` 写进去的规则表在 SSR 下读不到。
+- 顺手把 `interaction-card.tsx` 里挂到 `TimeoutHint` 头上的 `InteractionCard` 文档注释挪回原位。
+
+### 门禁
+
+`bun run check` 全绿：typecheck、lint、312 个测试（新增 4 个渲染用例）、design lint（0 violation / 0 drift）、runtime-lock、arch（171 个文件 0 violation）。`migration-plan.md` 的 Phase 4 表因 4.8 行变长被 Biome 重新对齐（纯空白）。
+
+## 2026-12-08（凌晨）：命令面板、玻璃浮窗与跨切面收口（P3 + 术语 + 图表 token）
+
+界面重设计方案推进到 P3：命令面板从"静态命令表"变成真正的跨视图入口，玻璃浮窗从"启动即弹的搜索框"变成快捷键唤出的快速切换器，顺手把两处跨切面的旧账清掉。
+
+### 命令面板
+
+- **source 化的注册**：`CommandSource = () => CommandDefinition[]`。会话、模型、工作区这类会变的数据不再逐条注册，registry 在打开面板时向 source 要一次列表。
+- **禁用给原因，不给布尔**：`disabledReason(): string | null` 取代 `enabled`。面板直接显示"需要以 `MINDS_NATIVE_GLASS=1` 启动 Minds"这类原因，用户知道该做什么。
+- **`searchOnly`**：空查询下只留最近用过的命令，输入关键词后其余才出现 —— 否则一百多条动态命令会把面板挤成列表。
+- **最近使用**：`recency.ts` 最多 8 条，写入失败（存储不可用）静默降级，不影响命令执行。
+- 新增 `recency.test.ts` 7 个用例；`palette.test.ts` 补 source 增删、source 覆盖静态、recent 置顶、`searchOnly` 三态、禁用原因透传。
+
+### 外壳
+
+- `App.tsx` 457 行超 arch 门禁的 400 行上限：拆出 `app/use-shell-commands.ts`（命令注册）与 `app/use-shell-shortcuts.ts`（快捷键）。
+- 快捷键 `Ctrl/Cmd+K N B J , 1/2/3` 与 `Esc`（先关面板，否则在可中止且引擎允许中断时中止运行）。`Ctrl/Cmd+N` 走 `commands.run("session.new")` 而不是复制一份行为 —— 面板里显示的快捷键必须真的有行为。
+
+### 玻璃浮窗
+
+- **不再自动打开**。`Ctrl+Alt+K` 全局热键，只在 `MINDS_NATIVE_GLASS=1` 时注册；热键回调在主线程，窗口创建要放 `tauri::async_runtime::spawn`，否则和 WebView2 创建死锁。
+- **关闭在 Rust 侧**：`core:window:default` 只有 getter，前端没有 hide/show/set-focus 权限。`dismiss_glass_overlay` 一次完成隐藏浮窗 + 取消最小化 + 聚焦主窗口；前端只发意图，`hideCurrentWindow` 删除。
+- **新增 `capabilities/glass.json`**：窗口能力按 label 匹配，没有它浮窗里的 `emit` 被 ACL 拒绝，状态永远发不出去。
+- **状态由主窗口推送**：浮窗不持有会话 store，监听 `glass-state`（phase / 标题 / 命令表），挂载时发 `sync` 请求一次回放，避免"浮窗先开、状态后到"。动作走广播 `emit`，不用 `emitTo` —— 后者到不了普通 `listen()` 监听方。
+- 浮窗显示真实 phase（运行中 / 等待你处理 / 正在连接 / 已中断 / 空闲），无活动会话时不显示状态行；搜索同时覆盖对话与命令，禁用命令不可选。
+
+### 跨切面
+
+- **术语**：用户可见文案统一为"AI 引擎 / 模型服务商 / 工具扩展 / 技能 / 自定义助手"（`packages/ui/src/i18n`、对话视图、模型选择器、设置四个分区、诊断、引导向导）。协议名词只留在代码注释里。
+- **图表 token**：`--chart-1`…`--chart-5` 改灰阶（Light `0.32→0.84`、Dark `0.92→0.4`，色度全 0）。顺手关掉两个 lint 脚本对它们的跳过 —— 那个盲区是为"决策未做"开的，决策做了就该关：5 个 token 登记进 `docs/design/design-system/minds.md`，`check-token-drift` 从 76 个已登记变成 81/81，`design-lint-app` 不再把它们涂白。
+- **文档**：`docs/design/interface-redesign-proposal.md` 升到 v0.2 —— 头部状态、§5.5 的"当前数据缺口"（数据在更早的切片里就补齐了，文档过期）、§10.1/§10.2 实现说明、§12.1 图表结论、§14.2 快捷键表补 `Ctrl/Cmd+B` 与 `Ctrl+Alt+K`、§18 各阶段状态、§19 只勾有门禁或代码能证明的条目、§20 移除已决项，新增 §23 实施记录（落地内容 + 与方案的六处出入 + 验证状态）。
+
+### 踩坑
+
+- **`cargo check` 报 `minds_glass_host` 找不到函数**：源码 `git diff` 干净、`od -c` 确认第 25 行是 `#![cfg(target_os = "windows")]`，是缓存产物过期。`touch crates/glass-host/src/lib.rs` 后恢复正常。
+- **Biome `useExhaustiveDependencies`**：`use-glass-overlay.ts` 的 effect 通过 `getState()` 读状态却被要求声明依赖。改成订阅 `sessionId` 并把 `phase` / `title` 作为参数传给 `publish(phase, title)`。
+- **minds-desktop 的 clippy 既有告警**（`warm_runtime.rs` 的 `field created is never read`、几个文件的 `items after a test module`、`clippy::cargo` 多版本）不在 `check:rust` 范围内（它 `--exclude minds-desktop`），本轮没有顺手改，记在这里。
+
+### 门禁
+
+`bun run check:all` 全绿：typecheck、lint（305 文件）、vitest（43 文件 / 353 用例）、design lint（0 violation，81/81 token）、runtime-lock、arch（206 文件 0 violation）、`cargo fmt --check` + clippy（workspace 除 minds-desktop）、`cargo test`。另单独跑过 `cargo check -p minds-desktop` 与 `cargo fmt -p minds-desktop --check`。
+
+### 未验证
+
+原生玻璃浮窗需要 `MINDS_NATIVE_GLASS=1` 的真机运行，浏览器预览里看不到；多显示器 / 混合 DPI、读屏验收、固定场景截图回归也还没做 —— 都留在 P4。
+
+补记：`check:rust` 第一次跑挂在 `crates/workspace/src/lib.rs` 的 rustfmt —— 那是上一轮未提交的 `locate` / `resolve_existing`（工具调用的绝对路径落回工作区，前端 `open-target-store` 已经在用），其中一个测试行超宽。跑 `cargo fmt --package minds-workspace` 修掉，只动格式。
+
+## 2026-12-08（上午）：P4 可访问性收口 —— 对比度门禁、焦点循环与玻璃分层
+
+### 对比度
+
+- 新增 `scripts/check-contrast.mjs`，接入 `bun run check:design`（也可用 `bun run design:contrast` 单独跑）。它解析 `theme.css` 的 `:root`、`.dark` 与 `@media (prefers-contrast: more)` 三个来源，解析 `var()` 链、合成 alpha，把四组配对分三类校验：正文 4.5:1、控件边界（`--input` / `--ring`）3:1、分割线（`--border` / `--sidebar-border`）只在高对比模式下要求 3:1。当前 60 对 0 失败。
+- 修掉三处不达标：`--input` 从发丝亮度提到 3:1（Light `oklch(0.62 0 0)`、Dark `oklch(0.5 0 0)`）；深色 `--destructive-foreground` 原先只有 3.26:1，改成 `oklch(0.15 0 0)`。
+- 新增 `prefers-contrast: more` 块：发丝线换 `--muted-foreground`，焦点环换 `--foreground`，`glass.css` 的降级条件从 `prefers-reduced-transparency` 扩到同时响应 `prefers-contrast: more`（玻璃变实色）。三种偏好现在都有落地。
+- 决策：非文本对比度拆成"控件边界"与"发丝分割线"两类。前者守 3:1，后者在默认模式下豁免 —— 1px 发丝线按 WCAG 非文本标准必然不过关，而加粗会破坏整套视觉密度。方案 §14.3 与 §19.4 已同步。
+
+### 焦点与玻璃分层
+
+- 命令面板补 Tab 焦点循环：原先 Tab 会走到 scrim 后面的外壳里，模态框不模态。请求模态框本来就有，两处现在一致。
+- 侧栏里的待处理卡片与用量面板去掉 `glass-float` 换成实色 `bg-card` —— `docs/design/README.md` §7 规定玻璃只出现在浮于内容之上的层，侧栏面板不属于。浏览器预览（`?script=interactions`）结构核对：同屏玻璃元素只剩 Composer 表单与"回到最新"两个。
+
+### 踩坑
+
+- 自写的对比度脚本第一版把高对比覆盖读成"未生效"：覆盖块是 `:root,\n\t.dark { … }`，只匹配 `:root {` 会漏掉整块。改成解析媒体块里的全部声明。
+- 内置浏览器在此会话没有可用视口（`window.innerWidth === 0`），截图与按宽度的响应式验证都做不了；`ax.click` 也因此失败，改用 `automation.evaluateScript` 触发 DOM 点击完成结构核对。
+- 预览里"回到最新"按钮在只有两条消息时就显示，排查后确认是零高视口的假象（`clientHeight === 0` ⇒ 距底 > 40px ⇒ `showJump`），`scroll-follow.ts` 的规则本身没问题，未改。
+
+### 门禁
+
+`bun run check` 全绿：typecheck、lint、vitest（43 文件 / 353 用例）、design（0 violation、81/81 token、0 drift、60 对对比度 0 失败）、runtime-lock、arch（206 文件 0 违规）。
+
+### 未验证
+
+原生玻璃浮窗（需要 `MINDS_NATIVE_GLASS=1` 真机）、读屏验收、多显示器 / 混合 DPI、960–1920 宽度与固定场景截图回归。
+
+补记（同日）：在浏览器预览里跑了一遍 accessible name 审计 —— 对每个 `input / textarea / select` 与 `button / [role=button] / a[href]` 依次取 `aria-label`、`aria-labelledby`、`<label for>`、包裹 `<label>`、`title`、文本。覆盖对话主画布、5 种交互卡片（input / editor / ask / form / confirm）、设置 9 个分区（“权限”有 54 个按钮 38 个输入）、命令面板（19 行）、会话侧栏，无名控件 0 个；唯一没有名字的是 Composer 里 `class="hidden"` 的文件选择框，它由带 `aria-label` 的按钮触发，不进可访问性树。点击区尺寸仍然量不了 —— 预览没有可用视口，元素宽度被压到接近 0，高度因换行而虚高，这一条留给真机。

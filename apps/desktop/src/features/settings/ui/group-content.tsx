@@ -1,0 +1,60 @@
+import type { ModelEntry, SettingEntry } from "../../../bridge";
+import type { SettingsGroupId } from "../model/settings-nav";
+import { AgentsSection } from "./agents-section";
+import { AppearanceSection } from "./appearance-section";
+import { ApprovalSection } from "./approval-section";
+import { DiagnosticsSection } from "./diagnostics-section";
+import { GeneralSection } from "./general-section";
+import { LoginSection } from "./login-section";
+import { McpSection } from "./mcp-section";
+import { ModelsSection } from "./models-section";
+import { PathRulesSection } from "./path-rules-section";
+import { SettingsList } from "./settings-list";
+import { SkillsSection } from "./skills-section";
+
+/**
+ * What one navigation group shows.
+ *
+ * Each group leads with the surface that manages it and ends with the curated
+ * runtime keys that belong to it, so the common case never requires reading a
+ * key name to find the switch.
+ */
+export function GroupContent({
+	group,
+	entries,
+	models,
+	approvalConfig,
+	onChanged,
+	onError,
+}: {
+	group: SettingsGroupId;
+	entries: SettingEntry[];
+	models: ModelEntry[];
+	approvalConfig: unknown;
+	onChanged: (entry: SettingEntry) => void;
+	onError: (message: string | null) => void;
+}) {
+	return (
+		<>
+			{group === "general" && <GeneralSection />}
+			{group === "appearance" && <AppearanceSection />}
+			{group === "models" && (
+				<>
+					<ModelsSection models={models} />
+					<LoginSection />
+				</>
+			)}
+			{group === "extensions" && <McpSection />}
+			{group === "skills" && <SkillsSection />}
+			{group === "assistants" && <AgentsSection />}
+			{group === "permissions" && (
+				<>
+					<ApprovalSection runtimeConfig={approvalConfig} />
+					<PathRulesSection />
+				</>
+			)}
+			{group === "diagnostics" && <DiagnosticsSection />}
+			<SettingsList title="常用设置" entries={entries} onChanged={onChanged} onError={onError} />
+		</>
+	);
+}

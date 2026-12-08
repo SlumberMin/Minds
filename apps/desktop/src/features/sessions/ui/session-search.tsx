@@ -4,6 +4,8 @@ import { type SearchHit, searchSessions } from "../../../bridge";
 interface SessionSearchProps {
 	/** Called with the session a hit belongs to. */
 	onOpen: (sessionId: string) => void;
+	/** Reports the current query, so the caller can swap views while it runs. */
+	onQueryChange?: (query: string) => void;
 }
 
 /**
@@ -14,10 +16,14 @@ interface SessionSearchProps {
  * list. A hit's excerpt shows why it matched, which is the difference between a
  * result list and a list of file names.
  */
-export function SessionSearch({ onOpen }: SessionSearchProps) {
+export function SessionSearch({ onOpen, onQueryChange }: SessionSearchProps) {
 	const [needle, setNeedle] = useState("");
 	const [hits, setHits] = useState<SearchHit[]>([]);
 	const [searching, setSearching] = useState(false);
+
+	useEffect(() => {
+		onQueryChange?.(needle);
+	}, [needle, onQueryChange]);
 
 	useEffect(() => {
 		const trimmed = needle.trim();

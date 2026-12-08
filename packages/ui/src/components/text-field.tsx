@@ -1,5 +1,5 @@
-import { cn } from "@minds/ui";
 import type { InputHTMLAttributes, ReactNode } from "react";
+import { cn } from "../lib/cn";
 
 /**
  * A labelled text field.

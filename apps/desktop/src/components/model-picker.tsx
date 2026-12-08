@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { isTauriHost, type ModelEntry, modelsSnapshot, switchModel } from "../bridge";
+import { isTauriHost, type ModelEntry, switchModel } from "../bridge";
+import { useModelsStore } from "../features/conversation/model/models-store";
 import { ModelBadge } from "./model-badge";
 import { type CurrentModel, filterModels, groupModels, isCurrent } from "./model-picker-model";
 
@@ -12,38 +13,28 @@ import { type CurrentModel, filterModels, groupModels, isCurrent } from "./model
 export function ModelPicker({
 	sessionId,
 	model,
+	disabled = false,
+	disabledReason = null,
 }: {
 	sessionId: string | null;
 	model: CurrentModel | null;
+	/** The engine reported it cannot switch models; the badge stays, the menu goes. */
+	disabled?: boolean;
+	disabledReason?: string | null;
 }) {
 	const [open, setOpen] = useState(false);
-	const [models, setModels] = useState<ModelEntry[]>([]);
+	const models = useModelsStore((state) => state.models);
+	const loaded = useModelsStore((state) => state.loaded);
+	const loadError = useModelsStore((state) => state.error);
+	const loadModels = useModelsStore((state) => state.load);
 	const [query, setQuery] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [loaded, setLoaded] = useState(false);
 	const searchRef = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
-		if (!open || !isTauriHost) return;
-		let cancelled = false;
-		setLoaded(false);
-		void modelsSnapshot()
-			.then((list) => {
-				if (cancelled) return;
-				setModels(list);
-				setError(null);
-				setLoaded(true);
-			})
-			.catch((failure: unknown) => {
-				if (cancelled) return;
-				setError(failure instanceof Error ? failure.message : String(failure));
-				setLoaded(true);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [open]);
+		if (open) void loadModels();
+	}, [open, loadModels]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -70,6 +61,14 @@ export function ModelPicker({
 	};
 
 	const groups = groupModels(filterModels(models, query));
+
+	if (disabled) {
+		return (
+			<span className="shrink-0" title={disabledReason ?? undefined}>
+				<ModelBadge model={model} />
+			</span>
+		);
+	}
 
 	return (
 		<div className="relative shrink-0">
@@ -103,15 +102,15 @@ export function ModelPicker({
 						/>
 						{!isTauriHost && (
 							<p className="px-1 py-2 text-2xs text-muted-foreground">
-								浏览器预览不切换本机 OMP 的模型。
+								浏览器预览不切换本机的模型。
 							</p>
 						)}
 						{isTauriHost && !loaded && (
 							<p className="px-1 py-2 text-2xs text-muted-foreground">正在读取模型…</p>
 						)}
-						{error && (
+						{(error ?? loadError) && (
 							<p role="alert" className="px-1 py-2 text-2xs text-foreground">
-								{error}
+								{error ?? loadError}
 							</p>
 						)}
 						{isTauriHost && loaded && groups.length === 0 && (

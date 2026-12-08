@@ -3,6 +3,13 @@
 @import "@minds/ui/styles/motion.css";
 @import "@minds/ui/styles/glass.css";
 
+/*
+ * Tailwind only scans the app package by default, so the shared component
+ * library would lose every utility class it uses once the primitives moved
+ * into `@minds/ui`. This points the scanner at the package as well.
+ */
+@source "../../../../packages/ui/src";
+
 @layer base {
 	html,
 	body,

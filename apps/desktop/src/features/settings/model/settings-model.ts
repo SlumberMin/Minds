@@ -10,7 +10,7 @@ import type { ModelEntry, SettingEntry } from "../../../bridge";
 /** Groups, in display order, with the prefix that assigns a key to each. */
 const GROUPS: ReadonlyArray<{ id: string; label: string; prefix: string }> = [
 	{ id: "model", label: "模型", prefix: "model" },
-	{ id: "providers", label: "Provider", prefix: "providers." },
+	{ id: "providers", label: "模型服务商", prefix: "providers." },
 	{ id: "tools", label: "工具与审批", prefix: "tools." },
 	{ id: "bash", label: "工具与审批", prefix: "bash." },
 	{ id: "git", label: "工具与审批", prefix: "git." },
@@ -83,16 +83,6 @@ export function editorFor(entry: SettingEntry): "boolean" | "enum" | "number" | 
 	if (entry.kind === "number") return "number";
 	if (entry.kind === "string") return "text";
 	return null;
-}
-
-/** Case-insensitive search over key and description. */
-export function filterSettings(entries: SettingEntry[], query: string): SettingEntry[] {
-	const needle = query.trim().toLowerCase();
-	if (needle.length === 0) return entries;
-	return entries.filter(
-		(entry) =>
-			entry.key.toLowerCase().includes(needle) || entry.description.toLowerCase().includes(needle),
-	);
 }
 
 /** Bucket entries into ordered groups, dropping empty ones. */

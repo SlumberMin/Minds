@@ -158,7 +158,7 @@ export function McpSection() {
 				))}
 			</ul>
 			<p className="mt-2 text-2xs text-muted-foreground">
-				改动会在下一次启动会话时由 OMP 读取；当前已连接的会话不会立刻重载配置。
+				改动会在下一次启动会话时由 AI 引擎读取；当前已连接的会话不会立刻重载配置。
 			</p>
 		</section>
 	);

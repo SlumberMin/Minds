@@ -128,6 +128,8 @@ export interface RankedCommand {
 	group: CommandGroup;
 	/** Set when the command has a keyboard shortcut to display. */
 	shortcut: string | null;
+	/** Why it cannot run right now, or `null` when it can. */
+	disabled: string | null;
 	score: number;
 }
 
@@ -137,20 +139,29 @@ export interface RankableCommand {
 	group: CommandGroup;
 	keywords?: readonly string[];
 	shortcut?: string;
+	searchOnly?: boolean;
+	disabledReason?: () => string | null;
 }
 
 /**
  * Rank commands for `query`.
  *
- * An empty query returns everything in registry order (the palette shows a
- * browsable list); otherwise only matches, best first, ties broken by the
- * shorter title and then by id so the order is deterministic.
+ * An empty query returns a browsable list: recent commands first, then the
+ * rest in registry order, and nothing that is `searchOnly` unless it is one of
+ * those recents. Otherwise only matches, best first, ties broken by the shorter
+ * title and then by id so the order is deterministic.
  */
-export function rankCommands(commands: readonly RankableCommand[], query: string): RankedCommand[] {
+export function rankCommands(
+	commands: readonly RankableCommand[],
+	query: string,
+	recent: readonly string[] = [],
+): RankedCommand[] {
 	const needle = query.trim().toLowerCase();
 	const scored: RankedCommand[] = [];
 
 	for (const command of commands) {
+		const isRecent = recent.includes(command.id);
+		if (needle.length === 0 && command.searchOnly && !isRecent) continue;
 		const candidate = candidateFor(command.title, command.keywords ?? []);
 		let best: number | null = null;
 		for (const haystack of candidate.haystacks) {
@@ -164,11 +175,19 @@ export function rankCommands(commands: readonly RankableCommand[], query: string
 			title: command.title,
 			group: command.group,
 			shortcut: command.shortcut ?? null,
+			disabled: command.disabledReason?.() ?? null,
 			score: best,
 		});
 	}
 
-	if (needle.length === 0) return scored;
+	if (needle.length === 0) {
+		const order = new Map(recent.map((id, index) => [id, index]));
+		// A stable sort keeps registry order for everything that is not recent.
+		return scored.sort(
+			(left, right) =>
+				(order.get(left.id) ?? recent.length) - (order.get(right.id) ?? recent.length),
+		);
+	}
 
 	scored.sort((left, right) => {
 		if (right.score !== left.score) return right.score - left.score;

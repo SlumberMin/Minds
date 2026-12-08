@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ThemeSwitcher } from "../../../components/theme-switcher";
 import {
 	type AppearancePrefs,
 	type GlassStrength,
@@ -13,8 +14,11 @@ const STRENGTHS: { value: GlassStrength; label: string }[] = [
 ];
 
 /**
- * Minds' own material preference. Theme (light/dark/system) lives in OMP and
- * is switched from the top bar; this only decides how much glass to draw.
+ * Theme and material: light/dark/system, then how much glass to draw.
+ *
+ * The theme mode is Minds' own store rather than a runtime key, so it changes
+ * the moment it is picked; the material preference is written to this app's
+ * storage and applied to the document, never to the runtime's config.
  */
 export function AppearanceSection() {
 	const [prefs, setPrefs] = useState<AppearancePrefs>(() => readAppearance());
@@ -41,6 +45,10 @@ export function AppearanceSection() {
 				外观
 			</h2>
 			<div className="space-y-2">
+				<div className="flex items-center gap-2">
+					<span className="w-16 shrink-0 text-2xs text-muted-foreground">主题</span>
+					<ThemeSwitcher />
+				</div>
 				<fieldset className="flex items-center gap-2">
 					<legend className="w-16 shrink-0 text-2xs text-muted-foreground">材质</legend>
 					<div className="flex gap-1">
@@ -82,6 +90,9 @@ export function AppearanceSection() {
 			</div>
 			<p className="mt-2 text-2xs leading-relaxed text-muted-foreground">
 				系统已提供窗口材质时优先使用原生效果；减少透明度设置始终优先于此处选择。
+			</p>
+			<p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+				系统开启「减少动态效果」时，界面动效会停用；主题跟随系统时，切换外观由系统决定。
 			</p>
 		</section>
 	);

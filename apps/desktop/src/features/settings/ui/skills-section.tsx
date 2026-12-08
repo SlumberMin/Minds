@@ -72,7 +72,7 @@ export function SkillsSection({ workspaceId = null }: { workspaceId?: string | n
 				</p>
 			)}
 			{!isTauriHost && (
-				<p className="mb-2 text-2xs text-muted-foreground">浏览器预览不读取本机 OMP 配置。</p>
+				<p className="mb-2 text-2xs text-muted-foreground">浏览器预览不读取本机配置。</p>
 			)}
 			{busy && snapshot === null && (
 				<p className="py-2 text-2xs text-muted-foreground">正在读取…</p>

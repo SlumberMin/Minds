@@ -21,20 +21,20 @@ export type MessageKey = keyof typeof MESSAGES;
 
 const MESSAGES = {
 	// Conversation
-	"conversation.connecting": "正在连接 Runtime…",
-	"conversation.connecting.hint": "Oh My Pi 启动通常需要一秒左右。连接后会自动显示这个会话的历史。",
+	"conversation.connecting": "正在连接 AI 引擎…",
+	"conversation.connecting.hint": "AI 引擎启动通常需要一秒左右。连接后会自动显示这个会话的历史。",
 	"conversation.empty": "这个会话还没有消息。",
 	"conversation.empty.hint":
-		"发出第一条消息开始对话。合成 Runtime 会流式回答、运行一次工具并请求一次审批。",
+		"发出第一条消息开始对话。演示用的 AI 引擎会流式回答、运行一次工具并请求一次审批。",
 	"conversation.failed": "会话无法继续。",
 	"conversation.failed.retry": "重新打开",
 	"conversation.input.label": "输入消息",
 	"conversation.input.placeholder": "输入消息，Enter 发送，Shift+Enter 换行",
-	"conversation.input.connecting": "正在连接 Runtime…",
+	"conversation.input.connecting": "正在连接 AI 引擎…",
 	"conversation.input.busy": "正在运行，可先中止",
 	"conversation.send": "发送",
 	"conversation.abort": "中止",
-	"conversation.usage.empty": "还没有完成的回合。Runtime 报告用量后会显示在这里。",
+	"conversation.usage.empty": "还没有完成的回合。AI 引擎报告用量后会显示在这里。",
 
 	// Sessions
 	"sessions.list": "会话",
@@ -73,7 +73,7 @@ const MESSAGES = {
 	// Diagnostics
 	"diagnostics.title": "诊断",
 	"diagnostics.privacy":
-		"Minds 不发送任何遥测。运行时的启动、重启与失败会写进本地日志，反馈问题时附上即可。",
+		"Minds 不发送任何遥测。AI 引擎的启动、重启与失败会写进本地日志，反馈问题时附上即可。",
 } as const;
 
 /**

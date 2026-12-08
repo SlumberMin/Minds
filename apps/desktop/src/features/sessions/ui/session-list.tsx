@@ -1,29 +1,42 @@
-import { type CSSProperties, useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import type { SessionSummaryDto } from "../../../bridge";
 import { onSessionsChanged } from "../../../bridge/session-events";
 import { useConversationStore } from "../../conversation/model/conversation-store";
-import { cwdLabel, formatSessionTime, useSessionListStore } from "../model/session-list-store";
+import { groupSessions } from "../model/session-groups";
+import { useSessionListStore } from "../model/session-list-store";
+import { SessionRow } from "./session-row";
 
 interface SessionListProps {
 	/** Session currently open, highlighted in the list. */
 	activeId: string | null;
 	/** Receives the whole row: the runtime needs the session's cwd to find it. */
 	onOpen: (session: SessionSummaryDto) => void;
+	/** Opens the branch structure of a session that is not the open one. */
+	onShowBranches: (session: SessionSummaryDto) => void;
+}
+
+/** The open session's real phase, as a label. `null` for every other row. */
+function liveLabelOf(phase: string, isActive: boolean): string | null {
+	if (!isActive) return null;
+	if (phase === "streaming") return "运行中";
+	if (phase === "awaiting-input") return "等待你处理";
+	return null;
 }
 
 /**
- * Read-only list of sessions the runtime has on disk.
+ * Read-only list of sessions the runtime has on disk, grouped by day.
  *
- * Rows are not editable and not deletable: the index is a viewer over files
- * Minds does not own. A session with unreadable lines is shown as degraded
- * rather than hidden, so a corrupt file is visible instead of silently absent.
+ * Rows are not deletable: the index is a viewer over files Minds does not own.
+ * A session with unreadable lines is shown as degraded rather than hidden, so a
+ * corrupt file is visible instead of silently absent.
  */
-export function SessionList({ activeId, onOpen }: SessionListProps) {
+export function SessionList({ activeId, onOpen, onShowBranches }: SessionListProps) {
 	const phase = useSessionListStore((state) => state.phase);
 	const sessions = useSessionListStore((state) => state.sessions);
 	const error = useSessionListStore((state) => state.error);
 	const load = useSessionListStore((state) => state.load);
 	const activeSessionId = useConversationStore((state) => state.sessionId);
+	const conversationPhase = useConversationStore((state) => state.phase);
 
 	// Reload when the open session changes: a brand-new session only appears in
 	// the index after its first turn writes the file, and switching sessions is
@@ -54,6 +67,11 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 			unlisten?.();
 		};
 	}, [load]);
+
+	// The buckets are calendar days, so they are recomputed when the list
+	// changes rather than on a timer: a session does not move buckets while the
+	// window is open, and a wrong bucket is worse than a slightly stale one.
+	const groups = useMemo(() => groupSessions(sessions), [sessions]);
 
 	if (phase === "loading" || phase === "idle") {
 		return (
@@ -90,46 +108,27 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 	}
 
 	return (
-		<ul className="minds-stagger flex flex-col gap-0.5 px-2" aria-label="会话列表">
-			{sessions.map((session, index) => {
-				const active = session.id === activeId;
-				return (
-					<li
-						key={session.id}
-						className="minds-enter"
-						style={{ "--stagger-index": index } as CSSProperties}
-					>
-						<button
-							type="button"
-							aria-current={active ? "true" : undefined}
-							className={
-								active
-									? "minds-pressable w-full rounded-md border border-border bg-accent px-2 py-1.5 text-left"
-									: "minds-pressable w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
-							}
-							onClick={() => onOpen(session)}
-						>
-							<span className="flex items-baseline gap-1.5">
-								<span className="truncate text-xs">{session.title}</span>
-								{session.degraded && (
-									<span
-										className="shrink-0 text-2xs text-destructive"
-										title={`${session.malformedLines} 行无法解析`}
-									>
-										损坏
-									</span>
-								)}
-							</span>
-							<span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
-								<span className="truncate font-mono">{cwdLabel(session.cwd)}</span>
-								<span aria-hidden="true">·</span>
-								<span className="shrink-0">{formatSessionTime(session.timestamp)}</span>
-							</span>
-						</button>
-					</li>
-				);
-			})}
-		</ul>
+		<div className="flex flex-col gap-2">
+			{groups.map((group) => (
+				<section key={group.bucket} aria-label={group.label}>
+					<h3 className="px-3 py-1 text-2xs font-medium text-muted-foreground">{group.label}</h3>
+					<ul className="minds-stagger flex flex-col gap-0.5 px-2">
+						{group.sessions.map((session, index) => (
+							<SessionRow
+								key={session.id}
+								session={session}
+								active={session.id === activeId}
+								liveLabel={liveLabelOf(conversationPhase, session.id === activeId)}
+								staggerIndex={index}
+								onOpen={() => onOpen(session)}
+								onRenamed={() => void load()}
+								onShowBranches={() => onShowBranches(session)}
+							/>
+						))}
+					</ul>
+				</section>
+			))}
+		</div>
 	);
 }
 

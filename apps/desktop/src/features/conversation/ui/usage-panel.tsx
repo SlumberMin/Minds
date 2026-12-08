@@ -1,13 +1,15 @@
-import { type CSSProperties, useCallback, useEffect, useState } from "react";
-import { isTauriHost } from "../../../bridge";
-import { type SessionStatsDto, sessionStats } from "../../../bridge/runtime-query";
-import type { UsageTotals } from "../model/conversation-state";
+import type { CSSProperties } from "react";
+import type { SessionStatsDto } from "../../../bridge";
 import { compositionOf, trendOf, type UsageKind } from "../model/usage-model";
+import type { UsageTotals } from "../model/usage-state";
 
 interface UsagePanelProps {
 	usage: UsageTotals;
-	/** Open session id, when one exists; enables the runtime's authoritative stats. */
-	sessionId?: string;
+	/** The runtime's own account of the session, when one has been read. */
+	stats?: SessionStatsDto | null;
+	failed?: boolean;
+	loading?: boolean;
+	onRefresh?: (() => void) | null;
 }
 
 /** Format a token count compactly; exact values are in the tooltip. */
@@ -34,6 +36,9 @@ const SERIES: Record<UsageKind, CSSProperties> = {
 	input: {
 		backgroundColor: "color-mix(in oklch, var(--foreground) 22%, transparent)",
 	},
+	output: {
+		backgroundColor: "color-mix(in oklch, var(--foreground) 78%, transparent)",
+	},
 	cacheRead: {
 		backgroundColor: "var(--secondary)",
 		backgroundImage:
@@ -44,49 +49,91 @@ const SERIES: Record<UsageKind, CSSProperties> = {
 		backgroundImage: "radial-gradient(var(--muted-foreground) 1px, transparent 1px)",
 		backgroundSize: "4px 4px",
 	},
-	output: {
-		backgroundColor: "color-mix(in oklch, var(--foreground) 78%, transparent)",
-	},
 };
 
 /** Cap the sparkline so an old session does not render hundreds of hairlines. */
 const TREND_LIMIT = 24;
 
+/** Above this share of the window, the next turn is likely to lose context. */
+const CONTEXT_PRESSURE = 80;
+
 /**
  * Token and cost totals for the session.
  *
+ * The three anchors are what a reader wants at a glance — how much this
+ * conversation cost, in tokens, in money, and how close it is to the window
+ * limit — so the numbers are the large element and their labels are footnotes.
  * Cache reads are shown next to plain input on purpose: a cache miss is often
- * the dominant cost, and a single "input" number hides that. The stacked bar
- * gives the same split at a glance; the sparkline shows whether a later turn
- * started costing more. An empty session states that no usage has been
- * reported rather than showing a table of zeros.
+ * the dominant cost, and a single "input" number hides that. An empty session
+ * says so rather than showing a table of zeros.
  */
-export function UsagePanel({ usage, sessionId }: UsagePanelProps) {
-	const runtimeStats = isTauriHost && sessionId ? <RuntimeStats sessionId={sessionId} /> : null;
-
+export function UsagePanel({
+	usage,
+	stats = null,
+	failed = false,
+	loading = false,
+	onRefresh = null,
+}: UsagePanelProps) {
 	if (usage.turns === 0) {
 		return (
-			<section className="glass-float rounded-xl border border-border p-3">
+			<section aria-label="用量" className="rounded-xl border border-border bg-card p-3">
 				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">用量</h2>
-				<p className="mt-1.5 text-2xs text-muted-foreground">
-					还没有完成的对话回合。AI 引擎报告用量后会显示在这里。
-				</p>
-				{runtimeStats}
+				<p className="mt-1.5 text-2xs text-muted-foreground">完成第一轮对话后显示。</p>
 			</section>
 		);
 	}
 
 	const segments = compositionOf(usage);
 	const points = trendOf(usage);
-	// Share of prompt tokens that were served from cache.
-	const promptTokens = usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens;
-	const cacheShare = promptTokens > 0 ? usage.cacheReadTokens / promptTokens : 0;
+	const context = stats?.context ?? null;
+	const contextPercent = context ? Math.min(100, Math.max(0, context.percent)) : 0;
 
 	return (
-		<section className="glass-float rounded-xl border border-border p-3">
+		<section aria-label="用量" className="rounded-xl border border-border bg-card p-3">
 			<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">用量</h2>
 
-			<div className="mt-2" role="img" aria-label="本对话用量构成">
+			<dl className="mt-2 space-y-1">
+				<Anchor
+					label="本对话用量"
+					value={formatTokens(usage.totalTokens)}
+					title={`${usage.totalTokens} tokens`}
+				/>
+				<Anchor
+					label="成本"
+					value={formatCost(usage.cost)}
+					// The contract carries no currency code, so the amount is shown as
+					// reported and never converted.
+					title="AI 引擎上报的成本，通常以美元计价"
+				/>
+				{context && (
+					<Anchor
+						label="上下文占用"
+						value={`${Math.round(context.percent)}%`}
+						title={`已用 ${formatTokens(context.tokens)} / 窗口 ${formatTokens(context.contextWindow)}`}
+					/>
+				)}
+			</dl>
+
+			{context && (
+				<div
+					className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full border border-border"
+					role="img"
+					aria-label={`上下文窗口占用 ${Math.round(contextPercent)}%`}
+				>
+					<div
+						className="h-full bg-muted-foreground/60"
+						style={{ width: `${contextPercent}%` }}
+						title={`已用 ${formatTokens(context.tokens)} / 窗口 ${formatTokens(context.contextWindow)}`}
+					/>
+				</div>
+			)}
+			{context && context.percent >= CONTEXT_PRESSURE && (
+				<p className="mt-1.5 text-2xs text-foreground">
+					上下文接近上限，建议开新对话或压缩上下文。
+				</p>
+			)}
+
+			<div className="mt-2.5" role="img" aria-label="本对话用量构成">
 				<div className="flex h-2 w-full overflow-hidden rounded-full border border-border">
 					{segments
 						.filter((segment) => segment.share > 0)
@@ -99,111 +146,82 @@ export function UsagePanel({ usage, sessionId }: UsagePanelProps) {
 							/>
 						))}
 				</div>
-				<div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
+				<dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-2xs">
 					{segments.map((segment) => (
-						<span
-							key={segment.kind}
-							className="flex items-center gap-1 text-2xs text-muted-foreground"
-						>
-							<span
-								className="inline-block h-2 w-2 shrink-0 rounded-[2px] border border-border"
-								style={SERIES[segment.kind]}
-							/>
-							{segment.label} {Math.round(segment.share * 100)}%
-						</span>
+						<div key={segment.kind} className="flex items-center gap-1.5">
+							<dt className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground">
+								<span
+									className="inline-block h-2 w-2 shrink-0 rounded-[2px] border border-border"
+									style={SERIES[segment.kind]}
+								/>
+								<span className="truncate">{segment.label}</span>
+							</dt>
+							<dd
+								className="font-mono"
+								title={`${segment.tokens} tokens（${Math.round(segment.share * 100)}%）`}
+							>
+								{formatTokens(segment.tokens)}
+							</dd>
+						</div>
 					))}
-				</div>
+				</dl>
 			</div>
 
 			{points.length > 1 && <TrendStrip points={points} />}
 
-			<dl className="mt-2 space-y-1 text-2xs">
-				<div className="flex items-baseline justify-between gap-2">
-					<dt className="text-muted-foreground">回合</dt>
-					<dd className="font-mono">{usage.turns}</dd>
-				</div>
-				<div className="flex items-baseline justify-between gap-2">
-					<dt className="text-muted-foreground">输入</dt>
-					<dd className="font-mono" title={`${formatTokens(usage.inputTokens)}`}>
-						{formatTokens(usage.inputTokens)}
-					</dd>
-				</div>
-				<div className="flex items-baseline justify-between gap-2">
-					<dt className="text-muted-foreground">输出</dt>
-					<dd className="font-mono" title={`${formatTokens(usage.outputTokens)}`}>
-						{formatTokens(usage.outputTokens)}
-					</dd>
-				</div>
-				<div className="flex items-baseline justify-between gap-2">
-					<dt className="text-muted-foreground" title="从缓存读取的部分；越高越省">
-						缓存命中
-					</dt>
-					<dd
-						className="font-mono"
-						title={`${formatTokens(usage.cacheReadTokens)}（占提示词 ${Math.round(cacheShare * 100)}%）`}
-					>
-						{formatTokens(usage.cacheReadTokens)}
-					</dd>
-				</div>
-				{usage.cacheWriteTokens > 0 && (
-					<div className="flex items-baseline justify-between gap-2">
-						<dt className="text-muted-foreground">缓存写入</dt>
-						<dd className="font-mono">{formatTokens(usage.cacheWriteTokens)}</dd>
-					</div>
-				)}
-				<div className="flex items-baseline justify-between gap-2 border-t border-border pt-1">
-					<dt className="text-muted-foreground">合计</dt>
-					<dd className="font-mono">{formatCost(usage.cost)}</dd>
-				</div>
-			</dl>
-			{runtimeStats}
+			<RuntimeAccount stats={stats} failed={failed} loading={loading} onRefresh={onRefresh} />
 		</section>
 	);
 }
 
+/** One headline figure: the number is the anchor, the label is its footnote. */
+function Anchor({ label, value, title }: { label: string; value: string; title: string }) {
+	return (
+		<div className="flex items-baseline justify-between gap-2">
+			<dt className="text-2xs text-muted-foreground">{label}</dt>
+			<dd className="font-mono text-sm" title={title}>
+				{value}
+			</dd>
+		</div>
+	);
+}
+
 /**
- * The runtime's own account of the session, fetched on demand.
+ * What the runtime's own account adds beyond the turn-by-turn totals.
  *
- * The turn-by-turn accumulation above only knows what the runtime reported
- * mid-flight; this is what the session file itself backs, including the
- * context-window pressure nothing else in the UI shows. A failed query stays
- * quiet — the accumulated numbers remain correct for what they cover.
+ * A failed query stays quiet — the accumulated numbers remain correct for what
+ * they cover, and a panel that reports "unavailable" for a query nobody asked
+ * for is noise.
  */
-function RuntimeStats({ sessionId }: { sessionId: string }) {
-	const [stats, setStats] = useState<SessionStatsDto | null>(null);
-	const [failed, setFailed] = useState(false);
-
-	const load = useCallback(async () => {
-		try {
-			setStats(await sessionStats(sessionId));
-			setFailed(false);
-		} catch {
-			setFailed(true);
-		}
-	}, [sessionId]);
-
-	useEffect(() => {
-		setStats(null);
-		setFailed(false);
-		void load();
-	}, [load]);
-
-	const context = stats?.context ?? null;
-	const percent = context ? Math.min(100, Math.max(0, context.percent)) : 0;
+function RuntimeAccount({
+	stats,
+	failed,
+	loading,
+	onRefresh,
+}: {
+	stats: SessionStatsDto | null;
+	failed: boolean;
+	loading: boolean;
+	onRefresh: (() => void) | null;
+}) {
+	if (!stats && !failed && !loading) return null;
 
 	return (
 		<div className="mt-2 border-t border-border pt-1.5" data-runtime-stats="">
 			<div className="mb-1 flex items-baseline justify-between gap-2">
 				<span className="text-2xs text-muted-foreground">AI 引擎统计</span>
-				<button
-					type="button"
-					onClick={() => void load()}
-					className="rounded-md border border-border px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent"
-				>
-					刷新
-				</button>
+				{onRefresh && (
+					<button
+						type="button"
+						onClick={onRefresh}
+						className="minds-pressable rounded-md border border-border px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent"
+					>
+						刷新
+					</button>
+				)}
 			</div>
 			{failed && <p className="text-2xs text-muted-foreground">AI 引擎统计暂不可用。</p>}
+			{!stats && loading && <p className="text-2xs text-muted-foreground">正在读取…</p>}
 			{stats && (
 				<dl className="space-y-1 text-2xs">
 					<div className="flex items-baseline justify-between gap-2">
@@ -215,35 +233,19 @@ function RuntimeStats({ sessionId }: { sessionId: string }) {
 							{stats.totalMessages}
 						</dd>
 					</div>
-					<div className="flex items-baseline justify-between gap-2">
-						<dt className="text-muted-foreground">累计成本</dt>
-						<dd className="font-mono">{formatCost(stats.cost)}</dd>
-					</div>
-					{context && (
+					{stats.reasoningTokens > 0 && (
 						<div className="flex items-baseline justify-between gap-2">
-							<dt
-								className="text-muted-foreground"
-								title={`已用 ${formatTokens(context.tokens)} / 窗口 ${formatTokens(context.contextWindow)}`}
-							>
-								上下文占用
-							</dt>
-							<dd className="font-mono">{Math.round(context.percent)}%</dd>
+							<dt className="text-muted-foreground">推理 token</dt>
+							<dd className="font-mono">{formatTokens(stats.reasoningTokens)}</dd>
+						</div>
+					)}
+					{stats.premiumRequests > 0 && (
+						<div className="flex items-baseline justify-between gap-2">
+							<dt className="text-muted-foreground">高级请求</dt>
+							<dd className="font-mono">{stats.premiumRequests}</dd>
 						</div>
 					)}
 				</dl>
-			)}
-			{context && (
-				<div
-					className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full border border-border"
-					role="img"
-					aria-label={`上下文窗口占用 ${Math.round(percent)}%`}
-				>
-					<div
-						className="h-full bg-muted-foreground/60"
-						style={{ width: `${percent}%` }}
-						title={`已用 ${formatTokens(context.tokens)} / 窗口 ${formatTokens(context.contextWindow)}`}
-					/>
-				</div>
 			)}
 		</div>
 	);
@@ -255,8 +257,8 @@ function TrendStrip({ points }: { points: ReturnType<typeof trendOf> }) {
 	return (
 		<div className="mt-2 border-t border-border pt-1.5">
 			<div className="mb-1 flex items-baseline justify-between">
+				<span className="text-2xs text-muted-foreground">最近 {visible.length} 回合趋势</span>
 				<span className="text-2xs text-muted-foreground">每回合 token</span>
-				<span className="text-2xs text-muted-foreground">最近 {visible.length} 回合</span>
 			</div>
 			<div
 				className="flex h-8 items-end gap-0.5"

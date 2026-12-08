@@ -107,6 +107,56 @@ describe("rankCommands", () => {
 		);
 		expect(ranked[0]?.shortcut).toBe("Ctrl K");
 	});
+
+	it("puts recent commands first when nothing is typed", () => {
+		const ranked = rankCommands(COMMANDS, "", ["settings.open", "model.switch"]);
+		expect(ranked.slice(0, 2).map((command) => command.id)).toEqual([
+			"settings.open",
+			"model.switch",
+		]);
+	});
+
+	it("leaves live entries out of an empty query", () => {
+		const live = {
+			id: "session.open.1",
+			title: "旧对话",
+			group: "会话" as const,
+			searchOnly: true,
+		};
+		expect(rankCommands([...COMMANDS, live], "").map((command) => command.id)).not.toContain(
+			live.id,
+		);
+		// Unless the user just used it: a recent entry is exactly what the empty
+		// list exists to show.
+		expect(rankCommands([...COMMANDS, live], "", [live.id])[0]?.id).toBe(live.id);
+	});
+
+	it("finds a live entry once something is typed", () => {
+		const live = {
+			id: "session.open.1",
+			title: "旧对话",
+			group: "会话" as const,
+			searchOnly: true,
+		};
+		expect(rankCommands([...COMMANDS, live], "旧对话").map((command) => command.id)).toContain(
+			live.id,
+		);
+	});
+
+	it("carries the reason a command cannot run", () => {
+		const ranked = rankCommands(
+			[
+				{
+					id: "conversation.abort",
+					title: "中止当前回答",
+					group: "会话",
+					disabledReason: () => "当前没有正在运行的回答",
+				},
+			],
+			"中止",
+		);
+		expect(ranked[0]?.disabled).toBe("当前没有正在运行的回答");
+	});
 });
 
 describe("CommandRegistry", () => {
@@ -127,12 +177,35 @@ describe("CommandRegistry", () => {
 		expect(await registry.run("nope")).toBe(false);
 	});
 
-	it("does not run a disabled command", async () => {
+	it("does not run a command that says why it cannot", async () => {
 		const registry = new CommandRegistry();
 		const run = vi.fn();
-		registry.register({ ...command("a.b", run), enabled: () => false });
+		registry.register({ ...command("a.b", run), disabledReason: () => "先打开一个对话" });
 		expect(await registry.run("a.b")).toBe(false);
 		expect(run).not.toHaveBeenCalled();
+	});
+
+	it("takes commands from a source, and drops them when it is removed", () => {
+		const registry = new CommandRegistry();
+		registry.register(command("a.b", vi.fn()));
+		const remove = registry.addSource(() => [command("live.c", vi.fn())]);
+		expect(registry.size()).toBe(2);
+		expect(registry.get("live.c")?.title).toBe("live.c");
+		remove();
+		expect(registry.size()).toBe(1);
+		expect(registry.get("live.c")).toBeUndefined();
+	});
+
+	it("lets a source replace a static command", async () => {
+		const registry = new CommandRegistry();
+		const staticRun = vi.fn();
+		const liveRun = vi.fn();
+		registry.register(command("a.b", staticRun));
+		registry.addSource(() => [{ ...command("a.b", liveRun), title: "上下文版本" }]);
+		expect(registry.get("a.b")?.title).toBe("上下文版本");
+		await registry.run("a.b");
+		expect(liveRun).toHaveBeenCalledOnce();
+		expect(staticRun).not.toHaveBeenCalled();
 	});
 
 	it("lets a later registration replace an earlier one", () => {

@@ -1,5 +1,5 @@
-import { cn } from "@minds/ui";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { cn } from "../lib/cn";
 
 /**
  * The one button the product uses.
@@ -13,8 +13,8 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
  * a screen, secondary is the default, ghost is for dense rows.
  */
 
-export type ButtonVariant = "primary" | "secondary" | "ghost";
-export type ButtonSize = "sm" | "md";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+export type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 	variant?: ButtonVariant;
@@ -31,11 +31,14 @@ const VARIANTS: Record<ButtonVariant, string> = {
 		"bg-primary text-primary-foreground hover:bg-primary/90 border border-transparent shadow-sm",
 	secondary: "bg-background text-foreground hover:bg-accent border border-border",
 	ghost: "bg-transparent text-foreground hover:bg-accent/60 border border-transparent",
+	danger:
+		"bg-destructive text-destructive-foreground hover:bg-destructive/90 border border-transparent",
 };
 
 const SIZES: Record<ButtonSize, string> = {
 	sm: "h-6 px-2 text-2xs gap-1 rounded-md",
 	md: "h-7 px-2.5 text-xs gap-1.5 rounded-md",
+	lg: "h-8 px-3 text-xs gap-1.5 rounded-lg",
 };
 
 export function Button({
@@ -96,7 +99,7 @@ export function IconButton({
 			size={size}
 			aria-label={label}
 			title={label}
-			className={cn("px-0", size === "sm" ? "w-6" : "w-7", className)}
+			className={cn("px-0", size === "sm" ? "w-6" : size === "lg" ? "w-8" : "w-7", className)}
 		>
 			<span className="-mt-px inline-flex items-center justify-center">{children}</span>
 		</Button>

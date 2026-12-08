@@ -45,23 +45,16 @@ const STYLESHEETS = [
 const PAGE = "apps/desktop/index.html";
 
 /**
- * Wrap each sheet in a `<style>` block. Two adjustments are applied first:
- *
- * 1. the `.dark { … }` block is removed — minds.md documents Light values only
- *    on purpose (single source of truth), so dark overrides would all report as
- *    unknown colours;
- * 2. `--chart-*` declarations are dropped — they are reserved slots with no
- *    consumer yet, and their palette is an open decision (see minds.md Usage).
- *    Linting them would either force a premature grayscale choice or make the
- *    gate permanently red.
+ * Wrap each sheet in a `<style>` block. One adjustment is applied first: the
+ * `.dark { … }` block is removed — minds.md documents Light values only on
+ * purpose (single source of truth), so dark overrides would all report as
+ * unknown colours.
  *
  * Line numbers within a sheet are preserved because the wrapper adds no
  * newlines before the content.
  */
 function prepare(css) {
-	return css
-		.replace(/\.dark\s*\{[^}]*\}/g, (block) => block.replace(/[^\n]/g, " "))
-		.replace(/^\s*--chart-[0-9]+:.*$/gm, (line) => line.replace(/[^\n]/g, " "));
+	return css.replace(/\.dark\s*\{[^}]*\}/g, (block) => block.replace(/[^\n]/g, " "));
 }
 
 function buildSource() {

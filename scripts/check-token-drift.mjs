@@ -9,11 +9,9 @@
 // Scope: semantic tokens declared in `:root` (surfaces, text, glass, type
 // families, radii). Excluded on purpose:
 //   - `--color-*` / `--text-*` entries in `@theme inline`: they are Tailwind
-//     aliases of the semantic tokens, not new values;
-//   - `--chart-*`: reserved slots with no consumer yet. Their palette is an
-//     open decision for the usage-chart work (Phase 4.7) because the current
-//     values carry hues while §4 of the design doc makes the product
-//     monochrome. Listing them here would silently bless that conflict.
+//     aliases of the semantic tokens, not new values.
+// `--chart-*` used to be excluded while their palette was undecided; they are
+// grayscale now (2026-12-08) and documented like every other token.
 //
 // `.dark` overrides are out of scope by design: minds.md documents Light values
 // only, to avoid a second source of truth (see its Usage section).
@@ -26,8 +24,8 @@ import { expandOk } from "./design-lint-oklch.mjs";
 const THEME_CSS = "packages/ui/src/styles/theme.css";
 const DESIGN_SYSTEM = "docs/design/design-system/minds.md";
 
-/** Aliases and reserved slots excluded from the comparison (see header). */
-const EXCLUDED_PREFIXES = ["--color-", "--text-", "--chart-"];
+/** Aliases excluded from the comparison (see header). */
+const EXCLUDED_PREFIXES = ["--color-", "--text-"];
 
 function rootDeclarations(css) {
 	const start = css.indexOf(":root {");

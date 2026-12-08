@@ -1,8 +1,9 @@
 import { memo, useMemo, useRef } from "react";
-import type { ConversationMessage, ToolCallEntry } from "../model/conversation-state";
+import type { ConversationMessage } from "../model/conversation-state";
 import { parseMarkdownBlocks } from "../model/markdown-blocks";
 import type { StreamingMarkdownSegments } from "../model/markdown-model";
 import { segmentStreamingMarkdown } from "../model/streaming-markdown";
+import { CopyButton } from "./copy-button";
 import { MarkdownBody } from "./markdown-block";
 
 function Caret() {
@@ -32,7 +33,6 @@ function AssistantBody({ message }: { message: ConversationMessage }) {
 	const previous = useRef<StreamingMarkdownSegments | null>(null);
 
 	const segments = useMemo(() => {
-		void segmentationCache;
 		const cached = segmentationCache.get(message);
 		if (cached) return cached;
 		const next = segmentStreamingMarkdown(message.text, previous.current);
@@ -58,7 +58,9 @@ function AssistantBody({ message }: { message: ConversationMessage }) {
 	return (
 		<div className="relative">
 			<MarkdownBody blocks={blocks} />
-			<Caret />
+			{/* Only while this message is still arriving: a caret on finished text
+			    reads as "still working" for a reply that is already done. */}
+			{message.status === "streaming" && <Caret />}
 		</div>
 	);
 }
@@ -75,23 +77,27 @@ export const MessageItem = memo(function MessageItem({
 	message: ConversationMessage;
 }) {
 	const isUser = message.role === "user";
+	const isSystem = message.role === "system";
 	const streaming = message.status === "streaming";
+	const label = isUser ? "你的消息" : isSystem ? "系统消息" : "助手的消息";
 
 	return (
-		<article className="group flex flex-col gap-1">
-			<div className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-				{isUser ? "你" : message.role === "assistant" ? "助手" : "系统"}
-			</div>
+		<article aria-label={label} className="group flex flex-col gap-1">
+			{isSystem && (
+				<div className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+					系统
+				</div>
+			)}
 			<div
 				className={
 					isUser
-						? "rounded-xl bg-accent px-3.5 py-2.5 text-sm whitespace-pre-wrap"
-						: "text-sm leading-relaxed"
+						? "max-w-[85%] self-end rounded-[14px] bg-accent px-4 py-4 text-sm whitespace-pre-wrap"
+						: "text-base leading-[1.6]"
 				}
 			>
 				{message.reasoning.length > 0 && (
 					<details className="mb-2 text-2xs text-muted-foreground">
-						<summary className="cursor-pointer select-none">思考过程</summary>
+						<summary className="cursor-pointer select-none">查看思考过程</summary>
 						<p className="mt-1 border-l border-border pl-2.5 whitespace-pre-wrap">
 							{message.reasoning}
 						</p>
@@ -106,47 +112,20 @@ export const MessageItem = memo(function MessageItem({
 					<AssistantBody message={message} />
 				)}
 			</div>
+			{/* Hover-only, but reachable by keyboard: `focus-within` keeps it
+			    available without a pointer, and it never takes layout space. */}
+			<div className="flex h-5 items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+				<CopyButton
+					text={message.text}
+					label="复制"
+					className="minds-pressable rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+				/>
+			</div>
 			{message.status === "error" && (
-				<p className="text-2xs text-destructive">这条消息未能完成。</p>
+				<p role="alert" className="text-2xs text-destructive">
+					这条消息未能完成，上面的内容是它已经写出的部分。
+				</p>
 			)}
 		</article>
-	);
-});
-
-/** Memoised for the same reason as `MessageItem`: a stream redraws the list. */
-export const ToolCallItem = memo(function ToolCallItem({ call }: { call: ToolCallEntry }) {
-	const running = call.phase !== "finished";
-	return (
-		<details className="rounded-lg border border-border bg-card/60">
-			<summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs select-none">
-				<span
-					aria-hidden="true"
-					className={
-						running
-							? "size-1.5 rounded-full border border-muted-foreground motion-safe:animate-pulse"
-							: "size-1.5 rounded-full bg-muted-foreground"
-					}
-				/>
-				<span className="font-mono">{call.tool}</span>
-				<span className="text-muted-foreground">
-					{running ? "运行中" : call.error ? "失败" : "完成"}
-				</span>
-				{call.exitCode !== null && (
-					<span className="ml-auto font-mono text-2xs text-muted-foreground">
-						exit {call.exitCode}
-					</span>
-				)}
-			</summary>
-			<div className="border-t border-border px-3 py-2">
-				{call.output.length > 0 ? (
-					<pre className="max-h-64 overflow-auto font-mono text-2xs whitespace-pre-wrap text-muted-foreground">
-						{call.output}
-					</pre>
-				) : (
-					<p className="text-2xs text-muted-foreground">没有输出。</p>
-				)}
-				{call.error && <p className="mt-2 text-2xs text-destructive">{call.error}</p>}
-			</div>
-		</details>
 	);
 });

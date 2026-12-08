@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { UsageTotals } from "./conversation-state";
 import { compositionOf, trendOf } from "./usage-model";
+import type { UsageTotals } from "./usage-state";
 
 const totals = (overrides: Partial<UsageTotals> = {}): UsageTotals => ({
 	turns: 0,
@@ -26,15 +26,15 @@ describe("compositionOf", () => {
 		);
 		expect(segments.map((segment) => segment.kind)).toEqual([
 			"input",
+			"output",
 			"cacheRead",
 			"cacheWrite",
-			"output",
 		]);
 		expect(segments.map((segment) => segment.share)).toEqual([
 			100 / 500,
+			60 / 500,
 			300 / 500,
 			40 / 500,
-			60 / 500,
 		]);
 		expect(segments.reduce((sum, segment) => sum + segment.share, 0)).toBeCloseTo(1);
 	});
@@ -50,7 +50,8 @@ describe("compositionOf", () => {
 			totals({ inputTokens: Number.NaN, outputTokens: -5, cacheReadTokens: 10 }),
 		);
 		expect(segments[0]?.share).toBe(0);
-		expect(segments[1]?.share).toBe(1);
+		expect(segments[1]?.share).toBe(0);
+		expect(segments[2]?.share).toBe(1);
 		expect(segments[3]?.share).toBe(0);
 	});
 });

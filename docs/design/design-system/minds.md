@@ -33,7 +33,7 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 | `--destructive`                | `oklch(0.577 0.245 27.325)` | 危险操作                |
 | `--destructive-foreground`     | `oklch(0.985 0 0)`          | 危险操作文字            |
 | `--border`                     | `oklch(0.9 0 0)`            | 描边                    |
-| `--input`                      | `oklch(0.9 0 0)`            | 输入框描边              |
+| `--input`                      | `oklch(0.62 0 0)`           | 输入框描边（≥3:1）      |
 | `--ring`                       | `oklch(0.55 0 0)`           | 焦点环                  |
 | `--selection`                  | `oklch(0.235 0 0 / 0.12)`   | 文本选中                |
 | `--code-bg`                    | `oklch(0.955 0 0)`          | 代码块底色              |
@@ -53,6 +53,11 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 | `--sidebar-accent-foreground`  | `oklch(0.235 0 0)`          | 侧栏悬停/选中文字       |
 | `--sidebar-border`             | `oklch(0.9 0 0)`            | 侧栏描边                |
 | `--sidebar-ring`               | `oklch(0.55 0 0)`           | 侧栏焦点环              |
+| `--chart-1`                    | `oklch(0.32 0 0)`           | 图表序列 1（最重）      |
+| `--chart-2`                    | `oklch(0.45 0 0)`           | 图表序列 2              |
+| `--chart-3`                    | `oklch(0.58 0 0)`           | 图表序列 3              |
+| `--chart-4`                    | `oklch(0.71 0 0)`           | 图表序列 4              |
+| `--chart-5`                    | `oklch(0.84 0 0)`           | 图表序列 5（最轻）      |
 
 ## Motion
 
@@ -121,18 +126,21 @@ Token 定义与用法见 [motion.md](../motion.md) §2；值在两套主题中�
 
 ## Radii
 
-| Token          | Value  | Use       |
-| -------------- | ------ | --------- |
-| `--radius-sm`  | `4px`  | 小控件    |
-| `--radius-md`  | `6px`  | 按钮/输入 |
-| `--radius-lg`  | `8px`  | 面板      |
-| `--radius-xl`  | `12px` | 卡片      |
-| `--radius-2xl` | `16px` | 浮层      |
-| `--radius-3xl` | `20px` | 大容器    |
+| Token            | Value  | Use                                                    |
+| ---------------- | ------ | ------------------------------------------------------ |
+| `--radius-sm`    | `4px`  | 小控件                                                 |
+| `--radius-md`    | `6px`  | 按钮/输入                                              |
+| `--radius-lg`    | `8px`  | 面板                                                   |
+| `--radius-xl`    | `12px` | 卡片                                                   |
+| `--radius-2xl`   | `16px` | 浮层                                                   |
+| `--radius-3xl`   | `20px` | 大容器                                                 |
+| `--radius-panel` | `24px` | 玻璃面板（L1，参考图实测 ≈24px；原生玻璃面按同值圆角） |
+| `--radius-card`  | `14px` | 玻璃上的内容卡（L2，参考图实测 14–16px）               |
 
 ## Usage
 
 - Use these tokens only. Where a token is a CSS custom property, define it in `:root` and reference it as `var(--name)`.
 - Dark mode overrides live in `.dark` in `theme.css`; 不要在本文件里写 Dark 值，避免双源。
 - 品牌决策（2026-12-07）：保持单色，不引入品牌强调色。强调手段见 `docs/design/README.md` §4.1；`--destructive` 是唯一常驻的有色相 token。
-- **未决冲突（2026-12-07 记录）**：`theme.css` 里的 `--chart-1`…`--chart-5` 仍带色相，而单色决策禁止品牌强调色。这批 token 目前没有任何消费者。做用量图表（Phase 4.7）前必须先定：要么改为灰阶梯度，要么在 ADR 中为"数据可视化允许色相"开一个明确的例外。两个 lint 脚本都暂时跳过它们，避免在决策前把它们当成既成事实。
+- **已决（2026-12-08）**：`--chart-1`…`--chart-5` 统一为灰阶梯度（Light `0.32→0.84`，Dark `0.92→0.4`，色度全为 0），序列靠明度台阶加纹理区分，不靠色相。两个 lint 脚本不再跳过它们：它们现在是已登记的 token，改回带色相会直接让门禁变红。
+- **对比度（2026-12-08）**：正文与弱化文字在两套主题下都 ≥ 4.5:1；`--input`（输入框边界）在两套主题下 ≥ 3:1。`--border` / `--sidebar-border` 是分隔发丝线，默认只有 ~1.3:1 —— 控件靠文字标签与 `--ring` 识别，不靠发丝线。系统开启「更多对比度」时（`@media (prefers-contrast: more)`），发丝线统一换成 `--muted-foreground`、焦点环换成 `--foreground`、玻璃层改为不透明，仍然不引入新颜色。

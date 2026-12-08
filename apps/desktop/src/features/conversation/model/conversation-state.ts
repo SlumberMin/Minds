@@ -9,12 +9,12 @@
 import type {
 	RuntimeEvent,
 	SlashCommand,
-	ToolCallEvent,
 	TurnStatus,
 	UiRequest,
 	UiRequestId,
-	UsageReport,
 } from "@minds/runtime-contract";
+import { type ToolCallEntry, updateToolCall } from "./tool-call-state";
+import { addUsage, NO_USAGE, type TurnUsage, turnUsageOf, type UsageTotals } from "./usage-state";
 
 export type ConversationPhase =
 	| "idle"
@@ -31,15 +31,25 @@ export interface ConversationMessage {
 	text: string;
 	reasoning: string;
 	status: "streaming" | "complete" | "error";
+	/** The turn this message belongs to; `null` until the runtime names one. */
+	turnId: string | null;
+	/** Arrival order, unique across the whole transcript. */
+	seq: number;
 }
 
-export interface ToolCallEntry {
+/**
+ * One turn the runtime started, with what the host could observe about it.
+ *
+ * A turn is the unit a reader thinks in — "what did it do for that question" —
+ * so the transcript groups by it instead of showing a flat stream. Timing is
+ * host-observed, and `null` means "not measured" rather than zero.
+ */
+export interface TurnEntry {
 	id: string;
-	tool: string;
-	phase: "started" | "updated" | "finished";
-	output: string;
-	exitCode: number | null;
-	error: string | null;
+	startedAt: number | null;
+	finishedAt: number | null;
+	status: TurnStatus | null;
+	usage: TurnUsage | null;
 }
 
 /** One subagent's progress, as far as the host is told. */
@@ -63,6 +73,12 @@ export interface ConversationState {
 	sessionTitle: string | null;
 	messages: ConversationMessage[];
 	toolCalls: ToolCallEntry[];
+	/** Every turn the runtime started, in order. */
+	turns: TurnEntry[];
+	/** The turn new items are attributed to, once the runtime has named one. */
+	currentTurnId: string | null;
+	/** Next arrival order to hand out; shared by messages and tool calls. */
+	nextSeq: number;
 	/**
 	 * Subagents the runtime has spawned, keyed by id.
 	 *
@@ -84,64 +100,6 @@ export interface ConversationState {
 	slashCommands: SlashCommand[];
 	/** The model this session is using, when the runtime reports one. */
 	model: { provider: string; modelId: string; modelName: string } | null;
-}
-
-/** One finished turn's usage, kept for the usage trend chart. */
-export interface TurnUsage {
-	inputTokens: number;
-	outputTokens: number;
-	cacheReadTokens: number;
-	cacheWriteTokens: number;
-	totalTokens: number;
-	cost: number;
-}
-
-/** Session totals, kept separate from any single turn's report. */
-export interface UsageTotals {
-	turns: number;
-	inputTokens: number;
-	outputTokens: number;
-	cacheReadTokens: number;
-	cacheWriteTokens: number;
-	totalTokens: number;
-	cost: number;
-	/** One entry per finished turn, in arrival order. */
-	history: TurnUsage[];
-}
-
-const NO_USAGE: UsageTotals = {
-	turns: 0,
-	inputTokens: 0,
-	outputTokens: 0,
-	cacheReadTokens: 0,
-	cacheWriteTokens: 0,
-	totalTokens: 0,
-	cost: 0,
-	history: [],
-};
-
-/** Add one turn's report to the running totals. */
-export function addUsage(totals: UsageTotals, report: UsageReport): UsageTotals {
-	return {
-		turns: totals.turns + 1,
-		inputTokens: totals.inputTokens + report.inputTokens,
-		outputTokens: totals.outputTokens + report.outputTokens,
-		cacheReadTokens: totals.cacheReadTokens + report.cacheReadTokens,
-		cacheWriteTokens: totals.cacheWriteTokens + report.cacheWriteTokens,
-		totalTokens: totals.totalTokens + report.totalTokens,
-		cost: totals.cost + report.cost.total,
-		history: [
-			...totals.history,
-			{
-				inputTokens: report.inputTokens,
-				outputTokens: report.outputTokens,
-				cacheReadTokens: report.cacheReadTokens,
-				cacheWriteTokens: report.cacheWriteTokens,
-				totalTokens: report.totalTokens,
-				cost: report.cost.total,
-			},
-		],
-	};
 }
 
 /**
@@ -174,6 +132,9 @@ export const initialConversationState: ConversationState = {
 	sessionTitle: null,
 	messages: [],
 	toolCalls: [],
+	turns: [],
+	currentTurnId: null,
+	nextSeq: 1,
 	subagents: [],
 	pendingRequests: [],
 	notices: [],
@@ -191,12 +152,14 @@ function updateMessage(
 	messageId: string,
 	role: ConversationMessage["role"],
 	patch: Extract<RuntimeEvent, { type: "message-updated" }>["patch"],
+	turnId: string | null,
+	seq: number,
 ): ConversationMessage[] {
 	const index = messages.findIndex((message) => message.id === messageId);
 	const existing: ConversationMessage =
 		index >= 0
 			? (messages[index] as ConversationMessage)
-			: { id: messageId, role, text: "", reasoning: "", status: "streaming" };
+			: { id: messageId, role, text: "", reasoning: "", status: "streaming", turnId, seq };
 
 	let text = existing.text;
 	if (patch.replaceText !== undefined) text = patch.replaceText;
@@ -222,51 +185,57 @@ function updateMessage(
 	return [...messages, updated];
 }
 
-function updateToolCall(toolCalls: ToolCallEntry[], event: ToolCallEvent): ToolCallEntry[] {
-	const index = toolCalls.findIndex((call) => call.id === event.callId);
-	const existing: ToolCallEntry =
-		index >= 0
-			? (toolCalls[index] as ToolCallEntry)
-			: {
-					id: event.callId,
-					tool: event.tool,
-					phase: event.phase,
-					output: "",
-					exitCode: null,
-					error: null,
-				};
-
-	const updated: ToolCallEntry = {
-		...existing,
-		tool: event.tool || existing.tool,
-		phase: event.phase,
-		output:
-			event.output === undefined
-				? existing.output
-				: event.phase === "finished"
-					? event.output
-					: existing.output + event.output,
-		exitCode: event.exitCode === undefined ? existing.exitCode : event.exitCode,
-		error: event.error === undefined ? existing.error : event.error,
-	};
-
-	if (index >= 0) {
-		const next = toolCalls.slice();
-		next[index] = updated;
-		return next;
-	}
-	return [...toolCalls, updated];
-}
-
 /** Does this event end the current turn's "busy" phase? */
 function phaseAfterTurn(phase: ConversationPhase, status: TurnStatus): ConversationPhase {
 	if (status === "failed") return "failed";
 	return phase === "awaiting-input" ? phase : "settled";
 }
 
+/**
+ * Attribute items the runtime had not yet placed to the turn that just started.
+ *
+ * The user's own message is submitted before the runtime announces its turn, so
+ * without this the question would hang outside every turn block. Items that
+ * already belong to a turn are returned by reference, so memoised rows do not
+ * re-render.
+ */
+function adoptOrphans<T extends { turnId: string | null }>(items: T[], turnId: string): T[] {
+	let changed = false;
+	const next = items.map((item) => {
+		if (item.turnId !== null) return item;
+		changed = true;
+		return { ...item, turnId };
+	});
+	return changed ? next : items;
+}
+
+/** Record how a turn ended; a yield for an unseen turn creates its entry. */
+function closeTurn(
+	turns: TurnEntry[],
+	turnId: string,
+	status: TurnStatus,
+	usage: TurnUsage | null,
+	stamp: number | null,
+): TurnEntry[] {
+	const index = turns.findIndex((turn) => turn.id === turnId);
+	if (index === -1) {
+		return [...turns, { id: turnId, startedAt: null, finishedAt: stamp, status, usage }];
+	}
+	const next = turns.slice();
+	next[index] = { ...(next[index] as TurnEntry), status, usage, finishedAt: stamp };
+	return next;
+}
+
+/**
+ * Fold one runtime event into the state.
+ *
+ * `now` is the host clock, passed in rather than read: the reducer stays pure
+ * and testable, and only the caller that has a real clock can produce timing.
+ */
 export function reduceConversation(
 	state: ConversationState,
 	event: RuntimeEvent,
+	now = 0,
 ): ConversationState {
 	switch (event.type) {
 		case "bound":
@@ -285,14 +254,55 @@ export function reduceConversation(
 			// open without another runtime round trip.
 			return { ...state, slashCommands: event.commands };
 		case "turn-started":
-			return { ...state, phase: "streaming", lastTurnStatus: null };
-		case "message-updated":
 			return {
 				...state,
-				messages: updateMessage(state.messages, event.messageId, event.role, event.patch),
+				phase: "streaming",
+				lastTurnStatus: null,
+				currentTurnId: event.turnId,
+				turns: state.turns.some((turn) => turn.id === event.turnId)
+					? state.turns
+					: [
+							...state.turns,
+							{
+								id: event.turnId,
+								startedAt: now > 0 ? now : null,
+								finishedAt: null,
+								status: null,
+								usage: null,
+							},
+						],
+				messages: adoptOrphans(state.messages, event.turnId),
+				toolCalls: adoptOrphans(state.toolCalls, event.turnId),
 			};
-		case "tool-call":
-			return { ...state, toolCalls: updateToolCall(state.toolCalls, event.event) };
+		case "message-updated": {
+			const known = state.messages.some((message) => message.id === event.messageId);
+			return {
+				...state,
+				messages: updateMessage(
+					state.messages,
+					event.messageId,
+					event.role,
+					event.patch,
+					state.currentTurnId,
+					state.nextSeq,
+				),
+				nextSeq: known ? state.nextSeq : state.nextSeq + 1,
+			};
+		}
+		case "tool-call": {
+			const known = state.toolCalls.some((call) => call.id === event.event.callId);
+			return {
+				...state,
+				toolCalls: updateToolCall(
+					state.toolCalls,
+					event.event,
+					now,
+					state.currentTurnId,
+					state.nextSeq,
+				),
+				nextSeq: known ? state.nextSeq : state.nextSeq + 1,
+			};
+		}
 		case "ui-requested":
 			return {
 				...state,
@@ -310,6 +320,13 @@ export function reduceConversation(
 				phase: phaseAfterTurn(state.phase, event.status),
 				lastTurnStatus: event.status,
 				usage: event.usage ? addUsage(state.usage, event.usage) : state.usage,
+				turns: closeTurn(
+					state.turns,
+					event.turnId,
+					event.status,
+					event.usage ? turnUsageOf(event.usage) : null,
+					now > 0 ? now : null,
+				),
 			};
 		case "session-settled":
 			return {
