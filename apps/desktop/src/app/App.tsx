@@ -12,6 +12,7 @@ import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model
 import { newSessionId } from "../features/conversation/model/session-id";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
 import { UsagePanel } from "../features/conversation/ui/usage-panel";
+import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
 import { commands } from "../features/palette/model/command-registry";
 import { registerDefaultCommands } from "../features/palette/model/default-commands";
 import { CommandPalette } from "../features/palette/ui/command-palette";
@@ -152,6 +153,9 @@ export function App() {
 			cancelled = true;
 		};
 	}, []);
+
+	// The glass overlay: the shell opens it and answers what it asks for.
+	useGlassOverlay({ runtimeId, switchTo });
 
 	useEffect(() => {
 		registerDefaultCommands({

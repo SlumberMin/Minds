@@ -16,24 +16,8 @@ export {
 	gitWorktrees,
 	type RepositoryState,
 } from "./git";
-export {
-	cacheSettings,
-	diagnosticsPath,
-	diagnosticsReport,
-	listModels,
-	listSettings,
-	logFromRenderer,
-	type ModelEntry,
-	modelsSnapshot,
-	type SettingEntry,
-	saveDiagnostics,
-	setSetting,
-	settingsSnapshot,
-	switchModel,
-} from "./settings";
-export const isTauriHost: boolean =
-	typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-
+export { openGlassOverlay } from "./glass";
+export { isTauriHost } from "./host";
 export {
 	type McpServer,
 	type McpServerInput,
@@ -76,6 +60,21 @@ export {
 	sessionTree,
 } from "./sessions";
 export {
+	cacheSettings,
+	diagnosticsPath,
+	diagnosticsReport,
+	listModels,
+	listSettings,
+	logFromRenderer,
+	type ModelEntry,
+	modelsSnapshot,
+	type SettingEntry,
+	saveDiagnostics,
+	setSetting,
+	settingsSnapshot,
+	switchModel,
+} from "./settings";
+export {
 	parseSkillsSnapshot,
 	type SkillSummary,
 	type SkillsSnapshot,
@@ -89,6 +88,14 @@ export {
 	resizeTerminal,
 	writeTerminal,
 } from "./terminal";
+export {
+	currentWindowLabel,
+	hideCurrentWindow,
+	OVERLAY_ACTION,
+	type OverlayAction,
+	onOverlayAction,
+	sendOverlayAction,
+} from "./window";
 export {
 	addWorkspace,
 	type CheckpointDto,

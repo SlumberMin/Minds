@@ -6,6 +6,7 @@ members = [
 	"apps/desktop/src-tauri",
 	"crates/git",
 	"crates/glass-broker",
+	"crates/glass-host",
 	"crates/runtime",
 	"crates/runtime-omp",
 	"crates/runtime-synthetic",

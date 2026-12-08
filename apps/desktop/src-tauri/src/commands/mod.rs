@@ -3,6 +3,7 @@
 
 pub mod agents;
 pub mod git;
+pub mod glass;
 pub mod mcp;
 pub mod runtime;
 pub mod runtime_download;

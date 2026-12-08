@@ -1,0 +1,31 @@
+[package]
+name = "minds-glass-host"
+description = "Win32 preparation for a window that carries the native glass surface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+# The calls the app needs have no safe wrapper: `SetWindowDisplayAffinity`,
+# the extended window style and the window's DPI are raw Win32. The version
+# matches the one the upstream glass crate uses, so both agree on the window
+# they share.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+	"Win32_Foundation",
+	"Win32_UI_HiDpi",
+	"Win32_UI_WindowsAndMessaging",
+] }
+
+# The workspace forbids `unsafe` in its crates; this one exists precisely
+# because that call cannot be made safely. The rule is not relaxed anywhere
+# else — see the crate documentation for the reasoning.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }

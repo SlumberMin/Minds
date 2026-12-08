@@ -39,6 +39,7 @@ const STYLESHEETS = [
 	"packages/ui/src/styles/theme.css",
 	"packages/ui/src/styles/glass.css",
 	"apps/desktop/src/styles/index.css",
+	"apps/desktop/src/features/glass/ui/glass-overlay.css",
 ];
 
 const PAGE = "apps/desktop/index.html";

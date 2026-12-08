@@ -1893,6 +1893,7 @@ version = "0.0.1"
 dependencies = [
  "liquid-glass",
  "minds-git",
+ "minds-glass-host",
  "minds-runtime",
  "minds-runtime-omp",
  "minds-runtime-synthetic",
@@ -1920,6 +1921,13 @@ name = "minds-glass-broker"
 version = "0.0.1"
 dependencies = [
  "liquid-glass",
+]
+
+[[package]]
+name = "minds-glass-host"
+version = "0.0.1"
+dependencies = [
+ "windows 0.58.0",
 ]
 
 [[package]]

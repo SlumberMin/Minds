@@ -5,6 +5,7 @@
 //! commands, events. Commands live in `commands/` and must stay this small.
 
 mod commands;
+mod glass_overlay;
 mod logging;
 mod material;
 mod native_glass;
@@ -56,35 +57,25 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let info = material::remember(material::apply(&window));
                 logging::info("window", &format!("material: {}", info.level));
-
-                // The native liquid-glass surface: real refraction, real
-                // dispersion, the desktop visible through the panel. It is
-                // opt-in while it is validated on real hardware — the CSS
-                // glass stays the shipped default and the fallback wherever
-                // the native path is unavailable.
-                if std::env::var("MINDS_NATIVE_GLASS").is_ok() {
-                    match native_glass::enable(&window) {
-                        Some(surface) => {
-                            logging::info(
-                                "window",
-                                &format!("material: {}", native_glass::Native::Enabled.as_str()),
-                            );
-                            // The surface lives as long as the app does.
-                            app.manage(surface);
-                            native_glass::watch(app.handle(), &window);
-                        }
-                        None => {
-                            logging::info(
-                                "window",
-                                &format!(
-                                    "material: {}",
-                                    native_glass::Native::Unavailable.as_str()
-                                ),
-                            );
-                        }
-                    }
-                }
             }
+
+            // The native liquid-glass surface: real refraction, real dispersion,
+            // the desktop visible through the panel.
+            //
+            // It lives in its own transparent overlay, not in the shell: the
+            // upstream surface stacks *below* its host, so an opaque host
+            // hides the glass completely. The shell is an ordinary application
+            // window; the overlay is the interaction layer the design language
+            // asks for.
+            //
+            // The overlay itself is opened by the renderer once the shell is
+            // up (see `commands::glass`), because a second WebView2 created
+            // during startup fails while the first one is still coming up.
+            //
+            // Opt-in while it is validated on real hardware (multi-monitor,
+            // DPI scaling, HDR): the CSS glass stays the shipped default and
+            // the fallback wherever the native path is unavailable.
+            app.manage(native_glass::Surfaces::new());
 
             // Point discovery at a runtime this app downloaded on a previous run,
             // before anything asks for one. Done here rather than in `locate`
@@ -172,6 +163,7 @@ pub fn run() {
             commands::runtime_download::download_runtime,
             commands::runtime_download::downloaded_runtime_path,
             commands::runtime_download::pinned_runtime_version,
+            commands::glass::open_glass_overlay,
             commands::session::list_runtimes,
             commands::session::open_session,
             commands::session::submit_command,

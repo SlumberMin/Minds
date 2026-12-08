@@ -33,6 +33,18 @@
 		background: transparent;
 	}
 
+	/*
+	 * The glass overlay.
+	 *
+	 * Under this window is the native glass surface: the desktop, refracted.
+	 * The panel's own DOM must therefore stay transparent — a painted
+	 * background would hide the one thing this window exists to show.
+	 */
+	html[data-window="glass"],
+	html[data-window="glass"] body {
+		background: transparent;
+	}
+
 	::selection {
 		background: var(--selection);
 	}

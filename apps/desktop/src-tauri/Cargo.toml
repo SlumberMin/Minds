@@ -11,6 +11,15 @@ publish.workspace = true
 name = "minds_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# Production builds serve the bundled frontend over Tauri's custom protocol.
+# Without this feature the `tauri` crate compiles in development mode and the
+# window points at the dev server (`build.devUrl`) instead of the bundle, so a
+# plain `cargo build --release` produces an app that only works while
+# `vite` is running. The Tauri CLI passes this feature on `tauri build`; a
+# manual release build has to ask for it too.
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2.8.0", features = [] }
 
@@ -42,6 +51,11 @@ window-vibrancy = "0.8"
 # compile elsewhere, and the CSS glass stays the fallback there.
 [target.'cfg(windows)'.dependencies]
 liquid-glass = { git = "https://github.com/alphamerics/liquid-glass.git", rev = "50ee08e5e80d41a89f87991e538207fa7d277258" }
+
+# The two Win32 calls that make a window a real glass host (WS_EX_LAYERED and
+# WDA_EXCLUDEFROMCAPTURE). They live in their own crate because they cannot be
+# made safely — see crates/glass-host/src/lib.rs.
+minds-glass-host = { path = "../../../crates/glass-host" }
 
 [dev-dependencies]
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }

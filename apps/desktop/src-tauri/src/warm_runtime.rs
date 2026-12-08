@@ -44,10 +44,10 @@ impl WarmRuntime {
             .spawn(move || {
                 // A failure is not fatal: `take` falls back to the factory, and
                 // the user sees the same error they would have seen anyway.
-                if let Ok(adapter) = warm_factory() {
-                    if let Ok(mut slot) = warm_ready.lock() {
-                        *slot = Some(adapter);
-                    }
+                if let Ok(adapter) = warm_factory()
+                    && let Ok(mut slot) = warm_ready.lock()
+                {
+                    *slot = Some(adapter);
                 }
                 if let Ok(mut flag) = warm_starting.lock() {
                     *flag = false;
