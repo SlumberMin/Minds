@@ -1,6 +1,6 @@
 # MINDS Liquid Glass 设计语言
 
-> 状态：**第一阶段（视觉研究）完成，第二阶段（Token 系统）规划就绪**（2026-12-08）。
+> 状态：**第一阶段（视觉研究）完成，第二阶段（Token 系统）落地，第三、四阶段（原型 + 原生真机验证）完成**（2026-12-08）。
 > 视觉目标：用户提供参考图（QuotaView 用量面板，深色玻璃 × 紫色环境光）为最高优先级。
 > 方向：Apple Liquid Glass × Linear × Claude × MINDS。与 [ADR-0010](../adr/0010-liquid-glass-visual-direction.md) 配套。
 > 本文不改变 [README](README.md) 的既有原则（零 AI 味、无裸色值、说人话全部继续有效）——
@@ -144,12 +144,28 @@ Token：`duration（fast 120 / base 200 / slow 320 ms）· spring（damping/stif
 
 设计 Token 三档共用同一套语义名——换档只换 token 值，组件代码零改动。
 
+**Native 档的真机验证结论（2026-12-08，第四阶段）**：真折射已经在本机跑通——
+玻璃面（D3D11 + Windows Graphics Capture）叠在浮窗宿主之下，面板 DOM 浮在玻璃之上，
+桌面像素从面板后面透出来，边缘有折射与色散。**浮窗宿主与玻璃面共用同一个矩形**，
+玻璃的圆角与面板的 `--radius-3xl`（20px）对齐——圆角值两边必须一致，
+否则玻璃会横切面板自己的圆角。
+
+两个实现约束写在这里，因为它们直接决定视觉结果：
+
+- **捕获亲和性**：宿主默认带 `WDA_EXCLUDEFROMCAPTURE`，因此**面板不会出现在任何屏幕捕获里**
+  （玻璃采样的是显示器，宿主不能被自己采进去）。截图验证必须开 `MINDS_GLASS_CAPTURABLE=1`，
+  否则截出来的是"没被拍到"，不是"没画出来"。
+- **玻璃形状由 shader 参数决定**：`capsule_radius` 是归一化圆角（相对表面高度），
+  默认值 0.5 是一整颗胶囊。用 `set_shader_params_keeping_corner` 推参数，
+  整块覆盖会把这个值打回默认。
+
 ### 5.4 实施顺序（后续批次）
 
 1. **第二阶段**：Material/Typography/Spacing/Radius/Shadow/Motion Tokens 全量落 `theme.css`（三档位值表）；
 2. **第三阶段**：单页视觉原型（导航玻璃 + 浮动工具栏 + 三种材质卡 + 按钮全状态 + 输入/开关/菜单/弹窗 + Agent 状态组件），先 CSS fallback 档；
-3. **第四阶段**：真机验证——接入 alphamerics/liquid-glass（先 spike：transparent 窗口 + GlassSurface + broker），真实截图对比参考图（玻璃透射、边缘高光、可读性、风格统一）；
-4. **第五阶段**：迭代打磨 + 截图回归检查（固定场景截图与参考图并排比对，纳入发布清单）。
+3. **第四阶段**：真机验证——接入 alphamerics/liquid-glass（先 spike：transparent 窗口 + GlassSurface + broker），真实截图对比参考图（玻璃透射、边缘高光、可读性、风格统一）；**已完成**（见 §5.3）；
+4. **第五阶段**：迭代打磨 + 截图回归检查（固定场景截图与参考图并排比对，纳入发布清单）——进行中；
+5. **第六阶段（补）**：多显示器 / 混合 DPI / HDR 验收，以及 broker 在安装包中的分发。
 
 ## 6. 每类组件的设计原则（一句话版）
 

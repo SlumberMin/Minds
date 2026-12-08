@@ -1,6 +1,6 @@
 # ADR-0011: 原生 Liquid Glass 表面（Windows）
 
-- 状态：提议（代码已接入，真机验证待做）
+- 状态：**已接受**（2026-12-08 真机验证通过；分发与多屏验收待做）
 - 日期：2026-12-08
 - 决策者：main
 
@@ -24,6 +24,17 @@
 - 必须在 `additionalBrowserArgs` 强制 `--force-device-scale-factor=1`（矩形按物理像素推送，DPI 缩放的 DOM 会错位）；
 - 必须用 `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` 把 web UI 排除在自身捕获之外，并设置 `WS_EX_LAYERED`。
 
+## 真机验证的补充结论（2026-12-08）
+
+上游文档之外，有四条是实测才发现的，都会让"玻璃没出现"变成一个查不到根因的问题：
+
+1. **surface 必须在窗口所属线程创建**。上游用 `SetWindowPos(SWP_ASYNCWINDOWPOS)` 把玻璃面压到宿主下方，这个请求投递到**窗口所属线程**的消息队列；在异步命令的工作线程上创建，那个队列没人泵消息，堆叠从未发生，玻璃就一直压着面板（`SetWindowSubclass` 同理失败）。我们改到 `run_on_main_thread` 里创建。
+2. **`WDA_EXCLUDEFROMCAPTURE` 让宿主从所有屏幕捕获里消失**。默认行为正确（玻璃采样显示器，宿主不能被自己采进去），但截图验证必须开 `MINDS_GLASS_CAPTURABLE=1`，否则看到的是"没被拍到"。
+3. **两个窗口的 `additionalBrowserArgs` 必须逐字节相同**。WebView2 给参数不同的 webview 分配不同的浏览器环境，而 Tauri 的自定义协议处理器按环境注册；第二个环境没有处理器，浮窗加载出来是一张空白页。
+4. **推 shader 参数要用 `set_shader_params_keeping_corner`**。整块覆盖会把归一化圆角 `capsule_radius` 打回默认的 0.5，玻璃因此画成一颗横切面板圆角的大椭圆。
+
+另有一条与上游无关但同源的构建约束：`cargo build --release` 不带 `--features custom-protocol` 时，Tauri 编译成 dev 模式，窗口去连 `localhost:5173`，渲染进程一片空白。手工构建必须带上该 feature。
+
 ## 后果
 
 - **正面**：玻璃从"CSS 近似"升级为真材质，参考图的关键特征（透射、折射、高光、色散）终于有实现路径。
@@ -32,7 +43,6 @@
 
 ## 待验证（下一步）
 
-- 真机启动（`MINDS_NATIVE_GLASS=1`）后的视觉对照：透明度、边缘高光、色散是否达到参考图水平；
-- 多显示器 / 混合 DPI 下的 `sync_bounds` 正确性；
-- 窗口移动与缩放时的表面跟随；
+- 多显示器 / 混合 DPI / HDR 下的表现（当前机器只有一块点亮的屏）；
+- 窗口移动与缩放时的表面跟随（`sync_bounds` 链路）；
 - broker 在打包产物中的分发方式（`externalBin` 或 resources）。

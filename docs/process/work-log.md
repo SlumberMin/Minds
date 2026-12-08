@@ -1321,3 +1321,42 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 - Rust 侧新增 `session_watcher.rs`：notify 9 监听会话目录，事件去抖 300 ms，只上报「有变化」——具体变了什么是索引重扫时判断的事。监听失败（目录不存在、订阅失败）静默降级，列表仍可手动刷新。
 - setup 里启动监听并 emit `sessions-changed`；前端 `bridge/session-events.ts` 订阅，`SessionList` 收到后重载列表。浏览器预览不触插件（`isTauriHost` 守卫）。
 - 顺带核实：2.5 交互队列 UI 其实**早已实现**（`pendingRequests` 队列 + `QueueIndicator` + awaiting-input 阶段），迁移计划只是漏打勾，已补 ✅。
+
+## 2026-12-08（午后）：原生 Liquid Glass 真机跑通
+
+第四阶段（真机验证）的结论：**玻璃是真的，面板浮在玻璃上，桌面从面板后面透出来**。ADR-0011 里"待验证"的清单划掉第一项。
+
+### 跑通的证据
+
+- 浮窗宿主：`Tauri Window`，矩形 (680,330)-(1256,759)，扩展样式 `LAYERED|TOPMOST`；
+- 玻璃面：`LiquidGlassRenderer`，**同一矩形**，扩展样式 `LAYERED|TOPMOST|TOOLWINDOW|TRANSPARENT|NOACTIVATE`；
+- 截图像素统计（`MINDS_GLASS_CAPTURABLE=1`）：区域内 **1614 种颜色**、白色文字像素 2.5%、面板底色 (29,29,29) 占 12.8% —— 面板在渲染，玻璃在底下；
+- 玻璃边缘能看到桌面文字透过来（"…会演示代码，运行一次工具"），说明背景是**真采集**的显示器像素，不是 CSS 近似。
+
+### 四个真正的坑（都不是"玻璃没实现"，是接线问题）
+
+1. **构建姿势**：`cargo build --release` 不带 `--features custom-protocol` 时，Tauri 的 `tauri` crate 编译成 dev 模式，窗口去连 `localhost:5173` —— 渲染进程一片空白，日志里连"打开浮窗"都不会出现。已在 `src-tauri/Cargo.toml` 补 `[features] custom-protocol`，并在注释里写明：手工 release 构建必须带上这个 feature（Tauri CLI 的 `tauri build` 会自动带）。
+2. **线程亲和性**：上游用 `SetWindowPos(SWP_ASYNCWINDOWPOS)` 把玻璃面压到宿主下方，这个请求是**投递到窗口所属线程**的消息队列的。原先在异步命令的工作线程上创建 surface，那个队列没人泵消息 → 堆叠从未发生，玻璃一直压着面板（`SetWindowSubclass` 同理报错）。修复：改到 `run_on_main_thread` 里创建。
+3. **捕获排除的极性（这次最大的误判源）**：`WDA_EXCLUDEFROMCAPTURE` 让宿主窗口从**所有屏幕捕获**里消失。默认这正是我们要的（玻璃采样显示器，宿主不能被自己采进去），但我们一直拿截图做验证 → 截图里只有玻璃、没有面板，一度误判成"WebView2 内容不上屏"，为此做了一整轮六组合矩阵实验（分层/重排/独立 profile 全试了）才定位到。`MINDS_GLASS_CAPTURABLE=1` 让宿主留在捕获里，截图才看得见面板。**教训：截图验证之前先确认捕获亲和性，否则看到的是"没被拍到"，不是"没画出来"。**
+4. **shader 参数被整块覆盖**：`set_shader_params` 替换整个参数块，默认块的 `capsule_radius` 是 0.5（整颗胶囊），玻璃因此画成一颗大椭圆横切面板圆角。改用上游专门给的 `set_shader_params_keeping_corner`；圆角值也从 24 改成 20，与 CSS 的 `--radius-3xl` 对齐。
+
+另外补一条上游 README 要求但我们踩过的坑：**两个窗口的 `additionalBrowserArgs` 必须逐字节相同**。WebView2 给参数不同的 webview 分配不同的浏览器环境，而 Tauri 的自定义协议处理器是按环境注册的 —— 第二个环境没有处理器，浮窗加载出来是一张空白页。
+
+### 清理
+
+诊断用的环境开关（`MINDS_GLASS_PLAIN` / `NO_SURFACE` / `SEPARATE_PROFILE` / `NO_LAYERED` / `NO_RESTYLE` / `OPAQUE`）与临时的 `--remote-debugging-port=9222` 全部删除。保留两个正式开关：`MINDS_NATIVE_GLASS`（是否启用原生档）与 `MINDS_GLASS_CAPTURABLE`（宿主是否留在屏幕捕获里，截图回归要用）。
+
+顺带修了一个构建姿势问题：`cargo build --release` 不带 `--features custom-protocol` 时，Tauri 编译成 dev 模式，窗口去连 `localhost:5173`（表现为渲染进程一片空白）。`src-tauri/Cargo.toml` 补了 `[features] custom-protocol` 并在注释里写明手工构建必须带上它。
+
+broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Windows 侧的 broker 可执行文件，和三平台 CI 直接冲突。现在先给两个脚本——`bun run build:glass-broker`（release）与 `build:glass-broker:dev`（`tauri dev` 用）——broker 放在 app 可执行文件同目录，上游会自动把它拉起来（上游的查找顺序是：可执行文件同目录 → `%LOCALAPPDATA%\LiquidGlass` → PATH）。
+
+### 一处已知偏离
+
+浮窗目前**在应用启动时自动打开**。原生档是实验档、需要它来验证与截图，这个行为只影响显式开启 `MINDS_NATIVE_GLASS` 的场合；正式档应改为快捷键触发（命令面板已经有 `Ctrl K`）。
+
+### 下一步
+
+- 多显示器 / 混合 DPI / HDR 下的验收（当前机器只有一块点亮的屏，副屏未点亮）；
+- 窗口移动与缩放时表面跟随（`sync_bounds` 链路还没在真机上验过）；
+- broker 在安装包里的分发方式（`externalBin` / resources）；
+- 第五阶段：固定场景截图与参考图并排比对，纳入发布清单。
