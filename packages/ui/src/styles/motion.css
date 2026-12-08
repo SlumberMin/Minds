@@ -1,0 +1,156 @@
+/*
+ * Minds motion primitives — docs/design/motion.md §6.
+ *
+ * Composite effects live here; components only attach classes. Everything
+ * animates transform/opacity/filter only (composited), reads durations and
+ * easings from theme.css tokens, and collapses to instant state changes under
+ * prefers-reduced-motion (glass.css Tier D covers the generic transition path;
+ * the keyframe-based effects below need their own opt-out).
+ */
+
+/* --- Entrance: fade + rise (panels, cards, menu items) -------------------- */
+/* Attach with a one-shot trigger (mount, data-open, …), not persistent. */
+@keyframes minds-enter {
+	from {
+		opacity: 0;
+		transform: translateY(var(--motion-enter-y));
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+.minds-enter {
+	animation: minds-enter var(--motion-slow) var(--ease-decelerate) both;
+}
+
+/* Staggered list reveal: children enter with a 30 ms offset, capped so long
+   lists don't queue for seconds. Pair with .minds-enter on each item. */
+.minds-stagger > * {
+	animation-delay: calc(min(var(--stagger-index, 0), 7) * 30ms);
+}
+
+/* --- Modal: scale + fade (docs/design/motion.md §3.2) ---------------------- */
+@keyframes minds-modal-in {
+	from {
+		opacity: 0;
+		transform: scale(var(--motion-scale-modal-from));
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+.minds-modal-in {
+	animation: minds-modal-in var(--motion-slow) var(--ease-decelerate) both;
+}
+
+/* Exit uses the fast duration — leave quickly, don't linger. */
+@keyframes minds-modal-out {
+	from {
+		opacity: 1;
+		transform: scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: scale(var(--motion-scale-modal-from));
+	}
+}
+
+.minds-modal-out {
+	animation: minds-modal-out var(--motion-fast) var(--ease-accelerate) both;
+}
+
+/* --- Skeleton shimmer (loading states) ------------------------------------- */
+/* The track is a muted block; a soft highlight sweeps across at a constant
+   1.4 s cycle. No spinners. */
+@keyframes minds-shimmer {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(100%);
+	}
+}
+
+.minds-skeleton {
+	position: relative;
+	overflow: hidden;
+	background: var(--muted);
+}
+
+.minds-skeleton::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	transform: translateX(-100%);
+	background: linear-gradient(
+		90deg,
+		transparent,
+		oklch(from var(--background) calc(l + 0.08) 0 0 / 0.6),
+		transparent
+	);
+	animation: minds-shimmer 1.4s linear infinite;
+}
+
+/* --- Error shake (form validation) ----------------------------------------- */
+/* One-shot ±4 px horizontal shake; runs once per attach, then rests. */
+@keyframes minds-shake {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+	20% {
+		transform: translateX(-4px);
+	}
+	40% {
+		transform: translateX(4px);
+	}
+	60% {
+		transform: translateX(-4px);
+	}
+	80% {
+		transform: translateX(4px);
+	}
+}
+
+.minds-shake {
+	animation: minds-shake var(--motion-normal) var(--ease-standard) both;
+}
+
+/* --- Checkmark draw (success feedback) ------------------------------------- */
+/* Pair with an SVG polyline whose stroke-dasharray equals the path length. */
+@keyframes minds-check-draw {
+	from {
+		stroke-dashoffset: var(--check-length, 24);
+	}
+	to {
+		stroke-dashoffset: 0;
+	}
+}
+
+.minds-check-draw {
+	stroke-dasharray: var(--check-length, 24);
+	animation: minds-check-draw var(--motion-fast) var(--ease-decelerate) both;
+}
+
+/* --- Reduced motion: every keyframe effect above collapses to the end state */
+@media (prefers-reduced-motion: reduce) {
+	.minds-enter,
+	.minds-modal-in,
+	.minds-modal-out,
+	.minds-shake {
+		animation-duration: 1ms;
+		animation-delay: 0ms;
+	}
+
+	.minds-skeleton::after {
+		animation: none;
+	}
+
+	.minds-check-draw {
+		animation-duration: 1ms;
+	}
+}

@@ -208,6 +208,10 @@ Tailwind v4 通过 `@theme inline` 把语义 token 映射为工具类（`bg-back
 - 流式输出时尾部不跳动：已稳定的块不重新渲染，只更新尾块（见实现要点 §3）；
 - 用户向上滚动后停止自动跟随，底部出现"回到最新"按钮。
 
+## 12.1 微交互与动效（2026-12-08）
+
+Motion tokens、微交互规范、复合动效与 reduced-motion 降级见 [motion.md](motion.md)；token 已落 theme.css，复合动效在 `packages/ui/src/styles/motion.css`。与 §7 材质配合的掠光/边缘高光规则在 motion.md §4。
+
 ## 13. 文案：说人话（2026-12-08）
 
 > 用户看到的产品要像"普通人也能用的 AI 工具"，不是开发者手册。实现术语

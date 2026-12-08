@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@minds/ui/styles/theme.css";
+@import "@minds/ui/styles/motion.css";
 @import "@minds/ui/styles/glass.css";
 
 @layer base {
