@@ -9,6 +9,7 @@ mod logging;
 mod material;
 mod native_glass;
 mod session;
+mod session_watcher;
 mod settings;
 mod warm_runtime;
 
@@ -75,7 +76,10 @@ pub fn run() {
                         None => {
                             logging::info(
                                 "window",
-                                &format!("material: {}", native_glass::Native::Unavailable.as_str()),
+                                &format!(
+                                    "material: {}",
+                                    native_glass::Native::Unavailable.as_str()
+                                ),
                             );
                         }
                     }
@@ -123,15 +127,41 @@ pub fn run() {
             if let Ok(mut registry) = registry.lock() {
                 registry.restore(&saved.workspace_roots());
             }
+
+            // Watch the session directory. The runtime writes those files, not
+            // the app, so without this the list only changes when the user
+            // asks for it. The watcher only says "something changed"; the
+            // index decides what that means.
+            let emit_handle = app.handle().clone();
+            match session_watcher::SessionWatcher::start(
+                minds_runtime_omp::default_sessions_root(),
+                move || {
+                    use tauri::Emitter;
+                    let _ = emit_handle.emit(session_watcher::SESSIONS_CHANGED, ());
+                },
+            ) {
+                Some(watcher) => {
+                    app.manage(watcher);
+                }
+                None => {
+                    logging::info("session", "watcher: not available (list refreshes by hand)");
+                }
+            }
             Ok(())
         })
         .manage(session::SessionManager::new())
         // One index for every command: its cache is keyed by file size and mtime,
         // so a shared instance turns a full re-read into a stat per session.
         .manage(session::SessionIndexState::new())
-        .manage(std::sync::Mutex::new(Vec::<minds_runtime_omp::settings::SettingEntry>::new()))
-        .manage(std::sync::Mutex::new(minds_workspace::WorkspaceRegistry::new()))
-        .manage(std::sync::Mutex::new(minds_terminal::TerminalRegistry::new()))
+        .manage(std::sync::Mutex::new(Vec::<
+            minds_runtime_omp::settings::SettingEntry,
+        >::new()))
+        .manage(std::sync::Mutex::new(
+            minds_workspace::WorkspaceRegistry::new(),
+        ))
+        .manage(std::sync::Mutex::new(
+            minds_terminal::TerminalRegistry::new(),
+        ))
         .invoke_handler(tauri::generate_handler![
             commands::runtime::detect_runtime,
             commands::runtime::diagnostics_path,

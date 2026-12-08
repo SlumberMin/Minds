@@ -26,6 +26,10 @@ serde_json = { workspace = true }
 tauri = { version = "2.13.0", features = [] }
 tauri-plugin-dialog = "2"
 
+# Filesystem watcher for the session directory: the runtime (and the user) own
+# those files, so the app has to be told when they change.
+notify = "9"
+
 # Window-level material (Mica / Acrylic / vibrancy). Optional at runtime: the
 # CSS glass is level B and works when this fails, which is why the dependency is
 # small and the call is best-effort.
