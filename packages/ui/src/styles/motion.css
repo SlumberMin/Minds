@@ -47,6 +47,12 @@
 	animation: minds-modal-in var(--motion-slow) var(--ease-decelerate) both;
 }
 
+/* Command-palette variant: a touch of spring, because the palette is a
+   keyboard surface that should feel attached to the keystroke. */
+.minds-modal-in-emphasized {
+	animation: minds-modal-in var(--motion-slow) var(--ease-emphasized) both;
+}
+
 /* Exit uses the fast duration — leave quickly, don't linger. */
 @keyframes minds-modal-out {
 	from {
@@ -213,10 +219,49 @@
 	animation: minds-dot 900ms var(--ease-standard) infinite;
 }
 
+/* --- Scrim (modal backdrop) ------------------------------------------------ */
+.minds-scrim {
+	animation: minds-scrim-in var(--motion-normal) var(--ease-decelerate) both;
+}
+
+@keyframes minds-scrim-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+/* --- Glass glare (Liquid Glass layers) -------------------------------------- */
+/* A single specular band travelling across the surface on hover. This is the
+   CSS-tier approximation: it fakes the light response of the glass, not the
+   refraction itself (that arrives with the native layer, ADR-0010). */
+.minds-glare {
+	position: relative;
+	overflow: hidden;
+}
+
+.minds-glare::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: linear-gradient(115deg, transparent 35%, oklch(100% 0 0 / 0.14) 50%, transparent 65%);
+	transform: translateX(-120%);
+	transition: transform var(--motion-slow) var(--ease-decelerate);
+}
+
+.minds-glare:hover::after,
+.minds-glare:focus-within::after {
+	transform: translateX(120%);
+}
+
 /* --- Reduced motion: every keyframe effect above collapses to the end state */
 @media (prefers-reduced-motion: reduce) {
 	.minds-enter,
 	.minds-modal-in,
+	.minds-modal-in-emphasized,
 	.minds-modal-out,
 	.minds-shake {
 		animation-duration: 1ms;
@@ -230,6 +275,10 @@
 	.minds-loading-dot {
 		animation: none;
 		opacity: 0.6;
+	}
+
+	.minds-glare::after {
+		display: none;
 	}
 
 	.minds-check-draw {

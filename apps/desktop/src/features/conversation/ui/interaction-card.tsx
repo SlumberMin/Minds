@@ -58,7 +58,10 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	const failure = retryMessage(submission, request);
 
 	return (
-		<section aria-label="需要你处理" className="glass-float rounded-xl border border-border p-3.5">
+		<section
+			aria-label="需要你处理"
+			className="minds-enter glass-float rounded-xl border border-border p-3.5"
+		>
 			<h3 className="text-sm font-medium">
 				{request.kind === "open-url" ? "需要你在浏览器里完成" : request.title}
 			</h3>
@@ -76,7 +79,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 								<button
 									type="button"
 									disabled={busy}
-									className="w-full rounded-md border border-border px-3 py-1.5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+									className="minds-pressable w-full rounded-md border border-border px-3 py-1.5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 									onClick={() =>
 										void answer({
 											kind: "choice",
@@ -94,7 +97,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 						<button
 							type="button"
 							disabled={busy}
-							className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+							className="minds-pressable rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 							onClick={() => void answer({ kind: "cancel", requestId: request.requestId })}
 						>
 							跳过
@@ -113,7 +116,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 						<button
 							type="button"
 							disabled={busy}
-							className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+							className="minds-pressable rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 							onClick={() =>
 								void answer({ kind: "confirm", requestId: request.requestId, value: true })
 							}
@@ -123,7 +126,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 						<button
 							type="button"
 							disabled={busy}
-							className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+							className="minds-pressable rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 							onClick={() =>
 								void answer({ kind: "confirm", requestId: request.requestId, value: false })
 							}

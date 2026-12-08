@@ -83,7 +83,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 	};
 
 	return (
-		<div className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/20 pt-[14vh]">
+		<div className="minds-scrim fixed inset-0 z-50 flex items-start justify-center bg-foreground/20 pt-[14vh]">
 			{/* A real button so the backdrop is dismissible by keyboard too. */}
 			<button
 				type="button"
@@ -96,7 +96,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 				role="dialog"
 				aria-modal="true"
 				aria-label="命令面板"
-				className="glass-modal relative w-full max-w-lg overflow-hidden rounded-xl border border-border"
+				className="minds-modal-in-emphasized glass-modal relative w-full max-w-lg overflow-hidden rounded-xl border border-border"
 				onKeyDown={onKeyDown}
 			>
 				<input

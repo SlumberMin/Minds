@@ -24,7 +24,7 @@ export function NavRail({ active, onSelect }: NavRailProps) {
 	return (
 		<nav
 			aria-label="主导航"
-			className="glass-nav flex w-[52px] shrink-0 flex-col items-center gap-1 border-r border-border py-2"
+			className="minds-glare glass-nav flex w-[52px] shrink-0 flex-col items-center gap-1 border-r border-border py-2"
 		>
 			{ITEMS.map(({ view, icon: Icon, label }) => {
 				const current = view === active;
@@ -36,7 +36,7 @@ export function NavRail({ active, onSelect }: NavRailProps) {
 						aria-current={current ? "page" : undefined}
 						title={label}
 						className={cn(
-							"flex size-9 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+							"minds-pressable flex size-9 items-center justify-center rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
 							current
 								? "bg-accent text-accent-foreground"
 								: "text-muted-foreground hover:bg-accent hover:text-foreground",
