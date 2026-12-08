@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { diagnosticsPath, diagnosticsReport, isTauriHost } from "../../../bridge";
 import { saveDiagnostics } from "../../../bridge/settings";
+import { Button } from "../../../components/ui/button";
 
 /**
  * Where the log is.
@@ -41,10 +42,9 @@ export function DiagnosticsSection() {
 			</p>
 			{path && <p className="mt-1.5 font-mono text-2xs break-all">{path}</p>}
 			<div className="mt-2 flex items-center gap-2">
-				<button
-					type="button"
+				<Button
+					size="sm"
 					disabled={!isTauriHost}
-					className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
 					onClick={() => {
 						void (async () => {
 							try {
@@ -59,13 +59,13 @@ export function DiagnosticsSection() {
 						})();
 					}}
 				>
-					复制诊断信息
-				</button>
+					{copied ? <CheckMark /> : "复制诊断信息"}
+				</Button>
 				{isTauriHost && (
-					<button
-						type="button"
-						disabled={saving}
-						className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+					<Button
+						size="sm"
+						loading={saving}
+						loadingLabel="正在保存报告"
 						onClick={() => {
 							void (async () => {
 								setSaving(true);
@@ -86,8 +86,8 @@ export function DiagnosticsSection() {
 							})();
 						}}
 					>
-						{saving ? "保存中…" : "保存报告…"}
-					</button>
+						{saving ? "正在保存报告" : "保存报告…"}
+					</Button>
 				)}
 				{copied && <span className="text-2xs text-muted-foreground">已复制</span>}
 			</div>
@@ -98,5 +98,33 @@ export function DiagnosticsSection() {
 			)}
 			{saveFailed && <p className="mt-1.5 text-2xs text-destructive">报告保存失败。</p>}
 		</section>
+	);
+}
+
+/**
+ * The confirmation glyph: a check that draws itself along its own stroke.
+ *
+ * The path length is 14 (a 8-unit tick), so the dash offset matches the
+ * geometry and the stroke completes exactly as the animation ends.
+ */
+function CheckMark() {
+	return (
+		<svg
+			width="12"
+			height="12"
+			viewBox="0 0 12 12"
+			aria-hidden="true"
+			className="minds-check-draw"
+			style={{ "--check-length": 14 } as CSSProperties}
+		>
+			<path
+				d="M2.5 6.5 L5 9 L9.5 3.5"
+				fill="none"
+				stroke="currentColor"
+				strokeWidth="1.5"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+		</svg>
 	);
 }

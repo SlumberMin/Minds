@@ -70,8 +70,11 @@ export function SettingsView() {
 
 	if (phase.state === "loading") {
 		return (
-			<div className="flex flex-1 items-center justify-center" aria-busy="true">
+			<div className="flex flex-1 flex-col gap-2 px-4 py-4" aria-busy="true">
 				<span className="text-2xs text-muted-foreground">正在读取 AI 引擎设置…</span>
+				{[0, 1, 2].map((row) => (
+					<span key={row} className="minds-skeleton h-8 w-full rounded-md" />
+				))}
 			</div>
 		);
 	}

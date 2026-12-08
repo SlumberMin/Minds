@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { type CSSProperties, useEffect } from "react";
 import type { SessionSummaryDto } from "../../../bridge";
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { cwdLabel, formatSessionTime, useSessionListStore } from "../model/session-list-store";
@@ -37,6 +37,7 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 		return (
 			<div className="px-3 py-2" aria-busy="true">
 				<span className="text-2xs text-muted-foreground">正在读取对话记录…</span>
+				<SkeletonRows />
 			</div>
 		);
 	}
@@ -67,18 +68,22 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 	}
 
 	return (
-		<ul className="flex flex-col gap-0.5 px-2" aria-label="会话列表">
-			{sessions.map((session) => {
+		<ul className="minds-stagger flex flex-col gap-0.5 px-2" aria-label="会话列表">
+			{sessions.map((session, index) => {
 				const active = session.id === activeId;
 				return (
-					<li key={session.id}>
+					<li
+						key={session.id}
+						className="minds-enter"
+						style={{ "--stagger-index": index } as CSSProperties}
+					>
 						<button
 							type="button"
 							aria-current={active ? "true" : undefined}
 							className={
 								active
-									? "w-full rounded-md border border-border bg-accent px-2 py-1.5 text-left"
-									: "w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
+									? "minds-pressable w-full rounded-md border border-border bg-accent px-2 py-1.5 text-left"
+									: "minds-pressable w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
 							}
 							onClick={() => onOpen(session)}
 						>
@@ -102,6 +107,25 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 					</li>
 				);
 			})}
+		</ul>
+	);
+}
+
+/**
+ * Placeholder rows while the index is being read.
+ *
+ * A shimmer over the shape of the list is more informative than a spinner:
+ * it shows how many rows to expect and where they will land.
+ */
+function SkeletonRows() {
+	return (
+		<ul className="mt-2 flex flex-col gap-1.5" aria-hidden="true">
+			{[0, 1, 2].map((row) => (
+				<li key={row} className="flex flex-col gap-1">
+					<span className="minds-skeleton h-2.5 w-3/4 rounded" />
+					<span className="minds-skeleton h-2 w-1/2 rounded" />
+				</li>
+			))}
 		</ul>
 	);
 }
