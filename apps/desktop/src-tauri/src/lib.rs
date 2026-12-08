@@ -7,6 +7,7 @@
 mod commands;
 mod logging;
 mod material;
+mod native_glass;
 mod session;
 mod settings;
 mod warm_runtime;
@@ -54,6 +55,31 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let info = material::remember(material::apply(&window));
                 logging::info("window", &format!("material: {}", info.level));
+
+                // The native liquid-glass surface: real refraction, real
+                // dispersion, the desktop visible through the panel. It is
+                // opt-in while it is validated on real hardware — the CSS
+                // glass stays the shipped default and the fallback wherever
+                // the native path is unavailable.
+                if std::env::var("MINDS_NATIVE_GLASS").is_ok() {
+                    match native_glass::enable(&window) {
+                        Some(surface) => {
+                            logging::info(
+                                "window",
+                                &format!("material: {}", native_glass::Native::Enabled.as_str()),
+                            );
+                            // The surface lives as long as the app does.
+                            app.manage(surface);
+                            native_glass::watch(app.handle(), &window);
+                        }
+                        None => {
+                            logging::info(
+                                "window",
+                                &format!("material: {}", native_glass::Native::Unavailable.as_str()),
+                            );
+                        }
+                    }
+                }
             }
 
             // Point discovery at a runtime this app downloaded on a previous run,

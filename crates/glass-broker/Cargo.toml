@@ -1,0 +1,23 @@
+[package]
+name = "minds-glass-broker"
+description = "Session-wide broker for the native liquid-glass surface (Windows)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "glass-broker"
+path = "src/main.rs"
+
+[dependencies]
+
+# The broker and the app must speak the same protocol, so the crate is pinned
+# to the exact commit the app's own dependency uses. Windows-only: the upstream
+# crate is built on Win32/D3D11 and does not compile elsewhere.
+[target.'cfg(windows)'.dependencies]
+liquid-glass = { git = "https://github.com/alphamerics/liquid-glass.git", rev = "50ee08e5e80d41a89f87991e538207fa7d277258" }
+
+[lints]
+workspace = true

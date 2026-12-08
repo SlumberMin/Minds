@@ -14,6 +14,7 @@
 | [0008](0008-correct-ui-request-shape.md)        | UI 请求形状修正                                  | 已接受 | 2026-12-07 |
 | [0009](0009-content-security-policy.md)         | 内容安全策略                                     | 已接受 | 2026-12-07 |
 | [0010](0010-liquid-glass-visual-direction.md)   | Liquid Glass 视觉方向（参考图优先 + 原生渲染）   | 已接受 | 2026-12-08 |
+| [0011](0011-native-liquid-glass-surface.md)     | 原生 Liquid Glass 表面（Windows D3D11 上游接入） | 提议   | 2026-12-08 |
 
 ## 模板
 

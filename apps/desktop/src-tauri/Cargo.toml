@@ -31,6 +31,14 @@ tauri-plugin-dialog = "2"
 # small and the call is best-effort.
 window-vibrancy = "0.8"
 
+# Native liquid-glass surface (Windows only): a real D3D11 + Windows Graphics
+# Capture backdrop with refraction and chromatic dispersion, which CSS
+# backdrop-filter cannot produce. Pinned to an exact commit so the material
+# cannot change under us. Windows-only by construction: the crate does not
+# compile elsewhere, and the CSS glass stays the fallback there.
+[target.'cfg(windows)'.dependencies]
+liquid-glass = { git = "https://github.com/alphamerics/liquid-glass.git", rev = "50ee08e5e80d41a89f87991e538207fa7d277258" }
+
 [dev-dependencies]
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }
 

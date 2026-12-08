@@ -5,6 +5,7 @@ resolver = "3"
 members = [
 	"apps/desktop/src-tauri",
 	"crates/git",
+	"crates/glass-broker",
 	"crates/runtime",
 	"crates/runtime-omp",
 	"crates/runtime-synthetic",

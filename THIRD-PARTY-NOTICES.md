@@ -3,11 +3,12 @@
 This repository includes third-party code and assets. Each entry records the
 upstream source, its license, and the commit or version it was taken from.
 
-| Source                                  | License    | Taken from                         | Included as                                              |
-| --------------------------------------- | ---------- | ---------------------------------- | -------------------------------------------------------- |
-| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `design-resources/craft/*` (0.8.0) | `docs/design/craft/*` — design craft rules, unmodified   |
-| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `skills/design/scripts/*` (0.8.0)  | `scripts/design-lint/*` — token lint tooling, unmodified |
-| Oh My Pi (`omp-rpc`)                    | MIT        | `sdk/rust/omp-rpc` @ `ade4d525`    | `crates/vendor/omp-rpc/` — official Rust RPC client      |
+| Source                                  | License    | Taken from                         | Included as                                                      |
+| --------------------------------------- | ---------- | ---------------------------------- | ---------------------------------------------------------------- |
+| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `design-resources/craft/*` (0.8.0) | `docs/design/craft/*` — design craft rules, unmodified           |
+| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `skills/design/scripts/*` (0.8.0)  | `scripts/design-lint/*` — token lint tooling, unmodified         |
+| Oh My Pi (`omp-rpc`)                    | MIT        | `sdk/rust/omp-rpc` @ `ade4d525`    | `crates/vendor/omp-rpc/` — official Rust RPC client              |
+| alphamerics `liquid-glass`              | MIT        | GitHub @ `50ee08e5`                | Cargo git dependency (Windows-only) — native D3D11 glass surface |
 
 Rules (see `CONTRIBUTING.md`):
 
@@ -24,6 +25,14 @@ Rules (see `CONTRIBUTING.md`):
   gated behind an `integration` feature (`tests/` do not compile upstream
   either: they reference `libc` without declaring it).
   The upstream MIT licence text is copied verbatim to `crates/vendor/omp-rpc/LICENSE`.
+- `alphamerics/liquid-glass` (MIT) is consumed as a Cargo **git dependency pinned
+  to an exact commit** (`50ee08e5e80d41a89f87991e538207fa7d277258`) rather than
+  vendored: the crate is 13 200 lines of Windows-only Win32/D3D11/HLSL code and
+  is still changing. It is declared under
+  `[target.'cfg(windows)'.dependencies]`, so it is never compiled on macOS or
+  Linux. `crates/glass-broker/` is our own trampoline binary that calls
+  `liquid_glass::broker::run()`; it is original code, not a copy of upstream.
+  See `docs/process/adr/0011-native-liquid-glass-surface.md`.
 - The design craft rules and lint tooling above are vendored under
   `docs/design/` and `scripts/design-lint/`; see `docs/design/ATTRIBUTION.md`.
   OKLCH support is added by our own wrapper `scripts/design-lint-oklch.mjs`,
