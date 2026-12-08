@@ -1314,3 +1314,10 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 - 真机验证：装 broker（`cargo build -p minds-glass-broker --release`，exe 需与 app 同目录）、`MINDS_NATIVE_GLASS=1 bun run tauri dev`，截图与参考图并排比对；确认透明无边框 overlay 的窗口配置改造（decorations:false + `--force-device-scale-factor=1`）。
 - 打包时 broker 的分发方式（externalBin / resources）。
 - M5 掠光与原生层联调。
+
+## 2026-12-08（午续）：会话目录文件监听（2.1 收尾）
+
+- 迁移计划 2.1「会话索引完整版（文件监听与缓存）」完成：索引缓存本来就有（mtime/size 未变不重读），这次补上**文件监听**。
+- Rust 侧新增 `session_watcher.rs`：notify 9 监听会话目录，事件去抖 300 ms，只上报「有变化」——具体变了什么是索引重扫时判断的事。监听失败（目录不存在、订阅失败）静默降级，列表仍可手动刷新。
+- setup 里启动监听并 emit `sessions-changed`；前端 `bridge/session-events.ts` 订阅，`SessionList` 收到后重载列表。浏览器预览不触插件（`isTauriHost` 守卫）。
+- 顺带核实：2.5 交互队列 UI 其实**早已实现**（`pendingRequests` 队列 + `QueueIndicator` + awaiting-input 阶段），迁移计划只是漏打勾，已补 ✅。
