@@ -7,6 +7,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./styles/theme.css": "./src/styles/theme.css",
+		"./styles/motion.css": "./src/styles/motion.css",
 		"./styles/glass.css": "./src/styles/glass.css"
 	},
 	"types": "./src/index.ts",
