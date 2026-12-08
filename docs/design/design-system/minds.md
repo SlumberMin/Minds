@@ -44,9 +44,6 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 | `--glass-edge-bright`          | `oklch(100% 0 0 / 0.6)`     | 玻璃顶边高光            |
 | `--glass-edge-dark`            | `oklch(0% 0 0 / 0.07)`      | 玻璃底边阴影            |
 | `--glass-specular`             | `oklch(100% 0 0 / 0.06)`    | 玻璃顶部镜面渐变        |
-| `--glass-blur-nav`             | `18px`                      | 导航层模糊半径          |
-| `--glass-blur-float`           | `28px`                      | 浮层模糊半径            |
-| `--glass-blur-modal`           | `36px`                      | 模态模糊半径            |
 | `--glass-shadow`               | `oklch(20% 0 0 / 0.1)`      | 玻璃投影                |
 | `--sidebar`                    | `oklch(0.975 0 0)`          | 侧栏表面                |
 | `--sidebar-foreground`         | `oklch(0.185 0 0)`          | 侧栏文字                |
@@ -80,6 +77,26 @@ Token 定义与用法见 [motion.md](../motion.md) §2；值在两套主题中�
 | `--motion-enter-y`          | `16px`                              | 面板/卡片入场最大纵向位移   |
 | `--motion-scale-press`      | `0.97`                              | 按压缩放                    |
 | `--motion-scale-modal-from` | `0.96`                              | 模态入场起始缩放            |
+
+## Materials
+
+三档材质（Liquid Glass / Standard / Smoke）的职责划分见
+[liquid-glass.md](../liquid-glass.md) §2；光学属性共用 `--glass-*`，此处只登记各档差异。
+
+| Token                        | Value                   | Use                        |
+| ---------------------------- | ----------------------- | -------------------------- |
+| `--mat-liquid-opacity-nav`   | `82%`                   | 导航层透光度               |
+| `--mat-liquid-opacity-float` | `70%`                   | 浮层透光度（更透，见内容） |
+| `--mat-liquid-saturation`    | `1.5`                   | 玻璃背后饱和度提升         |
+| `--mat-liquid-blur-nav`      | `18px`                  | 导航层模糊半径             |
+| `--mat-liquid-blur-float`    | `28px`                  | 浮层模糊半径               |
+| `--mat-smoke-opacity`        | `88%`                   | 模态层透光度               |
+| `--mat-smoke-saturation`     | `1.4`                   | 模态层饱和度               |
+| `--mat-smoke-blur`           | `36px`                  | 模态模糊半径               |
+| `--mat-smoke-scrim`          | `oklch(20% 0 0 / 0.24)` | 模态遮罩压暗               |
+| `--mat-standard-surface`     | `oklch(1 0 0)`          | 内容层表面                 |
+| `--mat-standard-border`      | `oklch(0.9 0 0)`        | 内容层描边                 |
+| `--mat-standard-shadow`      | `oklch(20% 0 0 / 0.06)` | 内容层投影                 |
 
 ## Fonts
 

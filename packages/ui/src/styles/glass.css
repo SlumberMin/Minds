@@ -52,35 +52,40 @@
 
 @supports (backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px)) {
 	:root:not([data-glass="classic"]) .glass-nav {
-		background: color-mix(in oklab, var(--surface-nav) 82%, transparent);
-		backdrop-filter: blur(var(--glass-blur-nav)) saturate(1.4);
-		-webkit-backdrop-filter: blur(var(--glass-blur-nav)) saturate(1.4);
+		background: color-mix(in oklab, var(--surface-nav) var(--mat-liquid-opacity-nav), transparent);
+		backdrop-filter: blur(var(--mat-liquid-blur-nav)) saturate(var(--mat-liquid-saturation));
+		-webkit-backdrop-filter: blur(var(--mat-liquid-blur-nav)) saturate(var(--mat-liquid-saturation));
 	}
 
 	:root:not([data-glass="classic"]) .glass-float {
-		background: color-mix(in oklab, var(--surface-float) 66%, transparent);
-		backdrop-filter: blur(var(--glass-blur-float)) saturate(1.6);
-		-webkit-backdrop-filter: blur(var(--glass-blur-float)) saturate(1.6);
+		background: color-mix(
+			in oklab,
+			var(--surface-float) var(--mat-liquid-opacity-float),
+			transparent
+		);
+		backdrop-filter: blur(var(--mat-liquid-blur-float)) saturate(var(--mat-liquid-saturation));
+		-webkit-backdrop-filter: blur(var(--mat-liquid-blur-float))
+			saturate(var(--mat-liquid-saturation));
 	}
 
 	:root:not([data-glass="classic"]) .glass-modal {
-		background: color-mix(in oklab, var(--surface-modal) 88%, transparent);
-		backdrop-filter: blur(var(--glass-blur-modal)) saturate(1.5);
-		-webkit-backdrop-filter: blur(var(--glass-blur-modal)) saturate(1.5);
+		background: color-mix(in oklab, var(--surface-modal) var(--mat-smoke-opacity), transparent);
+		backdrop-filter: blur(var(--mat-smoke-blur)) saturate(var(--mat-smoke-saturation));
+		-webkit-backdrop-filter: blur(var(--mat-smoke-blur)) saturate(var(--mat-smoke-saturation));
 	}
 
 	/* Strength is a user choice, not a hidden device heuristic: three steps
 	   between "barely there" and the full material. */
 	:root[data-glass-strength="subtle"] {
-		--glass-blur-nav: 10px;
-		--glass-blur-float: 14px;
-		--glass-blur-modal: 20px;
+		--mat-liquid-blur-nav: 10px;
+		--mat-liquid-blur-float: 14px;
+		--mat-smoke-blur: 20px;
 	}
 
 	:root[data-glass-strength="vivid"] {
-		--glass-blur-nav: 26px;
-		--glass-blur-float: 40px;
-		--glass-blur-modal: 52px;
+		--mat-liquid-blur-nav: 26px;
+		--mat-liquid-blur-float: 40px;
+		--mat-smoke-blur: 52px;
 	}
 }
 
