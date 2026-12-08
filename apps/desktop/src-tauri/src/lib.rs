@@ -4,6 +4,12 @@
 //! `docs/architecture/README.md`); this crate wires them to Tauri: windows,
 //! commands, events. Commands live in `commands/` and must stay this small.
 
+// Tauri and its platform crates legitimately pull in more than one major
+// version of several dependencies (windows-*, syn, thiserror, jiff). Those are
+// upstream choices, not something this shell can resolve locally; treating
+// them as errors would keep the whole crate out of the Rust gate.
+#![allow(clippy::multiple_crate_versions)]
+
 mod commands;
 mod glass_overlay;
 mod logging;

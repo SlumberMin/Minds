@@ -445,6 +445,32 @@ fn failure_notice(message: &str) -> EventBatch {
     }
 }
 
+/// One session index for the whole app.
+///
+/// Its cache is keyed by file size and mtime, so a second `refresh` costs a
+/// `read_dir` and a `stat` per session — but only if the instance survives.
+/// Every command used to build its own, which meant the cache was always cold and
+/// every command re-read every session file.
+pub struct SessionIndexState(pub Mutex<minds_runtime_omp::SessionIndex>);
+
+impl SessionIndexState {
+    pub fn new() -> Self {
+        Self(Mutex::new(minds_runtime_omp::SessionIndex::new()))
+    }
+
+    /// Run `action` against a refreshed index.
+    pub fn with_report<T>(&self, action: impl FnOnce(minds_runtime_omp::IndexReport) -> T) -> T {
+        let mut index = self.0.lock().expect("session index lock");
+        action(index.refresh_default())
+    }
+}
+
+impl Default for SessionIndexState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -667,31 +693,5 @@ mod tests {
                 Err(other) => panic!("unexpected error: {other:?}"),
             }
         }
-    }
-}
-
-/// One session index for the whole app.
-///
-/// Its cache is keyed by file size and mtime, so a second `refresh` costs a
-/// `read_dir` and a `stat` per session — but only if the instance survives.
-/// Every command used to build its own, which meant the cache was always cold and
-/// every command re-read every session file.
-pub struct SessionIndexState(pub Mutex<minds_runtime_omp::SessionIndex>);
-
-impl SessionIndexState {
-    pub fn new() -> Self {
-        Self(Mutex::new(minds_runtime_omp::SessionIndex::new()))
-    }
-
-    /// Run `action` against a refreshed index.
-    pub fn with_report<T>(&self, action: impl FnOnce(minds_runtime_omp::IndexReport) -> T) -> T {
-        let mut index = self.0.lock().expect("session index lock");
-        action(index.refresh_default())
-    }
-}
-
-impl Default for SessionIndexState {
-    fn default() -> Self {
-        Self::new()
     }
 }

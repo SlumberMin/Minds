@@ -114,10 +114,10 @@ mod tests {
     use minds_runtime::domain::{HostCommand, RuntimeDescriptor};
     use std::sync::mpsc::Receiver;
 
-    /// A stand-in adapter that records whether it was ever created.
+    /// A stand-in adapter. The factory counter records creation, so the probe
+    /// itself needs no state of its own.
     struct Probe {
         descriptor: RuntimeDescriptor,
-        created: Arc<Mutex<usize>>,
     }
 
     impl RuntimeAdapter for Probe {
@@ -147,7 +147,6 @@ mod tests {
             *counter.lock().expect("counter") += 1;
             Ok(Box::new(Probe {
                 descriptor: descriptor(),
-                created: Arc::clone(&counter),
             }) as Box<dyn RuntimeAdapter>)
         })
     }

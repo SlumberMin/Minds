@@ -218,54 +218,6 @@ fn redact_token(token: &str) -> Option<String> {
     None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn redacts_a_provider_key() {
-        let text = "request failed with sk-proj-abcdef123456 signed in";
-        assert!(redact(text).contains("<redacted>"));
-        assert!(!redact(text).contains("sk-proj-abcdef123456"));
-    }
-
-    #[test]
-    fn redacts_a_key_value_pair() {
-        assert_eq!(redact("api_key=abc123"), "api_key=<redacted>");
-        assert_eq!(
-            redact("Authorization: BearerXYZ"),
-            "authorization:<redacted> <redacted>"
-        );
-    }
-
-    #[test]
-    fn keeps_ordinary_text_untouched() {
-        let text = "no such option: --approval-mode";
-        assert_eq!(redact(text), text);
-    }
-
-    #[test]
-    fn keeps_a_path_untouched() {
-        // A path is long but contains separators, so it is not a key.
-        let text = "/home/user/.omp/agent/config.yml";
-        assert_eq!(redact(text), text);
-    }
-
-    #[test]
-    fn a_timestamp_is_iso_and_sorts() {
-        let stamp = timestamp();
-        assert!(stamp.ends_with('Z'));
-        assert_eq!(stamp.len(), 24, "{stamp}");
-        assert!(stamp.starts_with("20"), "{stamp}");
-    }
-
-    #[test]
-    fn civil_dates_match_known_values() {
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(18_993), (2022, 1, 1));
-    }
-}
-
 /// Bundle the log with the facts a bug report needs, into one text file.
 ///
 /// Deliberately a plain text file rather than a zip: the user can read it before
@@ -332,4 +284,52 @@ pub fn diagnostics_report() -> String {
         ),
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacts_a_provider_key() {
+        let text = "request failed with sk-proj-abcdef123456 signed in";
+        assert!(redact(text).contains("<redacted>"));
+        assert!(!redact(text).contains("sk-proj-abcdef123456"));
+    }
+
+    #[test]
+    fn redacts_a_key_value_pair() {
+        assert_eq!(redact("api_key=abc123"), "api_key=<redacted>");
+        assert_eq!(
+            redact("Authorization: BearerXYZ"),
+            "authorization:<redacted> <redacted>"
+        );
+    }
+
+    #[test]
+    fn keeps_ordinary_text_untouched() {
+        let text = "no such option: --approval-mode";
+        assert_eq!(redact(text), text);
+    }
+
+    #[test]
+    fn keeps_a_path_untouched() {
+        // A path is long but contains separators, so it is not a key.
+        let text = "/home/user/.omp/agent/config.yml";
+        assert_eq!(redact(text), text);
+    }
+
+    #[test]
+    fn a_timestamp_is_iso_and_sorts() {
+        let stamp = timestamp();
+        assert!(stamp.ends_with('Z'));
+        assert_eq!(stamp.len(), 24, "{stamp}");
+        assert!(stamp.starts_with("20"), "{stamp}");
+    }
+
+    #[test]
+    fn civil_dates_match_known_values() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(18_993), (2022, 1, 1));
+    }
 }

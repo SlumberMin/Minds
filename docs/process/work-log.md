@@ -1510,3 +1510,28 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 原生玻璃浮窗（需要 `MINDS_NATIVE_GLASS=1` 真机）、读屏验收、多显示器 / 混合 DPI、960–1920 宽度与固定场景截图回归。
 
 补记（同日）：在浏览器预览里跑了一遍 accessible name 审计 —— 对每个 `input / textarea / select` 与 `button / [role=button] / a[href]` 依次取 `aria-label`、`aria-labelledby`、`<label for>`、包裹 `<label>`、`title`、文本。覆盖对话主画布、5 种交互卡片（input / editor / ask / form / confirm）、设置 9 个分区（“权限”有 54 个按钮 38 个输入）、命令面板（19 行）、会话侧栏，无名控件 0 个；唯一没有名字的是 Composer 里 `class="hidden"` 的文件选择框，它由带 `aria-label` 的按钮触发，不进可访问性树。点击区尺寸仍然量不了 —— 预览没有可用视口，元素宽度被压到接近 0，高度因换行而虚高，这一条留给真机。
+
+## 2026-12-09（凌晨）：补交 P3–P4，并把 minds-desktop 纳入 Rust 门禁
+
+### 补交
+
+工作树里压着 P3–P4 的全部改动（121 个文件）尚未提交。先从头复核门禁全绿，再提交 `feb4655`。记录两个环境坑：
+
+- 本会话的 Bash 工具 PATH 没有 `cargo`（实际在 `/c/Users/Lie/.cargo/bin/cargo.exe`），`bun run check:all` 会误报 Rust 段失败。补 PATH 后通过。
+- pre-commit 里的 `xargs -0 bunx biome` 报 `environment is too large for exec`：罪魁是 16 KB 的 `CODEBUDDY_MCP_CONFIG`。提交前 `unset CODEBUDDY_MCP_CONFIG` 即可，不需要改 hook，也不能跳过 hook。
+
+### 门禁盲区收口
+
+`check:rust` 此前 `--exclude minds-desktop`，工作日志两次记下这个债。本批补齐：
+
+- 修掉 4 个真实告警：`warm_runtime.rs` 测试替身里从未读取的 `created` 字段（计数器在 factory 闭包里已经记录，字段纯多余）；`logging.rs` / `material.rs` / `session.rs` 三处 `mod tests` 之后的 item，全部把 tests 移到文件末尾，而不是用 allow 遮掉。
+- `multiple_crate_versions`（Tauri / WebView2 依赖树里 `windows-*` / `syn` / `thiserror` / `jiff` 各有多个大版本）不是本 shell 能决定的，在 `lib.rs` 与 `main.rs` 两个 crate root 各加一条带理由的 `#![allow(clippy::multiple_crate_versions)]`。
+- `package.json` 的 `fmt:rust` / `check:rust` / `test:rust` 不再排除 minds-desktop；`fmt:rust` 显式列出 package，避免 `cargo fmt --all` 动到必须逐字节一致的 vendored 客户端。
+
+### 一个避免重活的发现
+
+准备做 2.4「历史消息分页加载」时先查了 vendored 客户端：`client.rs:1032-1062` 的 `get_messages()` 在 protocol v2 下**已经**用 `GetMessagesPageCommand` 游标分页，含 total 一致性校验、cursor 重复检测，以及 `session_busy` / `stale_cursor` 回退到 `get_messages`。runtime 回放层再做一层分页属于重复造轮子。真正缺的是前端按需拉页：现有 `message-window.ts` 的「加载更早」只展开本地窗口，要接真正的 RPC 分页必须扩展领域契约，按 AGENTS 规则需先走 ADR。此路暂缓。
+
+### 门禁
+
+`bun run check:all` 全绿：typecheck、Biome 306 文件、vitest 43 文件 / 353 用例、design lint（0 violation、81/81 token、0 drift、60 对对比度 0 失败）、runtime-lock、arch 206 文件、workspace 全量 `cargo fmt --check` + `clippy -D warnings` + `cargo test`（含 minds-desktop 26 个单测）。

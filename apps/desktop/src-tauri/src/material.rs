@@ -94,26 +94,6 @@ pub fn apply(_window: &tauri::WebviewWindow) -> Applied {
     Applied::None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_level_has_a_readable_name() {
-        for level in [
-            Applied::Mica,
-            Applied::Acrylic,
-            Applied::Vibrancy,
-            Applied::None,
-        ] {
-            assert!(!level.as_str().is_empty());
-        }
-        // The fallback says what is actually happening, so a log line is honest
-        // about it rather than looking like a material was applied.
-        assert!(Applied::None.as_str().contains("css glass only"));
-    }
-}
-
 /// What the window got at startup, remembered for later queries.
 static APPLIED: std::sync::Mutex<Option<Applied>> = std::sync::Mutex::new(None);
 
@@ -136,5 +116,25 @@ pub fn info(applied: Applied) -> MaterialInfo {
     MaterialInfo {
         level: applied.as_str().to_string(),
         native: applied != Applied::None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_level_has_a_readable_name() {
+        for level in [
+            Applied::Mica,
+            Applied::Acrylic,
+            Applied::Vibrancy,
+            Applied::None,
+        ] {
+            assert!(!level.as_str().is_empty());
+        }
+        // The fallback says what is actually happening, so a log line is honest
+        // about it rather than looking like a material was applied.
+        assert!(Applied::None.as_str().contains("css glass only"));
     }
 }
