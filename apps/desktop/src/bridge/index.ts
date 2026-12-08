@@ -59,6 +59,7 @@ export {
 	type SessionStatsDto,
 	sessionStats,
 } from "./runtime-query";
+export { onSessionsChanged, SESSIONS_CHANGED } from "./session-events";
 export {
 	type BranchNode,
 	type BranchTree,

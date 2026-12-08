@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect } from "react";
 import type { SessionSummaryDto } from "../../../bridge";
+import { onSessionsChanged } from "../../../bridge/session-events";
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { cwdLabel, formatSessionTime, useSessionListStore } from "../model/session-list-store";
 
@@ -32,6 +33,27 @@ export function SessionList({ activeId, onOpen }: SessionListProps) {
 	useEffect(() => {
 		void load();
 	}, [load, activeSessionId]);
+
+	// The runtime writes the session files, so the list cannot know about a new
+	// conversation by itself. The shell watches the directory and says
+	// "something changed"; the index decides what that means.
+	useEffect(() => {
+		let unlisten: (() => void) | null = null;
+		let disposed = false;
+		void onSessionsChanged(() => {
+			void load();
+		}).then((stop) => {
+			if (disposed) {
+				stop?.();
+				return;
+			}
+			unlisten = stop;
+		});
+		return () => {
+			disposed = true;
+			unlisten?.();
+		};
+	}, [load]);
 
 	if (phase === "loading" || phase === "idle") {
 		return (
