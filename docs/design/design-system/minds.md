@@ -57,6 +57,30 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 | `--sidebar-border`             | `oklch(0.9 0 0)`            | 侧栏描边                |
 | `--sidebar-ring`               | `oklch(0.55 0 0)`           | 侧栏焦点环              |
 
+## Motion
+
+Token 定义与用法见 [motion.md](../motion.md) §2；值在两套主题中一致，仅声明于 `:root`。
+
+| Token                       | Value                               | Use                         |
+| --------------------------- | ----------------------------------- | --------------------------- |
+| `--motion-instant`          | `100ms`                             | 状态色变、tooltip、按压反馈 |
+| `--motion-fast`             | `160ms`                             | hover/焦点过渡、图标形变    |
+| `--motion-normal`           | `240ms`                             | 面板展开、popover、开关滑块 |
+| `--motion-slow`             | `360ms`                             | 模态、sheet、命令面板       |
+| `--motion-emergent`         | `600ms`                             | 仅限首次向导等一次性引导    |
+| `--ease-standard`           | `cubic-bezier(0.2, 0, 0, 1)`        | 默认出入场                  |
+| `--ease-decelerate`         | `cubic-bezier(0.25, 1, 0.5, 1)`     | 元素进入视野                |
+| `--ease-accelerate`         | `cubic-bezier(0.4, 0, 1, 1)`        | 元素离开视野                |
+| `--ease-spring`             | `cubic-bezier(0.34, 1.56, 0.64, 1)` | 小控件过冲（≤32px 元素）    |
+| `--ease-emphasized`         | `cubic-bezier(0.3, 0, 0.3, 1.2)`    | 中等面板轻弹性              |
+| `--spring-snappy`           | `500 / 30`（stiffness/damping）     | WAAPI/原生层：开关类        |
+| `--spring-soft`             | `260 / 24`                          | WAAPI/原生层：面板类        |
+| `--spring-bouncy`           | `400 / 18`                          | WAAPI/原生层：庆祝类        |
+| `--motion-rise`             | `8px`                               | hover 抬升、菜单入场位移    |
+| `--motion-enter-y`          | `16px`                              | 面板/卡片入场最大纵向位移   |
+| `--motion-scale-press`      | `0.97`                              | 按压缩放                    |
+| `--motion-scale-modal-from` | `0.96`                              | 模态入场起始缩放            |
+
 ## Fonts
 
 | Token         | Value                                                                                         | Use      |

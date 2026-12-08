@@ -60,7 +60,7 @@ export function checkTokenDrift(options = {}) {
 	const system = parseDesignSystem(expandOk(readFileSync(systemPath, "utf8")), systemPath);
 
 	const documented = new Map(
-		[...system.colors, ...system.fonts, ...system.radii]
+		[...system.colors, ...system.fonts, ...system.radii, ...system.motion]
 			.filter((entry) => isCompared(entry.token))
 			.map((entry) => [entry.token, entry.value]),
 	);

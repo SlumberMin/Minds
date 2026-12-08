@@ -199,13 +199,14 @@ export function lengthPx(token) {
 
 // ---------------------------------------------------------------- design-system file
 
-export const SECTIONS = ['colors', 'fonts', 'spacing', 'radii'];
+export const SECTIONS = ['colors', 'fonts', 'spacing', 'radii', 'motion'];
 
 const SECTION_ALIASES = {
   colors: /^(colou?rs?|palette)\b/i,
   fonts: /^(fonts?|typography|type|font families)\b/i,
   spacing: /^(spacing|space|spaces)\b/i,
   radii: /^(radii|radius|corner radii|border radius)\b/i,
+  motion: /^(motion|animations?|easings?|springs?)\b/i,
 };
 
 function unquoteCell(cell) {
@@ -223,7 +224,7 @@ function tableCells(line) {
  * of token -> value or a list of { token, value, use }.
  */
 export function parseDesignSystem(text, path = '') {
-  const system = { name: '', colors: [], fonts: [], spacing: [], radii: [], usage: '' };
+  const system = { name: '', colors: [], fonts: [], spacing: [], radii: [], motion: [], usage: '' };
   const trimmed = text.trim();
   if (path.toLowerCase().endsWith('.json') || trimmed.startsWith('{')) {
     const data = JSON.parse(trimmed);
