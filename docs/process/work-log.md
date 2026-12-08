@@ -1249,3 +1249,23 @@ OK`、选项 `["Approve", "Approve write for this session", "Deny"]`，超时后
 
 - 设计会话恢复时最容易走偏的方向是「Rust 加 rebind 命令」——先核实事件流的传输语义
   （广播 vs 绑定）再动手，这一步省掉了整个 rebind 设计。
+
+
+## 2026-12-08（午）：Motion Design System（M1 批次）
+
+### 完成
+
+- **规范落盘**：docs/design/motion.md——6 原则（动效有目的/物理感来自 spring/位移小时间短/只动合成层/token 集中/系统偏好优先）、18 个 motion token（duration 五档 + easing 五曲线 + spring 三组 WAAPI 参数 + 位移缩放四值）、按组件的微交互规范（基础控件/容器浮层/列表会话/反馈四节）、与 Liquid Glass 的交界约定（掠光归 glass token、材质切换不动画）、排除清单（光标拖尾/粒子/极光/霓虹/故障字效等 12 条炫技类禁入）、M1-M5 落地批次。
+- **token 进 theme.css**：18 个 --motion-*/--ease-*/--spring-* 落 :root，两主题一致。
+- **复合动效基础设施**：packages/ui/src/styles/motion.css——入场 fade+rise、交错入场（30ms 步进上限 8 项）、modal 入出场（入 slow 出 fast）、骨架扫光（1.4s 匀速无 spinner）、错误抖动（±4px 单次）、勾选描边（stroke-dashoffset）。全部只动 transform/opacity/filter，reduced-motion 下收 1ms 直达终态。已在 styles/index.css 挂载。
+- **design-lint 扩展**：SECTIONS 加 motion 组，check-token-drift.mjs 合并处补 system.motion——漂移门禁现在覆盖 motion token（本条先加 token 被 EXIT 1 拦下，机制按设计生效）。
+
+### 研究
+
+- ui-moments（guanmo-ai，MIT）：144 个精选交互图鉴，参数可调、HTML/JSX 可导出，M2-M4 实现时按需取参数原型。
+- uiskills.design/zh/effects：六类 200+ 效果词典，从中筛出产品级条目（Hover Glare/Skeleton Shimmer/Error Shake/Animated Checkmark/Staggered Reveal/Sliding Tab Indicator/Hover Reveal Actions），其余进排除清单。
+
+### 下一步
+
+- M2：基础控件动效落地（按钮按压/开关 spring/输入边缘光/勾选描边），随组件逐个接。
+- M5 掠光与边缘高光跟 ADR-0010 第四阶段（原生渲染）一起做。
