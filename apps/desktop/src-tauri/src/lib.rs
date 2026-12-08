@@ -197,6 +197,7 @@ pub fn run() {
             commands::runtime::window_material,
             commands::runtime::diagnostics_report,
             commands::runtime::save_diagnostics,
+            commands::runtime::run_hooks,
             commands::runtime_download::download_runtime,
             commands::runtime_download::downloaded_runtime_path,
             commands::runtime_download::pinned_runtime_version,

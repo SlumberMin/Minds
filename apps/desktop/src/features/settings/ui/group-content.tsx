@@ -5,6 +5,7 @@ import { AppearanceSection } from "./appearance-section";
 import { ApprovalSection } from "./approval-section";
 import { DiagnosticsSection } from "./diagnostics-section";
 import { GeneralSection } from "./general-section";
+import { HooksSection } from "./hooks-section";
 import { LoginSection } from "./login-section";
 import { McpSection } from "./mcp-section";
 import { ModelsSection } from "./models-section";
@@ -51,6 +52,7 @@ export function GroupContent({
 				<>
 					<ApprovalSection runtimeConfig={approvalConfig} />
 					<PathRulesSection />
+					<HooksSection />
 				</>
 			)}
 			{group === "diagnostics" && <DiagnosticsSection />}

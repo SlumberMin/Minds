@@ -1535,3 +1535,32 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 ### 门禁
 
 `bun run check:all` 全绿：typecheck、Biome 306 文件、vitest 43 文件 / 353 用例、design lint（0 violation、81/81 token、0 drift、60 对对比度 0 失败）、runtime-lock、arch 206 文件、workspace 全量 `cargo fmt --check` + `clippy -D warnings` + `cargo test`（含 minds-desktop 26 个单测）。
+
+## 2026-12-09（凌晨续）：4.9 生命周期 hooks + 4.8 强制
+
+### 范围决策
+
+- 只做 `command` hook 与七个 Minds 真能产生的事件（SessionStart / UserPromptSubmit / PreToolUse / PostToolUse / PermissionRequest / Stop / SessionEnd）。`prompt` / `agent` / `http` 需要本宿主没有的 LLM 或网络面；Claude 注册表里其余 26 个事件在 `RuntimeEvent` 里没有对应生产者，配了就是死配置。
+- exit 2 逐事件语义照抄实测表（`claude-code.md` §4.4）：只有 UserPromptSubmit / PreToolUse / PermissionRequest / Stop 阻断；PostToolUse 的 2 是给模型的反馈，不能阻断一个已经跑完的工具。其他非零码只给用户看，不阻断。
+- 硬边界：**hook 只能收紧**。deny 时禁用审批卡的第一个（主 / 批准）选项，其余拒绝选项保留；不自动批准、不替用户放行，也不偷偷收紧到"自动拒绝"。
+
+### 落地
+
+- `crates/runtime/src/hooks.rs`：`HookSpec` / `HookEvent` / `HookInput` / `HookVerdict` / `HookReport`；`interpret` 为纯函数（9 个单测覆盖逐事件 exit 码、JSON 的 `permissionDecision`、超时、matcher），`run_hooks` 负责 shell 执行、默认 10 秒超时、deny 短路与 `statusMessage` 透传。
+- Tauri 命令 `run_hooks` + `bridge/hooks.ts`（IPC 边界严格解析；非 Tauri 预览降级为空报告，不阻断 UI）。设置页"权限"组新增钩子分区，配置存 localStorage，一条坏数据整表丢弃。
+- 审批卡在作答前跑 `PermissionRequest` hooks：路径规则 deny **或** hook deny 都禁用批准项；等待期间显示 `statusMessage`（07 F9），避免慢脚本看起来像卡死。
+- 测试：Rust 9 单测（含真实 shell 的短路探针）+ 4 个 store 用例；渲染测试从"两个选项都在"改为断言批准按钮 `disabled`、拒绝按钮仍可用。
+
+### 踩坑
+
+- `Command::new(&spec.command)` 把整串当可执行路径，带参数的 hook 命令会 spawn 失败；改为按平台走 `cmd /C` / `sh -c`。
+- Windows `cmd` 下 `echo {"json":"..."}` 的引号不可靠，执行探针改用 `exit /B 2` + stderr；中文 stderr 经 `from_utf8_lossy` 会乱码，脚本应输出 ASCII JSON 或英文。
+- 第一批两个失败是测试对 shell 的假设错误而非实现问题；打印真实裁决后修正，没有靠放宽断言蒙混。
+
+### 未验证
+
+真实 Tauri 宿主下脚本端到端（预览无 shell，`runHooks` 走降级分支）、真实 OMP 往返的放行/拒绝、读屏与多显示器。
+
+### 门禁
+
+`bun run check:all` 全绿：vitest 44 文件 / 357 用例、design lint（0 violation、81/81 token、60 对对比度 0 失败）、arch 210 文件、Rust 72 + 4 + minds-desktop 26 用例、workspace 全量 clippy。

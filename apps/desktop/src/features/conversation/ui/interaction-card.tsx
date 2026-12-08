@@ -1,5 +1,7 @@
 import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
 import { useCallback, useEffect, useState } from "react";
+import { runHooks } from "../../../bridge";
+import { useHooksStore } from "../../settings/model/hooks-store";
 import { DECISION_LABEL, effectiveDecision, evaluate } from "../../settings/model/path-rules";
 import { usePathRulesStore } from "../../settings/model/path-rules-store";
 import { savedApprovalMode } from "../../setup/model/wizard-store";
@@ -177,10 +179,47 @@ function ApprovalBody({
 	const ruleSet = usePathRulesStore((state) => state.set);
 	const matchOptions = usePathRulesStore((state) => state.matchOptions);
 	const ensureLoaded = usePathRulesStore((state) => state.ensureLoaded);
+	const hooks = useHooksStore((state) => state.hooks);
+	const ensureHooksLoaded = useHooksStore((state) => state.ensureLoaded);
+	const [hookVerdict, setHookVerdict] = useState<{ blocked: boolean; reason: string | null }>({
+		blocked: false,
+		reason: null,
+	});
+	const [checking, setChecking] = useState(false);
 
 	useEffect(() => {
 		void ensureLoaded();
-	}, [ensureLoaded]);
+		ensureHooksLoaded();
+	}, [ensureLoaded, ensureHooksLoaded]);
+
+	// Hooks run before the answer is offered. Until they finish, every choice
+	// is disabled so the user cannot approve something a hook is about to deny.
+	useEffect(() => {
+		let cancelled = false;
+		setChecking(true);
+		void runHooks(hooks, {
+			event: "permission-request",
+			tool: request.tool,
+			callId: request.callId ?? undefined,
+			paths: request.paths.map((entry) => ({ access: entry.access, path: entry.path })),
+		}).then((report) => {
+			if (cancelled) return;
+			const first = report.verdicts.find((verdict) => verdict.decision === "deny");
+			setHookVerdict({ blocked: report.blocked, reason: first?.reason ?? null });
+			setChecking(false);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [hooks, request.callId, request.paths, request.tool]);
+
+	// Shown while the hook process runs, so a slow script reads as deliberate
+	// work instead of a frozen card (research 07 F9).
+	const hookStatus = hooks.find(
+		(hook) =>
+			hook.event === "permission-request" &&
+			(!hook.matcher || hook.matcher === "*" || hook.matcher.split("|").includes(request.tool)),
+	)?.statusMessage;
 
 	// What the user's own table says about each path the runtime named. It is
 	// annotation only: OMP decides whether it asks, and Minds neither approves
@@ -191,7 +230,8 @@ function ApprovalBody({
 		const { decision, rule } = evaluate(ruleSet, entry.path, entry.access, matchOptions);
 		return { entry, rule, decision: effectiveDecision(mode, entry.access, decision) };
 	});
-	const denied = verdicts.some((verdict) => verdict?.decision === "deny");
+	const pathDenied = verdicts.some((verdict) => verdict?.decision === "deny");
+	const denied = pathDenied || hookVerdict.blocked;
 
 	return (
 		<>
@@ -199,6 +239,11 @@ function ApprovalBody({
 				工具 <span className="font-mono">{request.tool}</span>
 				{request.confidence === "partial" && "（未能确认是哪个工具调用）"}
 			</p>
+			{checking && hookStatus && (
+				<p role="status" className="mt-1 text-2xs text-muted-foreground">
+					{hookStatus}
+				</p>
+			)}
 			{request.paths.length > 0 && (
 				<ul className="mt-2 space-y-0.5">
 					{request.paths.map((path, index) => {
@@ -228,7 +273,9 @@ function ApprovalBody({
 			)}
 			{denied && (
 				<p role="note" className="mt-2 text-2xs text-destructive">
-					你的路径规则拒绝其中至少一条。AI 引擎仍然会等你选择，Minds 不会替你决定。
+					{pathDenied ? "你的路径规则拒绝其中至少一条。" : "钩子拒绝了这个操作。"}
+					批准选项已禁用；AI 引擎仍在等你选择，Minds 不会替你放行。
+					{hookVerdict.reason ? ` 原因：${hookVerdict.reason}` : ""}
 				</p>
 			)}
 			<div className="mt-3 flex flex-wrap items-center gap-2">
@@ -236,8 +283,9 @@ function ApprovalBody({
 					<button
 						key={choice.id}
 						type="button"
-						disabled={busy}
-						// The runtime's first choice is the primary affordance.
+						disabled={busy || checking || (denied && index === 0)}
+						// The runtime's first choice is the primary affordance, so that is
+						// the one a deny disables; refusal choices stay live.
 						className={
 							index === 0
 								? "rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"

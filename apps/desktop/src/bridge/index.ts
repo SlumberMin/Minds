@@ -17,6 +17,18 @@ export {
 	type RepositoryState,
 } from "./git";
 export { dismissGlassOverlay, glassOverlayAvailable, openGlassOverlay } from "./glass";
+export {
+	HOOK_EVENTS,
+	type HookDecision,
+	type HookEvent,
+	type HookInput,
+	type HookPath,
+	type HookReport,
+	type HookSpec,
+	type HookVerdict,
+	parseHookReport,
+	runHooks,
+} from "./hooks";
 export { isTauriHost } from "./host";
 export {
 	type McpServer,

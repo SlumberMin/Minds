@@ -151,8 +151,8 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 | 4.5  | ✅ Agent 管理：文件定义发现 + 启停（设置页已接入）                   | 用户/项目 `*.md` + `task.disabledAgents`，真实 OMP 探针已过                   |
 | 4.6  | ✅ 工具权限策略可视化                                                | OMP `approval-mode.md`                                                        |
 | 4.7  | ✅ 用量图表：单色构成条 + 每回合趋势（对话面板）                     | 逐回合 `UsageReport` 累积 + CSS 图案；未接 RPC、未引 ECharts，理由见 work-log |
-| 4.8  | 🚧 路径级三态规则表（模型 + 设置页 + 持久化 + 标注已落；强制待 4.9） | [07](../research/07-mechanisms-to-adopt.md) C1（WorkBuddy 做法）              |
-| 4.9  | 生命周期 hooks（事件 → 脚本 → JSON 裁决）                            | [07](../research/07-mechanisms-to-adopt.md) C4                                |
+| 4.8  | ✅ 路径级三态规则表（模型 + 设置页 + 持久化 + 标注 + 批准项强制）     | [07](../research/07-mechanisms-to-adopt.md) C1（WorkBuddy 做法）              |
+| 4.9  | ✅ 生命周期 hooks（事件 → 脚本 → JSON 裁决；command 类型 7 事件）     | [07](../research/07-mechanisms-to-adopt.md) C4 / F9 / F10                     |
 | 4.10 | 技能渐进披露与技能自生产                                             | [07](../research/07-mechanisms-to-adopt.md) A1 / A4 / F3                      |
 
 ## 7. Phase 5 · 自动化与多 Runtime

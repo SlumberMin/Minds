@@ -93,3 +93,16 @@ pub fn save_diagnostics(directory: String) -> Result<String, String> {
         .map_err(|error| error.to_string())?;
     Ok(path.display().to_string())
 }
+
+/// Run the configured lifecycle hooks for one event.
+///
+/// The renderer owns the spec list (its own storage, never `~/.omp`); this
+/// command only executes it. A missing script, a timeout or any other failure
+/// is reported but never tightens permissions — only an explicit deny does.
+#[tauri::command]
+pub fn run_hooks(
+    hooks: Vec<minds_runtime::hooks::HookSpec>,
+    input: minds_runtime::hooks::HookInput,
+) -> minds_runtime::hooks::HookReport {
+    minds_runtime::hooks::run_hooks(&hooks, &input)
+}
