@@ -1888,3 +1888,7 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 根目录受版本控制的文件都是各工具要求放在根部的配置（Cargo、Bun、Biome、Vitest、Tauri、Git），保持不动。删除已忽略的临时目录 `.tmp`、`.probe`。
 - 文档：`docs/quick-start.md` 移到 `docs/guide/quick-start.md`，`docs/` 根下只留索引；`design/ATTRIBUTION.md` 改为小写 `attribution.md`，与其余文档的短横线小写命名一致。README 与 docs 索引链接已同步。
 - 桌面新增快捷方式「Minds 项目」，指向本地仓库目录。
+
+## 2026-12-09：修复分段控件看不出选中与悬停
+
+- 用户反馈外观设置里的主题、材质、玻璃程度看不出选中项、悬停没反应。原因：`minds-segment` / `minds-segmented` 样式此前追加失败，从未进入 `motion.css`，按钮只剩纯文字。已补上：凹陷轨道、选中项凸起白色胶囊加粗、悬停浅底、键盘焦点环、按下回弹、禁用变淡。构建产物已确认包含该样式。
