@@ -441,15 +441,15 @@
 		box-shadow var(--motion-fast) var(--ease-standard),
 		scale var(--motion-normal) var(--ease-spring);
 }
-.minds-segment:hover:not(:disabled) {
+.minds-segmented .minds-segment:hover:not(:disabled) {
 	background: color-mix(in oklab, var(--foreground) 8%, transparent);
 	color: var(--foreground);
 }
-.minds-segment:focus-visible {
+.minds-segmented .minds-segment:focus-visible {
 	outline: 2px solid var(--ring);
 	outline-offset: 2px;
 }
-.minds-segment[aria-pressed="true"] {
+.minds-segmented .minds-segment[aria-pressed="true"] {
 	background: var(--card);
 	color: var(--foreground);
 	font-weight: 600;
@@ -458,10 +458,10 @@
 		0 1px 2px var(--glass-shadow),
 		0 4px 12px color-mix(in oklab, var(--glass-shadow) 60%, transparent);
 }
-.minds-segment:active:not(:disabled) {
+.minds-segmented .minds-segment:active:not(:disabled) {
 	scale: 0.95;
 }
-.minds-segment:disabled {
+.minds-segmented .minds-segment:disabled {
 	cursor: default;
 	opacity: 0.4;
 }
