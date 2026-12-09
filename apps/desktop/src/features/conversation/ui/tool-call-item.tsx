@@ -1,6 +1,7 @@
 import type { JsonValue } from "@minds/runtime-contract";
 import { ChevronRight } from "lucide-react";
 import { memo } from "react";
+import { useContextMenu } from "../../../components/context-menu";
 import type { ToolCallEntry } from "../model/tool-call-state";
 import { toolPaths } from "../model/tool-target";
 import { CopyButton } from "./copy-button";
@@ -25,10 +26,35 @@ interface ToolCallItemProps {
  */
 export const ToolCallItem = memo(function ToolCallItem({ call, onOpenPath }: ToolCallItemProps) {
 	const paths = toolPaths(call.input);
+	const menu = useContextMenu();
+	const first = paths[0];
 
 	return (
 		<details className="group rounded-lg border border-border bg-card/60">
-			<summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5">
+			{menu.element}
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the details toggle (focusable); the menu is a pointer and Shift+F10 shortcut */}
+			<summary
+				className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5"
+				onContextMenu={(event) =>
+					menu.openAt(event, [
+						{
+							label: "复制输出",
+							disabled: call.output === "",
+							run: () => void navigator.clipboard?.writeText(call.output),
+						},
+						{
+							label: "查看文件",
+							disabled: !first || !onOpenPath,
+							run: () => first && onOpenPath?.(first, "file"),
+						},
+						{
+							label: "查看 Diff",
+							disabled: !first || !onOpenPath,
+							run: () => first && onOpenPath?.(first, "diff"),
+						},
+					])
+				}
+			>
 				{/* The native marker is suppressed, so the affordance has to be
 				    drawn: without it the row looks like a plain line and nobody
 				    discovers that the output is one click away. */}

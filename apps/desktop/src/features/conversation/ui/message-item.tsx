@@ -1,4 +1,5 @@
 import { memo, useMemo, useRef } from "react";
+import { useContextMenu } from "../../../components/context-menu";
 import type { ConversationMessage } from "../model/conversation-state";
 import { parseMarkdownBlocks } from "../model/markdown-blocks";
 import type { StreamingMarkdownSegments } from "../model/markdown-model";
@@ -80,9 +81,21 @@ export const MessageItem = memo(function MessageItem({
 	const isSystem = message.role === "system";
 	const streaming = message.status === "streaming";
 	const label = isUser ? "你的消息" : isSystem ? "系统消息" : "助手的消息";
+	const menu = useContextMenu();
 
 	return (
-		<article aria-label={label} className="group flex flex-col gap-1">
+		<article
+			aria-label={label}
+			className="group flex flex-col gap-1"
+			onContextMenu={(event) => {
+				// Selected text keeps the WebView's own copy menu.
+				if (window.getSelection()?.toString()) return;
+				menu.openAt(event, [
+					{ label: "复制消息", run: () => void navigator.clipboard?.writeText(message.text) },
+				]);
+			}}
+		>
+			{menu.element}
 			{isSystem && (
 				<div className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
 					系统
