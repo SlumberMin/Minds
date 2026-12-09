@@ -69,7 +69,7 @@ export function WorkbenchStart({
 						{workspaceName ?? "工作台"}
 					</span>
 				</div>
-				<h1>开始一个任务</h1>
+				<h1>{workspaceName ? "继续这个项目" : recent ? "回到最近的项目" : "先打开一个项目"}</h1>
 				<p>
 					{workspaceName
 						? "描述你想完成的事，或从下面选一个起点。"
@@ -122,7 +122,7 @@ export function WorkbenchStart({
 				</p>
 			)}
 			{workspaceName && cwd && (
-				<section className="workbench-starters" aria-label="任务建议">
+				<section className="workbench-starters workbench-starters-compact" aria-label="任务建议">
 					{TASKS.map(({ icon: Icon, label, hint, draft }) => (
 						<button key={label} type="button" onClick={() => insertPrompt(draft)}>
 							<Icon size={17} strokeWidth={1.65} aria-hidden="true" />

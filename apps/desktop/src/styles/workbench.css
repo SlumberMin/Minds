@@ -378,3 +378,20 @@
 		transition: none;
 	}
 }
+
+/* §25.8: one primary action per state. The heading names that action at a
+   reading size instead of a 49px banner, and the starters become a compact
+   secondary row. */
+.workbench-shell .workbench-intro h1 {
+	font-size: 22px;
+	letter-spacing: -0.02em;
+}
+.workbench-shell .workbench-starters-compact button {
+	min-height: 36px;
+	box-shadow: none;
+	background: transparent;
+	border: 1px solid var(--border);
+}
+.workbench-shell .workbench-starters-compact small {
+	display: none;
+}
