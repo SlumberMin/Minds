@@ -1869,3 +1869,5 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 打包：native glass 默认开启，但 broker 此前不进安装包。新增 `tauri.windows.conf.json`（Tauri 仅在 Windows 合并）把 `minds-glass-broker.exe` 作为资源放到 exe 同目录（上游首个查找位置）；release 工作流在 Windows 先构建 broker；本地新增 `bun run package:win`。
 - 新增 `docs/quick-start.md`：安装、首次打开四步、一条任务、排错、自行打包。
 - 门禁：`bun run check`（383 用例、arch 0）通过。
+
+- 修正：broker 的二进制名是 `glass-broker.exe`（包名 minds-glass-broker），资源与工作流改用实际文件名。本机 `bun run package:win` 成功产出 MSI（7.74 MiB）与 NSIS（5.88 MiB）。
