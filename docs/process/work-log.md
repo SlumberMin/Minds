@@ -1688,3 +1688,11 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 落地：`tauri.conf.json` 关闭系统边框；`capabilities/default.json` 增加最小化 / 最大化切换 / 关闭 / 拖动与 `snap-layout:default`；`bridge/window.ts` 新增 `windowControl`；新增 `components/window-controls.tsx`（最大化按钮 id `window-maximize`），挂在顶栏最右；工具栏已有 `data-tauri-drag-region`，负责拖动与双击最大化。样式只用主题 token。
 - 未验证（必须真机）：Snap Layout 弹层、边缘缩放、Alt+Space 系统菜单、浅色 / 深色、高 DPI、最小窗口尺寸下按钮不被挤出。
 - 门禁：`bun run check`（379 用例、design lint 0、arch 0）、`check:rust` 通过。
+
+## 2026-12-09：迁移计划收口（2.4 / 2.6 / 2.7 / 3.3 / 3.5）
+
+- 核对后标记已完成：2.4 历史分页（vendored 客户端在协议 v2 下走 `get_messages_page`）、2.6 审批模式选择与顶栏徽标、2.7 预热进程与 `get_session_lease` 并存保护、3.3 差异按 git 统一格式展示。
+- 3.5 新增「放弃改动」：`minds_git::discard` 只处理已跟踪文件（`ls-files --error-unmatch` 预检，未跟踪文件拒绝而非删除）；宿主 `git_discard` 先把每个文件当前内容记成 checkpoint，可从文件历史撤销；Git 面板未暂存行加「放弃」按钮并二次确认。分支切换仍待做。
+- 测试：真实 git 录入测试 1 例（含 Windows `core.autocrlf` 换行容差）。
+- GitHub 工单 #1–#10 已全部关闭，真机验收项保留在各自「未验证」。
+- 门禁：`bun run check`（379 用例、design 0、arch 0）、`check:rust`、`live_write` 4 例通过。

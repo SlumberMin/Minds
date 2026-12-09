@@ -194,3 +194,15 @@ export async function gitCommit(workspaceId: string, message: string): Promise<s
 	if (typeof raw !== "string") throw new Error("git commit: expected a summary line");
 	return raw;
 }
+
+/**
+ * Throw away unstaged edits to tracked files. The host snapshots each file
+ * first, so the discard can be undone from the file's history.
+ */
+export async function gitDiscard(workspaceId: string, paths: string[]): Promise<void> {
+	try {
+		await invoke("git_discard", { workspaceId, paths });
+	} catch (error) {
+		throw toError(error);
+	}
+}

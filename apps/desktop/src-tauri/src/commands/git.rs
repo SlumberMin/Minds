@@ -56,6 +56,31 @@ pub fn git_unstage(
     minds_git::unstage(&root, &paths).map_err(GitRpcError::from)
 }
 
+/// Discard unstaged edits to tracked files. Each file's current contents are
+/// recorded as a checkpoint first, so the discard itself can be undone from
+/// the file's history.
+#[tauri::command]
+pub fn git_discard(
+    app: tauri::AppHandle,
+    workspaces: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    paths: Vec<String>,
+) -> Result<(), GitRpcError> {
+    use tauri::Manager;
+    let root = workspace_root(&workspaces, &workspace_id)?;
+    if let Ok(directory) = app.path().app_data_dir() {
+        let store =
+            minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+        let key = root.to_string_lossy().into_owned();
+        for path in &paths {
+            if let Ok(contents) = std::fs::read(root.join(path)) {
+                let _ = store.record(&key, path, &contents);
+            }
+        }
+    }
+    minds_git::discard(&root, &paths).map_err(GitRpcError::from)
+}
+
 /// Commit the staged changes; returns `"<short-hash> <subject>"`.
 ///
 /// The message comes from the user's input, never generated here — a commit

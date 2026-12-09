@@ -43,6 +43,7 @@ export {
 	type GitWorktree,
 	gitCommit,
 	gitDiff,
+	gitDiscard,
 	gitStage,
 	gitStatus,
 	gitUnstage,

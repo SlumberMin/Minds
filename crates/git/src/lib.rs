@@ -542,6 +542,24 @@ pub fn unstage(directory: &Path, paths: &[String]) -> Result<(), GitError> {
     run(directory, &args).map(|_| ())
 }
 
+/// Throw away unstaged edits to tracked files: the worktree goes back to the
+/// index. Untracked files are refused rather than deleted — removing a file the
+/// repository never knew about is not recoverable from git, so it is left to
+/// the user. The caller is expected to snapshot contents first.
+pub fn discard(directory: &Path, paths: &[String]) -> Result<(), GitError> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let prefix = workspace_prefix(directory);
+    let pathspecs: Vec<String> = paths.iter().map(|path| format!("{prefix}{path}")).collect();
+    let mut check: Vec<&str> = vec!["ls-files", "--error-unmatch", "--"];
+    check.extend(pathspecs.iter().map(String::as_str));
+    run(directory, &check).map_err(|_| GitError::Command("只能放弃已跟踪文件的改动".into()))?;
+    let mut args: Vec<&str> = vec!["checkout", "--"];
+    args.extend(pathspecs.iter().map(String::as_str));
+    run(directory, &args).map(|_| ())
+}
+
 /// Commit the staged changes with the given message.
 ///
 /// Returns `"<short-hash> <subject>"` of the new commit — the one line the UI

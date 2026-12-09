@@ -91,3 +91,19 @@ fn an_empty_message_is_rejected_without_touching_the_repo() {
     let state = minds_git::status(&root).expect("status");
     assert_eq!(state.changes.len(), 1, "staged change still pending");
 }
+
+#[test]
+#[ignore = "needs a git binary"]
+fn discard_restores_tracked_files_and_refuses_untracked_ones() {
+    let root = scratch_repo("discard");
+    std::fs::write(root.join("a.txt"), "edited\n").expect("edit");
+    minds_git::discard(&root, &["a.txt".to_string()]).expect("discard tracked");
+    // core.autocrlf may turn the checked-out line ending into CRLF on Windows.
+    let restored = std::fs::read_to_string(root.join("a.txt")).expect("read");
+    assert_eq!(restored.replace("\r\n", "\n"), "hello\n");
+    std::fs::write(root.join("new.txt"), "x").expect("write");
+    assert!(minds_git::discard(&root, &["new.txt".to_string()]).is_err());
+    assert!(root.join("new.txt").exists());
+    let _ = std::fs::remove_dir_all(&root);
+    let _: &Path = &root;
+}

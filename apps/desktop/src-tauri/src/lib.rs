@@ -262,6 +262,7 @@ pub fn run() {
             commands::git::git_stage,
             commands::git::git_unstage,
             commands::git::git_commit,
+            commands::git::git_discard,
             commands::settings::settings_snapshot,
             commands::settings::models_snapshot,
             commands::settings::warm_settings,

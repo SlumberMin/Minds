@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { gitCommit, gitStage, gitUnstage, isTauriHost, type WorkspaceDto } from "../../../bridge";
+import {
+	gitCommit,
+	gitDiscard,
+	gitStage,
+	gitUnstage,
+	isTauriHost,
+	type WorkspaceDto,
+} from "../../../bridge";
 import { useGitStatusStore } from "../model/git-status-store";
 import { ChecksPanel } from "./checks-panel";
 import { FileTree } from "./file-tree";
@@ -79,6 +86,7 @@ export function WorkspaceSidebar({
 						onStage={isTauriHost ? (paths) => gitStage(workspace.id, paths) : undefined}
 						onUnstage={isTauriHost ? (paths) => gitUnstage(workspace.id, paths) : undefined}
 						onCommit={isTauriHost ? (message) => gitCommit(workspace.id, message) : undefined}
+						onDiscard={isTauriHost ? (paths) => gitDiscard(workspace.id, paths) : undefined}
 					/>
 				) : (
 					<FileTree

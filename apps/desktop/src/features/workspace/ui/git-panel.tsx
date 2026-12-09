@@ -64,6 +64,8 @@ interface GitPanelProps {
 	 * `"<hash> <subject>"` summary line shown as confirmation.
 	 */
 	onCommit?: (message: string) => Promise<string>;
+	/** Discard unstaged edits; the host snapshots each file first. */
+	onDiscard?: (paths: string[]) => Promise<void>;
 }
 
 type Phase =
@@ -77,9 +79,9 @@ type Phase =
  * path — stage, unstage, commit.
  *
  * Deliberately narrower than a full client: staging is trivially reversible
- * and committing uses the user's own message, while the destructive half of
- * git (discard, reset, force-push) is not offered — those need a review flow
- * this panel does not pretend to have.
+ * and committing uses the user's own message. Discard is offered only for
+ * tracked files, behind a confirmation, and the host snapshots each file into
+ * its history first so it can be undone; reset and force-push are not offered.
  */
 export function GitPanel({
 	workspaceId,
@@ -88,6 +90,7 @@ export function GitPanel({
 	onStage,
 	onUnstage,
 	onCommit,
+	onDiscard,
 }: GitPanelProps) {
 	const [phase, setPhase] = useState<Phase>({ state: "loading" });
 	const [message, setMessage] = useState("");
@@ -223,6 +226,15 @@ export function GitPanel({
 						onOpenFile={onOpenFile}
 						rowAction={onStage ? (change) => mutate(() => onStage([change.path])) : undefined}
 						rowActionLabel="暂存"
+						secondaryAction={
+							onDiscard
+								? (change) => {
+										if (!window.confirm(`放弃「${change.path}」的未暂存改动？可在文件历史里恢复。`))
+											return;
+										mutate(() => onDiscard([change.path]));
+									}
+								: undefined
+						}
 					/>
 				</div>
 			)}
@@ -259,7 +271,9 @@ function ChangeGroup({
 	onOpenFile,
 	rowAction,
 	rowActionLabel,
+	secondaryAction,
 }: {
+	secondaryAction?: (change: GitFileChange) => void;
 	title: string;
 	changes: GitFileChange[];
 	onOpenFile?: (path: string) => void;
@@ -306,6 +320,15 @@ function ChangeGroup({
 									onClick={() => rowAction(change)}
 								>
 									{rowActionLabel}
+								</button>
+							)}
+							{secondaryAction && !change.outsideWorkspace && (
+								<button
+									type="button"
+									className="shrink-0 rounded-md border border-destructive px-1.5 py-0.5 text-2xs text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+									onClick={() => secondaryAction(change)}
+								>
+									放弃
 								</button>
 							)}
 							<span className="shrink-0 text-2xs text-muted-foreground">{changeLabel(change)}</span>
