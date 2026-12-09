@@ -118,6 +118,16 @@ export function LoginSection({ onOpenConversation }: { onOpenConversation: () =>
 									<span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
 										<CircleCheck size={15} aria-hidden="true" /> 已登录
 									</span>
+									{/* §25.8: the recovery action lives on the provider's own row. */}
+									<Button
+										size="sm"
+										variant="ghost"
+										loading={pending === provider.id}
+										disabled={pending !== null && pending !== provider.id}
+										onClick={() => void connect(provider)}
+									>
+										重新认证
+									</Button>
 								</li>
 							))}
 						</ul>

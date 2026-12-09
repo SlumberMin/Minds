@@ -1803,3 +1803,7 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - `session_index.rs` 原 `find_session_file` 每个 cwd 目录只取最新一份，旧会话与搜索结果漏列。改为 `session_files` 枚举目录内全部 `.jsonl`（含旧版 `session.jsonl`），每份按 size/mtime 缓存独立判断。新增 1 例测试。
 - 门禁：session_index 15 例、`check:rust`、`bun run check` 通过。
+
+## 2026-12-09：服务商行内重新认证（§25.8）
+
+- 已登录服务商行加「重新认证」，复用同一网页登录流程，进行中显示忙碌、其余行禁用。「测试连接」需要一次真实请求，留待接入会话外的模型探针后再加，不做假检测。
