@@ -5,6 +5,16 @@ import { canAbort, useConversationStore } from "../features/conversation/model/c
 import { commands } from "../features/palette/model/command-registry";
 import { useShellStore } from "../features/shell/model/shell-store";
 
+/** Open the native-glass palette; `false` means fall back to the CSS one. */
+async function openNativePalette(): Promise<boolean> {
+	try {
+		const { isTauriHost, openGlassOverlay } = await import("../bridge");
+		return isTauriHost ? await openGlassOverlay() : false;
+	} catch {
+		return false;
+	}
+}
+
 /** The views in shortcut order: Ctrl 1 / 2 / 3. */
 const SHORTCUT_VIEWS: readonly View[] = ["conversation", "workspace", "settings"];
 
@@ -56,7 +66,17 @@ export function useShellShortcuts(options: {
 			const key = event.key.toLowerCase();
 			if (key === "k") {
 				event.preventDefault();
-				setPaletteOpen((current) => !current);
+				// The palette opens on native glass when the host can draw it: the
+				// overlay is already a command search with real wallpaper
+				// refraction, so no second window or capture is created. When it
+				// cannot open, the in-window CSS palette takes over.
+				if (paletteOpen) {
+					setPaletteOpen(false);
+					return;
+				}
+				void openNativePalette().then((opened) => {
+					if (!opened) setPaletteOpen(true);
+				});
 				return;
 			}
 			if (key === "n") {

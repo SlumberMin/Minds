@@ -1779,3 +1779,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 仍待：§25.8 的工作台状态化主动作、服务商行内「测试连接 / 重新认证」、消息与 Diff 对象菜单、工作区 Monaco 按需加载、7 条 CSS 优先级警告、检查结果按版本过期、发布工作流 tag 对齐、主窗口与命令面板接原生玻璃。
   \n## 2026-12-09：清理 7 条 CSS 优先级警告\n\n- workbench.css 末尾追加的外壳规则统一加 `.workbench-shell` 作用域（Mica 规则用双类提升），消除 noDescendingSpecificity，样式结果不变。
   \n## 2026-12-09：发布工作流 ref 对齐\n\n- `release.yml` 新增 `RELEASE_REF`（推送 tag 用 `ref_name`，手动运行用输入的 tag）；构建与草稿两处 checkout、草稿 `tag_name` 都用它。每个平台额外产出 `manifest-<target>.txt`，记录 ref、commit SHA、目标架构与每个安装包的 SHA-256。签名、安装 / 卸载 / 升级保留检查仍待。
+
+## 2026-12-09：命令面板走原生玻璃（零新增窗口）
+
+- 方案比较：上游 `liquid-glass` 只有两种摆放——`BeneathHost`（宿主必须是透明无边框浮层）与 `AboveHost`（玻璃盖住宿主内容）。主窗口是不透明、带 Mica 的正文窗口，两种都不适合直接盖整窗：前者要整窗透明（正文可读性与性能代价最大），后者会盖住正文。
+- 最小成本解：已存在的玻璃浮窗本身就是带真实壁纸折射的命令搜索面板（共享 broker 一份屏幕捕获）。Ctrl/Cmd+K 现在先请求它，打不开（非 Windows、`MINDS_NATIVE_GLASS=0`、创建失败）时回退到窗口内 CSS 面板；再按一次关闭。不新建窗口、不新建捕获。
+- 主窗口：继续 Mica 透色 + 侧栏/顶栏半透（ADR-0015），不做整窗原生折射——收益不抵正文可读性与 GPU 常驻开销。
+- 门禁：`bun run check` 通过。
