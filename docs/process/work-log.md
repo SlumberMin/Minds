@@ -1768,3 +1768,12 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 未做：主窗口与命令面板接原生层（需透明子窗口跟随主窗口）、glassTier 帧率降级。
 - 未验证（必须真机，截图需 `MINDS_GLASS_CAPTURABLE=1`）：参数观感、多显示器、混合 DPI、broker 随安装包分发。
 - 门禁：`check:rust` 通过，`bun run check` 见提交。
+
+## 2026-12-09：处理审计「提交增量与发布复审」三项发布阻断
+
+1. **macOS / Linux 构建失败**：`snap-layout:default` 从公共 `default.json` 移到只在 Windows 生效的 `capabilities/windows-snap.json`（`platforms: ["windows"]`）。
+2. **合法 YAML 模型配置显示为零**：`engine.rs` 不再用 JSON 解析 `models.yml`，改用已接入的官方 `omp models ls --json`（`settings::models`），只数 chat 类模型与去重服务商；只在找到引擎时调用。OAuth 服务商也能计入。新增计数单测。
+3. **放弃改动时快照可能没存**：`git_discard` 先对请求内每个文件读取 → 记录 → 读回比对，任一失败即拒绝并原样返回中文原因，git 不执行。新增 3 例：文件缺失、快照目录不可写（原文件保留）、两个工作区同名文件各自保留快照。
+
+- 门禁：`check:rust`、`minds-desktop` 测试、`bun run check` 见提交。
+- 仍待：§25.8 的工作台状态化主动作、服务商行内「测试连接 / 重新认证」、消息与 Diff 对象菜单、工作区 Monaco 按需加载、7 条 CSS 优先级警告、检查结果按版本过期、发布工作流 tag 对齐、主窗口与命令面板接原生玻璃。

@@ -84,9 +84,13 @@ fn range_text(minimum: &str, maximum: &str) -> String {
 pub fn status() -> EngineStatus {
     let (minimum, maximum) = locked_range();
     let expected = range_text(&minimum, &maximum);
-    let (model_count, provider_count) = model_counts();
+    let located = minds_runtime::locate();
+    let (model_count, provider_count) = located
+        .as_ref()
+        .map(|info| model_counts(&info.path))
+        .unwrap_or((0, 0));
 
-    let Some(info) = minds_runtime::locate() else {
+    let Some(info) = located else {
         return EngineStatus {
             state: EngineState::Missing,
             path: None,
@@ -117,30 +121,26 @@ pub fn status() -> EngineStatus {
 
 /// How many models and providers `models.yml` declares.
 ///
-/// A file read rather than an `omp models ls` call: the point is to know whether
-/// anything is configured, and this answers in well under a millisecond.
-fn model_counts() -> (usize, usize) {
-    let Some(directory) = minds_runtime_omp::config_file::config_directory() else {
+/// Counted from the runtime's own catalog so YAML and OAuth providers count; one CLI call,
+/// run only when an engine was found.
+fn model_counts(executable: &std::path::Path) -> (usize, usize) {
+    // The official catalog (`omp models ls --json`), not a hand parse of
+    // models.yml: the file is YAML, and OAuth-only providers never appear in
+    // it at all (audit 2026-12-09, blocker 2).
+    let Ok(entries) = minds_runtime_omp::settings::models(executable) else {
         return (0, 0);
     };
-    let Ok(raw) = std::fs::read_to_string(directory.join("models.yml")) else {
-        return (0, 0);
-    };
-    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return (0, 0);
-    };
-    let Some(providers) = parsed
-        .get("providers")
-        .and_then(serde_json::Value::as_object)
-    else {
-        return (0, 0);
-    };
-    let models = providers
-        .values()
-        .filter_map(|provider| provider.get("models").and_then(serde_json::Value::as_array))
-        .map(|models| models.len())
-        .sum();
-    (models, providers.len())
+    count_chat_models(&entries)
+}
+
+fn count_chat_models(entries: &[minds_runtime_omp::settings::ModelEntry]) -> (usize, usize) {
+    let chat: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.kind == "chat")
+        .collect();
+    let providers: std::collections::BTreeSet<&str> =
+        chat.iter().map(|entry| entry.provider.as_str()).collect();
+    (chat.len(), providers.len())
 }
 
 /// What the engine can do right now.
@@ -200,5 +200,39 @@ mod tests {
         // An unreadable lock must not turn every runtime into a mismatch; the
         // build-time gate is what keeps the lock honest.
         assert!(version_in_range(Some("19.4.6"), "", ""));
+    }
+}
+
+#[cfg(test)]
+mod model_count_tests {
+    use super::count_chat_models;
+    use minds_runtime_omp::settings::ModelEntry;
+
+    fn entry(provider: &str, kind: &str, id: &str) -> ModelEntry {
+        ModelEntry {
+            provider: provider.into(),
+            kind: kind.into(),
+            id: id.into(),
+            selector: format!("{provider}/{id}"),
+            name: id.into(),
+            context_window: None,
+            max_tokens: None,
+            reasoning: false,
+            thinking: Vec::new(),
+            input: Vec::new(),
+            pricing_status: None,
+        }
+    }
+
+    #[test]
+    fn only_chat_models_count_and_providers_are_distinct() {
+        let entries = vec![
+            entry("loopback", "chat", "a"),
+            entry("loopback", "chat", "b"),
+            entry("oauth", "chat", "c"),
+            entry("oauth", "embedding", "e"),
+        ];
+        assert_eq!(count_chat_models(&entries), (3, 2));
+        assert_eq!(count_chat_models(&[]), (0, 0));
     }
 }

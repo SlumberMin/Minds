@@ -68,17 +68,39 @@ pub fn git_discard(
 ) -> Result<(), GitRpcError> {
     use tauri::Manager;
     let root = workspace_root(&workspaces, &workspace_id)?;
-    if let Ok(directory) = app.path().app_data_dir() {
-        let store =
-            minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
-        let key = root.to_string_lossy().into_owned();
-        for path in &paths {
-            if let Ok(contents) = std::fs::read(root.join(path)) {
-                let _ = store.record(&key, path, &contents);
-            }
+    let directory = app.path().app_data_dir().map_err(|error| GitRpcError {
+        code: "snapshot-failed".into(),
+        message: format!("无法定位快照目录，未放弃改动：{error}"),
+    })?;
+    let store = minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+    snapshot_before_discard(&store, &root, &paths)?;
+    minds_git::discard(&root, &paths).map_err(GitRpcError::from)
+}
+
+/// Save every file in the request and read each snapshot back before git is
+/// allowed to throw the edits away (audit 2026-12-09, blocker 3). Any file
+/// that cannot be read, recorded or read back stops the whole discard, so the
+/// worktree is untouched whenever the recovery material is not there.
+fn snapshot_before_discard(
+    store: &minds_workspace::checkpoints::CheckpointStore,
+    root: &std::path::Path,
+    paths: &[String],
+) -> Result<(), GitRpcError> {
+    let key = root.to_string_lossy().into_owned();
+    let refuse = |path: &str, why: &str| GitRpcError {
+        code: "snapshot-failed".into(),
+        message: format!("「{path}」{why}，未放弃任何改动"),
+    };
+    for path in paths {
+        let contents = std::fs::read(root.join(path)).map_err(|_| refuse(path, "读取失败"))?;
+        let saved = store
+            .record(&key, path, &contents)
+            .ok_or_else(|| refuse(path, "快照保存失败"))?;
+        if store.contents_for(saved.id, &key, path).as_deref() != Some(contents.as_slice()) {
+            return Err(refuse(path, "快照无法读回"));
         }
     }
-    minds_git::discard(&root, &paths).map_err(GitRpcError::from)
+    Ok(())
 }
 
 /// Commit the staged changes; returns `"<short-hash> <subject>"`.
@@ -179,4 +201,58 @@ pub fn git_diff(
         });
     }
     minds_git::diff(&root, &path).map_err(GitRpcError::from)
+}
+
+#[cfg(test)]
+mod discard_tests {
+    use super::snapshot_before_discard;
+    use minds_workspace::checkpoints::CheckpointStore;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("minds-discard-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp");
+        dir
+    }
+
+    #[test]
+    fn a_missing_file_stops_the_discard() {
+        let root = temp("missing");
+        let store = CheckpointStore::new(&root.join("cp"));
+        assert!(snapshot_before_discard(&store, &root, &["nope.txt".into()]).is_err());
+    }
+
+    #[test]
+    fn an_unwritable_store_stops_the_discard_and_keeps_the_file() {
+        let root = temp("unwritable");
+        std::fs::write(root.join("a.txt"), "keep").expect("write");
+        // A file where the store directory should be: nothing can be recorded.
+        std::fs::write(root.join("cp"), "").expect("block");
+        let store = CheckpointStore::new(&root.join("cp"));
+        assert!(snapshot_before_discard(&store, &root, &["a.txt".into()]).is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.txt")).expect("read"),
+            "keep"
+        );
+    }
+
+    #[test]
+    fn same_named_files_in_two_workspaces_keep_their_own_snapshot() {
+        let base = temp("two");
+        let (one, two) = (base.join("one"), base.join("two"));
+        std::fs::create_dir_all(&one).expect("one");
+        std::fs::create_dir_all(&two).expect("two");
+        std::fs::write(one.join("a.txt"), "one").expect("w");
+        std::fs::write(two.join("a.txt"), "two").expect("w");
+        let store = CheckpointStore::new(&base.join("cp"));
+        snapshot_before_discard(&store, &one, &["a.txt".into()]).expect("one");
+        snapshot_before_discard(&store, &two, &["a.txt".into()]).expect("two");
+        let latest = |root: &std::path::Path| {
+            let key = root.to_string_lossy().into_owned();
+            let id = store.for_path(&key, "a.txt")[0].id;
+            store.contents_for(id, &key, "a.txt").expect("contents")
+        };
+        assert_eq!(latest(&one), b"one");
+        assert_eq!(latest(&two), b"two");
+    }
 }
