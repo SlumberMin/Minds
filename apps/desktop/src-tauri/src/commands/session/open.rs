@@ -21,6 +21,20 @@ struct SessionBatch {
     batch: EventBatch,
 }
 
+/// The runtime mode a Minds policy launches with.
+///
+/// Minds' read-only has no runtime equivalent — OMP has no deny-everything mode
+/// — so it asks for everything and the host refuses the writes itself.
+pub fn launch_mode(mode: minds_runtime::approval::PolicyMode) -> minds_runtime_omp::ApprovalMode {
+    match mode {
+        minds_runtime::approval::PolicyMode::Yolo => minds_runtime_omp::ApprovalMode::Yolo,
+        minds_runtime::approval::PolicyMode::ReadOnly
+        | minds_runtime::approval::PolicyMode::AskBeforeWrite => {
+            minds_runtime_omp::ApprovalMode::AlwaysAsk
+        }
+    }
+}
+
 /// Build the factory that starts an OMP adapter.
 ///
 /// Shared by `open_session` and the warm-up path so there is exactly one place
@@ -29,17 +43,9 @@ struct SessionBatch {
 pub fn omp_factory(
     session_id: Option<String>,
     cwd: Option<String>,
-    approval_mode: Option<String>,
+    mode: minds_runtime_omp::ApprovalMode,
     switch_to: Option<String>,
 ) -> crate::session::AdapterFactory {
-    let mode = match approval_mode.as_deref() {
-        Some("yolo") => minds_runtime_omp::ApprovalMode::Yolo,
-        Some("write") => minds_runtime_omp::ApprovalMode::Write,
-        Some("always-ask-cached") => minds_runtime_omp::ApprovalMode::AlwaysAskCached,
-        // `always-ask` and anything unrecognised: ask for everything. Failing
-        // closed is the right default here.
-        _ => minds_runtime_omp::ApprovalMode::AlwaysAsk,
-    };
     std::sync::Arc::new(move || {
         let info = minds_runtime::locate()
             .ok_or_else(|| crate::session::SessionError::Runtime("没有找到 OMP Runtime".into()))?;
@@ -64,15 +70,28 @@ pub fn omp_factory(
     })
 }
 
+/// A pre-started runtime together with the mode it was launched with.
+///
+/// The mode is remembered because it cannot be changed on a running process: a
+/// warm adapter launched under a different policy is left alone and the session
+/// takes the cold path instead, so the user never gets a mode they did not pick.
+pub struct WarmOmp {
+    runtime: crate::warm_runtime::SharedWarmRuntime,
+    mode: minds_runtime_omp::ApprovalMode,
+}
+
 /// Start a runtime in the background so the first session opens instantly.
 ///
 /// The process is launched without a session and moved onto one with
 /// `switch_session` when the user opens something, which costs 0.25 s against
 /// ~1.1 s for a cold start. Failure is silent: the fallback is the cold path.
-pub fn warm_omp() -> crate::warm_runtime::SharedWarmRuntime {
-    std::sync::Arc::new(crate::warm_runtime::WarmRuntime::start(omp_factory(
-        None, None, None, None,
-    )))
+pub fn warm_omp(mode: minds_runtime_omp::ApprovalMode) -> WarmOmp {
+    WarmOmp {
+        runtime: std::sync::Arc::new(crate::warm_runtime::WarmRuntime::start(omp_factory(
+            None, None, mode, None,
+        ))),
+        mode,
+    }
 }
 
 /// Report the runtimes this build can start.
@@ -116,14 +135,15 @@ pub enum RuntimeChoice {
 pub fn open_session(
     app: AppHandle,
     sessions: State<'_, SessionManager>,
-    warm: State<'_, crate::warm_runtime::SharedWarmRuntime>,
+    warm: State<'_, WarmOmp>,
     workspaces: State<'_, std::sync::Mutex<minds_workspace::WorkspaceRegistry>>,
+    pending: State<'_, crate::approval::PendingApprovals>,
+    policy: State<'_, crate::approval::ApprovalPolicyState>,
     session_id: String,
     runtime: RuntimeChoice,
     script: Option<EventScript>,
     cwd: Option<String>,
     workspace_id: Option<String>,
-    approval_mode: Option<String>,
 ) -> Result<RuntimeDescriptor, RpcError> {
     let cwd = match workspace_id.as_deref() {
         Some(id) => {
@@ -137,6 +157,10 @@ pub fn open_session(
     };
     let bound_cwd = cwd.clone();
     let batch_session_id = session_id.clone();
+    // Approvals are recorded on their way out, so the answer that comes back is
+    // checked against the request the host saw rather than one the renderer
+    // supplies (ADR-0012).
+    let recorder = pending.inner().clone();
     let sink: BatchSink = std::sync::Arc::new(move |mut batch: EventBatch| {
         if let Some(cwd) = &bound_cwd {
             for event in &mut batch.events {
@@ -144,6 +168,9 @@ pub fn open_session(
                     session.cwd = Some(cwd.clone());
                 }
             }
+        }
+        for event in &batch.events {
+            recorder.record(&batch_session_id, event);
         }
         let _ = app.emit(
             RUNTIME_BATCH_EVENT,
@@ -156,6 +183,7 @@ pub fn open_session(
 
     // The factory is what lets the supervisor restart a crashed runtime: the
     // session manager only knows how to ask for a fresh adapter.
+    let mode = launch_mode(policy.get().mode);
     let factory: crate::session::AdapterFactory = match runtime {
         RuntimeChoice::Synthetic => {
             let script =
@@ -165,12 +193,7 @@ pub fn open_session(
                     as Box<dyn minds_runtime::RuntimeAdapter>)
             })
         }
-        RuntimeChoice::Omp => omp_factory(
-            Some(session_id.clone()),
-            cwd.clone(),
-            approval_mode.clone(),
-            None,
-        ),
+        RuntimeChoice::Omp => omp_factory(Some(session_id.clone()), cwd.clone(), mode, None),
     };
 
     // The session id and the choice, never a path or a key: this is the line a
@@ -187,8 +210,9 @@ pub fn open_session(
         if matches!(runtime, RuntimeChoice::Omp)
             && workspace_id.is_none()
             && session_exists(&session_id)
+            && warm.mode == mode
         {
-            warm.take().ok()
+            warm.runtime.take().ok()
         } else {
             None
         };
@@ -301,15 +325,21 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_approval_mode_falls_back_to_always_ask() {
-        // Mirrors the match in `open_session`: anything unrecognised must ask,
-        // never auto-approve.
-        let mode = match Some("something-new") {
-            Some("yolo") => "yolo",
-            Some("write") => "write",
-            Some("always-ask-cached") => "always-ask-cached",
-            _ => "always-ask",
-        };
-        assert_eq!(mode, "always-ask");
+    fn only_yolo_stops_asking_the_runtime() {
+        use minds_runtime::approval::PolicyMode;
+        // Read-only has no runtime equivalent, so it asks for everything and the
+        // host refuses the writes itself.
+        assert_eq!(
+            launch_mode(PolicyMode::ReadOnly),
+            minds_runtime_omp::ApprovalMode::AlwaysAsk
+        );
+        assert_eq!(
+            launch_mode(PolicyMode::AskBeforeWrite),
+            minds_runtime_omp::ApprovalMode::AlwaysAsk
+        );
+        assert_eq!(
+            launch_mode(PolicyMode::Yolo),
+            minds_runtime_omp::ApprovalMode::Yolo
+        );
     }
 }

@@ -1,10 +1,8 @@
 import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
 import { useCallback, useEffect, useState } from "react";
-import { runHooks } from "../../../bridge";
-import { useHooksStore } from "../../settings/model/hooks-store";
-import { DECISION_LABEL, effectiveDecision, evaluate } from "../../settings/model/path-rules";
-import { usePathRulesStore } from "../../settings/model/path-rules-store";
-import { savedApprovalMode } from "../../setup/model/wizard-store";
+import { type ApprovalPreview, reviewApproval } from "../../../bridge";
+import { DECISION_LABEL } from "../../settings/model/path-rules";
+import { useConversationStore } from "../model/conversation-store";
 import {
 	beginSubmission,
 	completeSubmission,
@@ -33,6 +31,12 @@ function TimeoutHint({ timeoutMs }: { timeoutMs: number }) {
 	);
 }
 
+/** Whether the host refused an answer, as opposed to the answer failing. */
+function isHostRefusal(error: unknown): boolean {
+	if (typeof error !== "object" || error === null) return false;
+	return (error as { code?: unknown }).code === "approval-denied";
+}
+
 /**
  * Card for the request the runtime is currently blocked on.
  *
@@ -43,6 +47,7 @@ function TimeoutHint({ timeoutMs }: { timeoutMs: number }) {
 export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	// Keyed by requestId at the call site, so a new request starts fresh.
 	const [submission, setSubmission] = useState<SubmissionState>({ status: "idle" });
+	const [refused, setRefused] = useState(false);
 
 	const answer = useCallback(
 		async (value: UiAnswer) => {
@@ -51,6 +56,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 				await onAnswer(value);
 				setSubmission(completeSubmission());
 			} catch (error) {
+				setRefused(isHostRefusal(error));
 				setSubmission((current) =>
 					failSubmission(current, error instanceof Error ? error.message : String(error)),
 				);
@@ -160,7 +166,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 
 			{failure && (
 				<p role="alert" className="mt-2 text-2xs text-destructive">
-					提交失败：{failure}
+					{refused ? `宿主拒绝了这个答复：${failure}` : `提交失败：${failure}`}
 				</p>
 			)}
 		</section>
@@ -176,62 +182,35 @@ function ApprovalBody({
 	busy: boolean;
 	onAnswer: (answer: UiAnswer) => Promise<void>;
 }) {
-	const ruleSet = usePathRulesStore((state) => state.set);
-	const matchOptions = usePathRulesStore((state) => state.matchOptions);
-	const ensureLoaded = usePathRulesStore((state) => state.ensureLoaded);
-	const hooks = useHooksStore((state) => state.hooks);
-	const ensureHooksLoaded = useHooksStore((state) => state.ensureLoaded);
-	const [hookVerdict, setHookVerdict] = useState<{ blocked: boolean; reason: string | null }>({
-		blocked: false,
-		reason: null,
-	});
-	const [checking, setChecking] = useState(false);
+	const sessionId = useConversationStore((state) => state.sessionId);
+	const [preview, setPreview] = useState<ApprovalPreview | null>(null);
 
+	// What the host would do with this request, asked once. Nothing is judged
+	// here: the same rules decide again when the answer leaves (ADR-0012).
 	useEffect(() => {
-		void ensureLoaded();
-		ensureHooksLoaded();
-	}, [ensureLoaded, ensureHooksLoaded]);
-
-	// Hooks run before the answer is offered. Until they finish, every choice
-	// is disabled so the user cannot approve something a hook is about to deny.
-	useEffect(() => {
+		if (!sessionId) {
+			setPreview(null);
+			return;
+		}
 		let cancelled = false;
-		setChecking(true);
-		void runHooks(hooks, {
-			event: "permission-request",
-			tool: request.tool,
-			callId: request.callId ?? undefined,
-			paths: request.paths.map((entry) => ({ access: entry.access, path: entry.path })),
-		}).then((report) => {
-			if (cancelled) return;
-			const first = report.verdicts.find((verdict) => verdict.decision === "deny");
-			setHookVerdict({ blocked: report.blocked, reason: first?.reason ?? null });
-			setChecking(false);
-		});
+		void reviewApproval(sessionId, request.requestId)
+			.then((result) => {
+				if (!cancelled) setPreview(result);
+			})
+			.catch(() => {
+				// The card stays usable: an answer the host refuses is refused
+				// with a reason, which is better than a card that cannot answer.
+				if (!cancelled) setPreview(null);
+			});
 		return () => {
 			cancelled = true;
 		};
-	}, [hooks, request.callId, request.paths, request.tool]);
+	}, [sessionId, request.requestId]);
 
-	// Shown while the hook process runs, so a slow script reads as deliberate
-	// work instead of a frozen card (research 07 F9).
-	const hookStatus = hooks.find(
-		(hook) =>
-			hook.event === "permission-request" &&
-			(!hook.matcher || hook.matcher === "*" || hook.matcher.split("|").includes(request.tool)),
-	)?.statusMessage;
-
-	// What the user's own table says about each path the runtime named. It is
-	// annotation only: OMP decides whether it asks, and Minds neither approves
-	// nor refuses on the user's behalf.
-	const mode = savedApprovalMode();
-	const verdicts = request.paths.map((entry) => {
-		if (!matchOptions) return null;
-		const { decision, rule } = evaluate(ruleSet, entry.path, entry.access, matchOptions);
-		return { entry, rule, decision: effectiveDecision(mode, entry.access, decision) };
-	});
-	const pathDenied = verdicts.some((verdict) => verdict?.decision === "deny");
-	const denied = pathDenied || hookVerdict.blocked;
+	const verdicts = new Map(
+		(preview?.paths ?? []).map((verdict) => [`${verdict.access}:${verdict.path}`, verdict]),
+	);
+	const blocked = preview?.blockedChoices ?? [];
 
 	return (
 		<>
@@ -239,15 +218,10 @@ function ApprovalBody({
 				工具 <span className="font-mono">{request.tool}</span>
 				{request.confidence === "partial" && "（未能确认是哪个工具调用）"}
 			</p>
-			{checking && hookStatus && (
-				<p role="status" className="mt-1 text-2xs text-muted-foreground">
-					{hookStatus}
-				</p>
-			)}
 			{request.paths.length > 0 && (
 				<ul className="mt-2 space-y-0.5">
-					{request.paths.map((path, index) => {
-						const verdict = verdicts[index];
+					{request.paths.map((path) => {
+						const verdict = verdicts.get(`${path.access}:${path.path}`);
 						return (
 							<li key={`${path.access}:${path.path}`} className="font-mono text-2xs">
 								<span className="text-muted-foreground">
@@ -262,7 +236,7 @@ function ApprovalBody({
 												: "ml-1.5 text-muted-foreground"
 										}
 									>
-										{verdict.rule ? `命中 ${verdict.rule.path}：` : "未命中规则："}
+										{verdict.rule ? `命中 ${verdict.rule}：` : "未命中规则："}
 										{DECISION_LABEL[verdict.decision]}
 									</span>
 								)}
@@ -271,45 +245,38 @@ function ApprovalBody({
 					})}
 				</ul>
 			)}
-			{denied && (
+			{blocked.length > 0 && (
 				<p role="note" className="mt-2 text-2xs text-destructive">
-					{pathDenied ? "你的路径规则拒绝其中至少一条。" : "钩子拒绝了这个操作。"}
-					批准选项已禁用；AI 引擎仍在等你选择，Minds 不会替你放行。
-					{hookVerdict.reason ? ` 原因：${hookVerdict.reason}` : ""}
+					你的路径规则拒绝其中至少一条，批准选项已禁用；AI 引擎仍在等你选择，Minds 不会替你放行。
 				</p>
 			)}
 			<div className="mt-3 flex flex-wrap items-center gap-2">
-				{request.choices.map((choice, index) => {
-					// Disable by meaning, not by position. The real write-approval
-					// frame has two approves and one deny; a deny moved to the front
-					// must stay live, and an unknown label must not be treated as a
-					// safe refusal. Anything that is not an explicit deny is blocked
-					// once the user's own rules forbid the operation.
-					const blocked = denied && choice.intent !== "deny";
-					return (
-						<button
-							key={choice.id}
-							type="button"
-							disabled={busy || checking || blocked}
-							// Visual emphasis follows the runtime's first choice; which
-							// buttons are enabled is decided by intent above, not here.
-							className={
-								index === 0
-									? "rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-									: "rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-							}
-							onClick={() =>
-								void onAnswer({
-									kind: "choice",
-									requestId: request.requestId,
-									value: choice.id,
-								})
-							}
-						>
-							{choice.label}
-						</button>
-					);
-				})}
+				{request.choices.map((choice, index) => (
+					<button
+						key={choice.id}
+						type="button"
+						// Disabled by the host's own list, never by position or by
+						// guessing intent here: the real write-approval frame has two
+						// approves and one deny, and which is which is the host's call.
+						disabled={busy || blocked.includes(choice.id)}
+						// Visual emphasis follows the runtime's first choice; which
+						// buttons are enabled is decided above, not here.
+						className={
+							index === 0
+								? "rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+								: "rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+						}
+						onClick={() =>
+							void onAnswer({
+								kind: "choice",
+								requestId: request.requestId,
+								value: choice.id,
+							})
+						}
+					>
+						{choice.label}
+					</button>
+				))}
 				{/* No separate "skip": the runtime's own choices already include a
 				    denial for approvals, and a second way to refuse with a different
 				    answer shape would be ambiguous. */}

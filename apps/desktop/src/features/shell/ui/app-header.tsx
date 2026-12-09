@@ -7,7 +7,7 @@ import type { View } from "../../../components/nav-rail";
 import { useCapability } from "../../conversation/model/capability-store";
 import type { ConversationPhase } from "../../conversation/model/conversation-state";
 import { useConversationStore } from "../../conversation/model/conversation-store";
-import { savedApprovalMode } from "../../setup/model/wizard-store";
+import { useApprovalPolicyStore } from "../../settings/model/approval-policy-store";
 import { WorkspaceSelector } from "./workspace-selector";
 
 const PAGE: Record<View, string> = {
@@ -52,6 +52,7 @@ export function AppHeader({
 }) {
 	const phase = useConversationStore((state) => state.phase);
 	const abort = useConversationStore((state) => state.abort);
+	const approvalMode = useApprovalPolicyStore((state) => state.policy.mode);
 	const modelSwitch = useCapability("modelSwitch");
 	const interrupt = useCapability("interrupt");
 	const live = phase === "streaming" || phase === "awaiting-input";
@@ -93,7 +94,7 @@ export function AppHeader({
 						disabledReason={modelSwitch.reason}
 					/>
 				)}
-				{view === "conversation" && <ApprovalBadge mode={savedApprovalMode()} />}
+				{view === "conversation" && <ApprovalBadge mode={approvalMode} />}
 				{pendingCount > 0 && (
 					<Button size="lg" title={`${pendingCount} 个请求等待处理`} onClick={onShowPending}>
 						待处理 {pendingCount}

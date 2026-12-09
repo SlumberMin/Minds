@@ -31,6 +31,11 @@ pub struct ShellSettings {
     /// Runtime version the cached schema came from, so an upgrade invalidates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings_schema_version: Option<String>,
+
+    /// The path rules, hooks and mode the host judges approval answers with
+    /// (ADR-0012). Absent on installs that predate host-side review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_policy: Option<minds_runtime::approval::ApprovalPolicy>,
 }
 
 impl ShellSettings {

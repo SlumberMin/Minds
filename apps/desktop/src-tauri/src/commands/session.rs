@@ -129,12 +129,42 @@ pub fn rename_session(
 }
 
 /// Submit one host command to an open session.
+///
+/// An answer to an approval is reviewed here, before it can reach the runtime:
+/// the host checks it against the request it recorded itself, the user's path
+/// rules and the `PermissionRequest` hooks, and refuses anything that would
+/// allow what those forbid (ADR-0012). It never approves on the user's behalf.
 #[tauri::command]
 pub fn submit_command(
+    app: tauri::AppHandle,
     sessions: State<'_, SessionManager>,
+    pending: State<'_, crate::approval::PendingApprovals>,
+    policy: State<'_, crate::approval::ApprovalPolicyState>,
     session_id: String,
     command: HostCommand,
 ) -> Result<(), RpcError> {
+    if let HostCommand::AnswerUi { answer } = &command
+        && let Some(request) = pending.get(&session_id, answer.request_id())
+    {
+        let review = minds_runtime::approval::review_answer(
+            &policy.get(),
+            &request,
+            answer,
+            &crate::approval::match_options(&app),
+            Some(&session_id),
+        );
+        if let Some(refusal) = &review.refusal {
+            let message = crate::approval::refusal_message(refusal);
+            crate::logging::warn(
+                "approval",
+                &format!("refused an answer to {}: {refusal:?}", request.request_id),
+            );
+            return Err(RpcError {
+                code: "approval-denied".into(),
+                message,
+            });
+        }
+    }
     sessions
         .submit(&session_id, command)
         .map_err(RpcError::from)
@@ -214,8 +244,10 @@ pub fn ack_batch(
 #[tauri::command]
 pub fn close_session(
     sessions: State<'_, SessionManager>,
+    pending: State<'_, crate::approval::PendingApprovals>,
     session_id: String,
 ) -> Result<(), RpcError> {
+    pending.forget_session(&session_id);
     sessions.close(&session_id).map_err(RpcError::from)
 }
 

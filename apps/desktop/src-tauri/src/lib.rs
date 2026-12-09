@@ -10,6 +10,7 @@
 // them as errors would keep the whole crate out of the Rust gate.
 #![allow(clippy::multiple_crate_versions)]
 
+mod approval;
 mod commands;
 mod glass_overlay;
 mod logging;
@@ -127,10 +128,18 @@ pub fn run() {
                 minds_runtime::set_downloaded_runtime(downloaded);
             }
 
+            // The approval policy is read before anything can start a runtime, so
+            // neither a review nor a launch runs against defaults the user did
+            // not choose.
+            let policy_directory = app.path().app_config_dir().ok();
+            let policy = approval::ApprovalPolicyState::load(policy_directory);
+            let mode = commands::session::open::launch_mode(policy.get().mode);
+            app.manage(policy);
+
             // Start a runtime now, so the first session opens without waiting for
             // Node to boot. The process is launched session-less and moved onto
             // whichever session the user opens first.
-            app.manage(commands::session::open::warm_omp());
+            app.manage(commands::session::open::warm_omp(mode));
 
             // Warm the settings cache in the background: the probe costs ~750 ms
             // (it boots Node), and the settings page must open instantly. This
@@ -178,6 +187,7 @@ pub fn run() {
             Ok(())
         })
         .manage(session::SessionManager::new())
+        .manage(approval::PendingApprovals::new())
         // One index for every command: its cache is keyed by file size and mtime,
         // so a shared instance turns a full re-read into a stat per session.
         .manage(session::SessionIndexState::new())
@@ -197,7 +207,10 @@ pub fn run() {
             commands::runtime::window_material,
             commands::runtime::diagnostics_report,
             commands::runtime::save_diagnostics,
-            commands::runtime::run_hooks,
+            commands::approval::approval_policy,
+            commands::approval::set_approval_policy,
+            commands::approval::reset_approval_presets,
+            commands::approval::review_approval,
             commands::runtime_download::download_runtime,
             commands::runtime_download::downloaded_runtime_path,
             commands::runtime_download::pinned_runtime_version,

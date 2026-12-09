@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
 import { HOOK_EVENTS, type HookEvent } from "../../../bridge";
-import { useHooksStore } from "../model/hooks-store";
+import { useApprovalPolicyStore } from "../model/approval-policy-store";
 
 /**
  * Hook scripts run when one of the seven supported events fires. A hook can
  * only tighten: it may refuse an approval, but never approve on the user's
  * behalf. Commands are shell strings and run with the user's own privileges.
+ *
+ * The host runs them, once, when an approval answer could actually allow
+ * something — so a script is never executed twice for the same decision.
  */
 export function HooksSection() {
-	const hooks = useHooksStore((state) => state.hooks);
-	const error = useHooksStore((state) => state.error);
-	const ensureLoaded = useHooksStore((state) => state.ensureLoaded);
-	const addHook = useHooksStore((state) => state.addHook);
-	const removeHook = useHooksStore((state) => state.removeHook);
+	const hooks = useApprovalPolicyStore((state) => state.policy.hooks);
+	const error = useApprovalPolicyStore((state) => state.error);
+	const ensureLoaded = useApprovalPolicyStore((state) => state.ensureLoaded);
+	const addHook = useApprovalPolicyStore((state) => state.addHook);
+	const removeHook = useApprovalPolicyStore((state) => state.removeHook);
 
 	const [event, setEvent] = useState<HookEvent>("permission-request");
 	const [command, setCommand] = useState("");
@@ -21,7 +24,7 @@ export function HooksSection() {
 	const [statusMessage, setStatusMessage] = useState("");
 
 	useEffect(() => {
-		ensureLoaded();
+		void ensureLoaded();
 	}, [ensureLoaded]);
 
 	const submit = () => {

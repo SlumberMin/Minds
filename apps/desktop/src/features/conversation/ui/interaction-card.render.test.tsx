@@ -1,15 +1,25 @@
 import type { UiRequest } from "@minds/runtime-contract";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addCustomRule, defaultRuleSet } from "../../settings/model/path-rules";
-import { usePathRulesStore } from "../../settings/model/path-rules-store";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApprovalPreview } from "../../../bridge";
+import { useConversationStore } from "../model/conversation-store";
 import { InteractionCard } from "./interaction-card";
+
+const mock = vi.hoisted(() => ({
+	reviewApproval:
+		vi.fn<(sessionId: string, requestId: string) => Promise<ApprovalPreview | null>>(),
+}));
+
+vi.mock("../../../bridge/approval", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../../../bridge/approval")>();
+	return { ...actual, reviewApproval: mock.reviewApproval };
+});
 
 type Approval = Extract<UiRequest, { kind: "approval" }>;
 
 // Client rendering, not `renderToStaticMarkup`: zustand serves its initial
-// snapshot to a server render, so a table set with `setState` would be ignored.
+// snapshot to a server render, so a store set with `setState` would be ignored.
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const approval = (paths: Approval["paths"]): Approval => ({
@@ -26,30 +36,30 @@ const approval = (paths: Approval["paths"]): Approval => ({
 	confidence: "exact",
 });
 
-const denying = (path: string) =>
-	addCustomRule(
-		defaultRuleSet(),
-		{ path, isDirectory: true, read: "allow", write: "deny", delete: "deny" },
-		"custom-1",
-	);
-
 const mounted: { root: Root; container: HTMLElement }[] = [];
 
-async function render(request: Approval): Promise<HTMLElement> {
+async function render(
+	request: Approval,
+	onAnswer: (answer: unknown) => Promise<void> = async () => undefined,
+): Promise<HTMLElement> {
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
 	mounted.push({ root, container });
 	await act(async () => {
-		root.render(<InteractionCard request={request} onAnswer={async () => undefined} />);
+		root.render(<InteractionCard request={request} onAnswer={onAnswer} />);
 	});
 	return container;
 }
 
-describe("approval card path annotation", () => {
+const buttons = (container: HTMLElement): HTMLButtonElement[] => [
+	...container.querySelectorAll("button"),
+];
+
+describe("approval card", () => {
 	beforeEach(() => {
-		localStorage.setItem("minds.setup.approvalMode", "ask-before-write");
-		usePathRulesStore.setState({ set: defaultRuleSet(), matchOptions: null });
+		vi.resetAllMocks();
+		useConversationStore.setState({ sessionId: "s1" });
 	});
 
 	afterEach(async () => {
@@ -61,14 +71,24 @@ describe("approval card path annotation", () => {
 		}
 	});
 
-	it("says nothing about paths until the home directory is known", async () => {
+	it("says nothing about paths until the host has answered", async () => {
+		mock.reviewApproval.mockResolvedValue(null);
 		const container = await render(approval([{ path: "/home/u/.ssh/config", access: "write" }]));
 		expect(container.textContent).toContain("/home/u/.ssh/config");
 		expect(container.textContent).not.toContain("命中");
+		// Nothing is known, so nothing is disabled: a refusal is the host's to make.
+		expect(buttons(container).every((button) => !button.disabled)).toBe(true);
 	});
 
-	it("names the rule each path hit and the decision it implies", async () => {
-		usePathRulesStore.setState({ matchOptions: { home: "/home/u" } });
+	it("names the rule each path hit and the decision the host gives it", async () => {
+		mock.reviewApproval.mockResolvedValue({
+			paths: [
+				{ path: "/home/u/.ssh/config", access: "read", decision: "allow", rule: "~/.ssh/config" },
+				{ path: "/home/u/.ssh/id_ed25519", access: "write", decision: "ask", rule: "~/.ssh/" },
+				{ path: "/home/u/project/a.ts", access: "write", decision: "ask", rule: null },
+			],
+			blockedChoices: [],
+		});
 		const container = await render(
 			approval([
 				{ path: "/home/u/.ssh/config", access: "read" },
@@ -83,32 +103,46 @@ describe("approval card path annotation", () => {
 		expect(container.querySelector('[role="note"]')).toBeNull();
 	});
 
-	it("warns and disables the approve choice when the user's own table denies a path", async () => {
-		usePathRulesStore.setState({ set: denying("~/.aws/"), matchOptions: { home: "/home/u" } });
+	it("disables exactly the choices the host would refuse", async () => {
+		mock.reviewApproval.mockResolvedValue({
+			paths: [
+				{
+					path: "/home/u/.aws/credentials",
+					access: "write",
+					decision: "deny",
+					rule: "~/.aws/",
+				},
+			],
+			blockedChoices: ["allow"],
+		});
 		const container = await render(
 			approval([{ path: "/home/u/.aws/credentials", access: "write" }]),
 		);
-		await act(async () => {
-			await Promise.resolve();
-		});
 		expect(container.textContent).toContain("命中 ~/.aws/：拒绝");
 		expect(container.querySelector('[role="note"]')?.textContent).toContain(
 			"你的路径规则拒绝其中至少一条",
 		);
-		expect(container.querySelector(".text-destructive")).not.toBeNull();
-		// Both choices stay visible, but the primary (approve) one is disabled:
-		// a deny can tighten, never silently approve on the user's behalf.
-		const buttons = [...container.querySelectorAll("button")];
-		expect(buttons.map((button) => button.textContent)).toEqual(["允许", "拒绝"]);
-		expect(buttons[0]?.disabled).toBe(true);
-		expect(buttons[1]?.disabled).toBe(false);
+		// Both choices stay visible; only the one the host named is disabled.
+		expect(buttons(container).map((button) => button.textContent)).toEqual(["允许", "拒绝"]);
+		expect(buttons(container)[0]?.disabled).toBe(true);
+		expect(buttons(container)[1]?.disabled).toBe(false);
 	});
 
 	// The real write-approval frame has two approves and one deny. Disabling
 	// only the first button left a second approve clickable after the user's
 	// own rule had refused the write.
 	it("disables every approve option, whatever order the runtime sends", async () => {
-		usePathRulesStore.setState({ set: denying("~/.aws/"), matchOptions: { home: "/home/u" } });
+		mock.reviewApproval.mockResolvedValue({
+			paths: [
+				{
+					path: "/home/u/.aws/credentials",
+					access: "write",
+					decision: "deny",
+					rule: "~/.aws/",
+				},
+			],
+			blockedChoices: ["approve", "session"],
+		});
 		const threeOptions: Approval = {
 			...approval([{ path: "/home/u/.aws/credentials", access: "write" }]),
 			choices: [
@@ -118,22 +152,28 @@ describe("approval card path annotation", () => {
 			],
 		};
 		const container = await render(threeOptions);
-		await act(async () => {
-			await Promise.resolve();
-		});
-		const buttons = [...container.querySelectorAll("button")];
-		expect(buttons.map((button) => button.textContent)).toEqual([
+		expect(buttons(container).map((button) => button.textContent)).toEqual([
 			"Approve",
 			"Approve write for this session",
 			"Deny",
 		]);
-		expect(buttons[0]?.disabled).toBe(true);
-		expect(buttons[1]?.disabled).toBe(true);
-		expect(buttons[2]?.disabled).toBe(false);
+		expect(buttons(container)[0]?.disabled).toBe(true);
+		expect(buttons(container)[1]?.disabled).toBe(true);
+		expect(buttons(container)[2]?.disabled).toBe(false);
 	});
 
 	it("keeps a deny live even when the runtime puts it first", async () => {
-		usePathRulesStore.setState({ set: denying("~/.aws/"), matchOptions: { home: "/home/u" } });
+		mock.reviewApproval.mockResolvedValue({
+			paths: [
+				{
+					path: "/home/u/.aws/credentials",
+					access: "write",
+					decision: "deny",
+					rule: "~/.aws/",
+				},
+			],
+			blockedChoices: ["approve"],
+		});
 		const reordered: Approval = {
 			...approval([{ path: "/home/u/.aws/credentials", access: "write" }]),
 			choices: [
@@ -142,18 +182,44 @@ describe("approval card path annotation", () => {
 			],
 		};
 		const container = await render(reordered);
-		await act(async () => {
-			await Promise.resolve();
-		});
-		const buttons = [...container.querySelectorAll("button")];
-		expect(buttons[0]?.disabled).toBe(false);
-		expect(buttons[1]?.disabled).toBe(true);
+		expect(buttons(container)[0]?.disabled).toBe(false);
+		expect(buttons(container)[1]?.disabled).toBe(true);
 	});
 
-	it("keeps a rule's own deny even when the mode would loosen an ask", async () => {
-		localStorage.setItem("minds.setup.approvalMode", "yolo");
-		usePathRulesStore.setState({ set: denying("~/.kube/"), matchOptions: { home: "/home/u" } });
-		const container = await render(approval([{ path: "/home/u/.kube/config", access: "write" }]));
-		expect(container.textContent).toContain("命中 ~/.kube/：拒绝");
+	it("asks the host about the session the request belongs to", async () => {
+		mock.reviewApproval.mockResolvedValue(null);
+		await render(approval([{ path: "c.txt", access: "write" }]));
+		expect(mock.reviewApproval).toHaveBeenCalledWith("s1", "r1");
+	});
+
+	it("shows the host's reason when it refuses an answer", async () => {
+		mock.reviewApproval.mockResolvedValue(null);
+		const refusal = Object.assign(new Error("钩子 guard 拒绝了这个操作。"), {
+			code: "approval-denied",
+		});
+		const container = await render(approval([{ path: "c.txt", access: "write" }]), async () => {
+			throw refusal;
+		});
+		await act(async () => {
+			buttons(container)[0]?.click();
+		});
+		const alert = container.querySelector('[role="alert"]')?.textContent ?? "";
+		expect(alert).toContain("宿主拒绝了这个答复");
+		expect(alert).toContain("钩子 guard 拒绝了这个操作。");
+		// The card is answerable again rather than stuck spinning.
+		expect(buttons(container).every((button) => !button.disabled)).toBe(true);
+	});
+
+	it("reports a plain failure without blaming the host", async () => {
+		mock.reviewApproval.mockResolvedValue(null);
+		const container = await render(approval([{ path: "c.txt", access: "write" }]), async () => {
+			throw new Error("会话已关闭");
+		});
+		await act(async () => {
+			buttons(container)[0]?.click();
+		});
+		const alert = container.querySelector('[role="alert"]')?.textContent ?? "";
+		expect(alert).toContain("提交失败");
+		expect(alert).not.toContain("宿主拒绝");
 	});
 });

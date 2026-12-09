@@ -1,14 +1,9 @@
 import { Button, IconButton } from "@minds/ui";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-	ACTION_LABEL,
-	DECISION_LABEL,
-	type PathAction,
-	type PathDecision,
-	type PathRule,
-} from "../model/path-rules";
-import { usePathRulesStore } from "../model/path-rules-store";
+import type { PathAction, PathDecision, PathRule } from "../../../bridge";
+import { useApprovalPolicyStore } from "../model/approval-policy-store";
+import { ACTION_LABEL, DECISION_LABEL } from "../model/path-rules";
 
 const ACTIONS: readonly PathAction[] = ["read", "write", "delete"];
 const DECISIONS: readonly PathDecision[] = ["allow", "ask", "deny"];
@@ -21,19 +16,18 @@ const DECISIONS: readonly PathDecision[] = ["allow", "ask", "deny"];
  * one wins over the preset below it".
  */
 export function PathRulesSection() {
-	const rules = usePathRulesStore((state) => state.set.rules);
-	const customized = usePathRulesStore((state) => state.set.customized);
-	const error = usePathRulesStore((state) => state.error);
-	const setDecision = usePathRulesStore((state) => state.setDecision);
-	const move = usePathRulesStore((state) => state.move);
-	const remove = usePathRulesStore((state) => state.remove);
-	const add = usePathRulesStore((state) => state.add);
-	const reset = usePathRulesStore((state) => state.reset);
-	const ensureLoaded = usePathRulesStore((state) => state.ensureLoaded);
+	const rules = useApprovalPolicyStore((state) => state.policy.rules.rules);
+	const customized = useApprovalPolicyStore((state) => state.policy.rules.customized);
+	const hosted = useApprovalPolicyStore((state) => state.hosted);
+	const error = useApprovalPolicyStore((state) => state.error);
+	const setDecision = useApprovalPolicyStore((state) => state.setDecision);
+	const move = useApprovalPolicyStore((state) => state.move);
+	const remove = useApprovalPolicyStore((state) => state.remove);
+	const add = useApprovalPolicyStore((state) => state.add);
+	const resetPresets = useApprovalPolicyStore((state) => state.resetPresets);
+	const ensureLoaded = useApprovalPolicyStore((state) => state.ensureLoaded);
 	const [draft, setDraft] = useState("");
 
-	// The home directory is what makes `~` rules mean anything; until it is
-	// known the table is still editable, it just cannot be evaluated.
 	useEffect(() => {
 		void ensureLoaded();
 	}, [ensureLoaded]);
@@ -50,8 +44,13 @@ export function PathRulesSection() {
 				从上到下匹配，第一条命中的规则决定结果；目录规则覆盖它下面的一切。没有规则命中时，读允许、写询问、删询问。
 			</p>
 			<p className="mt-1 max-w-2xl text-2xs leading-relaxed text-muted-foreground">
-				这张表现在只决定 Minds 的审批卡片怎么标注路径；AI 引擎自己还不认识路径规则。
+				这张表由宿主保管：审批卡片上的标注和它对答复的复核用的是同一份规则。
 			</p>
+			{!hosted && (
+				<p role="note" className="mt-1 max-w-2xl text-2xs text-muted-foreground">
+					当前没有可写的宿主，这里的改动只在本次运行内有效。
+				</p>
+			)}
 
 			{error && (
 				<p role="alert" className="mt-1.5 text-2xs text-destructive">
@@ -100,9 +99,9 @@ export function PathRulesSection() {
 				<Button
 					variant="ghost"
 					size="sm"
-					disabled={!customized}
-					title={customized ? undefined : "预置规则没有被改过"}
-					onClick={reset}
+					disabled={!customized || !hosted}
+					title={!hosted ? "没有宿主可写" : customized ? undefined : "预置规则没有被改过"}
+					onClick={() => void resetPresets()}
 				>
 					恢复预置
 				</Button>

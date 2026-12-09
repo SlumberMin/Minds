@@ -2,6 +2,7 @@
 //! adapter over a `crates/*` call — no business logic lives here.
 
 pub mod agents;
+pub mod approval;
 pub mod git;
 pub mod glass;
 pub mod mcp;

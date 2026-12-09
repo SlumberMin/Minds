@@ -1,5 +1,6 @@
-import { savedApprovalMode } from "../../setup/model/wizard-store";
+import { useEffect } from "react";
 import { configAgrees, describeApproval, warningFor } from "../model/approval-model";
+import { useApprovalPolicyStore } from "../model/approval-policy-store";
 
 /**
  * What the approval mode does, and how it relates to the runtime's own config.
@@ -11,11 +12,16 @@ import { configAgrees, describeApproval, warningFor } from "../model/approval-mo
  * conclusion about what will happen when a tool wants to write.
  */
 export function ApprovalSection({ runtimeConfig }: { runtimeConfig: unknown }) {
-	const mode = savedApprovalMode();
+	const mode = useApprovalPolicyStore((state) => state.policy.mode);
+	const ensureLoaded = useApprovalPolicyStore((state) => state.ensureLoaded);
 	const described = describeApproval(mode);
 	const warning = warningFor(mode);
 	const config = typeof runtimeConfig === "string" ? runtimeConfig : null;
 	const agrees = configAgrees(mode, config);
+
+	useEffect(() => {
+		void ensureLoaded();
+	}, [ensureLoaded]);
 
 	return (
 		<section className="border-b border-border px-4 py-4">

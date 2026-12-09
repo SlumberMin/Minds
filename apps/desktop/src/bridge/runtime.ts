@@ -14,6 +14,18 @@ export async function detectRuntime(): Promise<RuntimeInfoDto> {
 	return invoke<RuntimeInfoDto>("detect_runtime");
 }
 
+/** The runtime version this build was tested against. */
+export async function pinnedRuntimeVersion(): Promise<string> {
+	const raw = await invoke<unknown>("pinned_runtime_version");
+	if (typeof raw !== "string") throw new Error("pinned_runtime_version: expected a string");
+	return raw;
+}
+
+/** Download and verify one runtime version into Minds' own data directory. */
+export async function downloadRuntime(version: string): Promise<void> {
+	await invoke("download_runtime", { version });
+}
+
 /** Mirror of `MaterialInfo` in src-tauri/src/material.rs. */
 export interface MaterialInfo {
 	/** `mica` / `acrylic` / `vibrancy` / `none (css glass only)`. */

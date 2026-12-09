@@ -10,6 +10,7 @@
 //! See `docs/architecture/runtime-adapter.md`.
 
 pub mod adapter;
+pub mod approval;
 pub mod backoff;
 pub mod console;
 pub mod discovery;

@@ -6,6 +6,23 @@ export {
 	parseAgentsSnapshot,
 } from "./agents";
 export {
+	type ApprovalPolicy,
+	type ApprovalPreview,
+	approvalPolicy,
+	type PathAction,
+	type PathDecision,
+	type PathRule,
+	type PathRuleSet,
+	type PathVerdict,
+	type PolicyMode,
+	parseApprovalPolicy,
+	parseApprovalPreview,
+	type RuleSource,
+	resetApprovalPresets,
+	reviewApproval,
+	setApprovalPolicy,
+} from "./approval";
+export {
 	type GitFileChange,
 	type GitWorktree,
 	gitCommit,
@@ -17,18 +34,7 @@ export {
 	type RepositoryState,
 } from "./git";
 export { dismissGlassOverlay, glassOverlayAvailable, openGlassOverlay } from "./glass";
-export {
-	HOOK_EVENTS,
-	type HookDecision,
-	type HookEvent,
-	type HookInput,
-	type HookPath,
-	type HookReport,
-	type HookSpec,
-	type HookVerdict,
-	parseHookReport,
-	runHooks,
-} from "./hooks";
+export { HOOK_EVENTS, type HookEvent, type HookSpec, isEvent, parseHookSpec } from "./hooks";
 export { isTauriHost } from "./host";
 export {
 	type McpServer,
@@ -39,10 +45,11 @@ export {
 	mcpSnapshot,
 	mcpUpsertServer,
 } from "./mcp";
-export { homeDirectory } from "./paths";
 export {
 	detectRuntime,
+	downloadRuntime,
 	type MaterialInfo,
+	pinnedRuntimeVersion,
 	type RuntimeInfoDto,
 	windowMaterial,
 } from "./runtime";

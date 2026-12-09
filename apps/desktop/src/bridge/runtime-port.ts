@@ -151,11 +151,9 @@ class TauriRuntimeHandle implements RuntimeHandle {
 
 export class TauriRuntimePort implements RuntimePort {
 	#script: EventScript;
-	#approvalMode: string;
 
-	constructor(script: EventScript, approvalMode = "always-ask") {
+	constructor(script: EventScript) {
 		this.#script = script;
-		this.#approvalMode = approvalMode;
 	}
 
 	async listRuntimes(): Promise<RuntimeDescriptor[]> {
@@ -176,7 +174,6 @@ export class TauriRuntimePort implements RuntimePort {
 				script: isOmp ? null : this.#script,
 				cwd: session.cwd,
 				workspaceId: session.workspaceId ?? null,
-				approvalMode: this.#approvalMode,
 			});
 			opened = true;
 			return new TauriRuntimeHandle(parseRuntimeDescriptor(raw), session.sessionId, stream);

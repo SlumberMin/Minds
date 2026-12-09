@@ -546,3 +546,140 @@ fn recommendation_is_carried_when_the_runtime_sends_one() {
         assert!(frame.get("type").is_some(), "every frame has a type");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Host-side review of the real approval (GitHub #4).
+//
+// The recorded frame is a real three-option write approval: two approves and
+// one deny, with the path in the announced call's arguments. Replaying it
+// through the classifier and then the host review is what proves the three
+// outcomes the issue asks for — a deny policy refuses every approve, an
+// explicit denial is forwarded untouched, and a normal approve goes through.
+// ---------------------------------------------------------------------------
+
+use minds_runtime::approval::{
+    ApprovalPolicy, MatchOptions, PathDecision, PathRule, PendingApproval, Refusal, RuleSource,
+    review_answer,
+};
+use minds_runtime::domain::UiAnswer;
+
+fn real_pending_approval() -> PendingApproval {
+    let events = translate_values(real_turn());
+    let request = events
+        .iter()
+        .find_map(|event| match event {
+            RuntimeEvent::UiRequested { request } => Some(request.clone()),
+            _ => None,
+        })
+        .expect("the recorded turn contains an approval");
+    PendingApproval::from_request(&request).expect("classified as an approval")
+}
+
+fn answer_to(pending: &PendingApproval, value: &str) -> UiAnswer {
+    UiAnswer::Choice {
+        request_id: pending.request_id.clone(),
+        value: value.to_owned(),
+    }
+}
+
+/// The user's own rule refusing writes to the file this recording writes.
+fn policy_denying_the_recorded_write() -> ApprovalPolicy {
+    let mut policy = ApprovalPolicy::default();
+    policy.rules.rules.insert(
+        0,
+        PathRule {
+            id: "file-custom-recorded".into(),
+            source: RuleSource::Custom,
+            path: "c.txt".into(),
+            is_directory: false,
+            read: PathDecision::Allow,
+            write: PathDecision::Deny,
+            delete: PathDecision::Deny,
+        },
+    );
+    policy
+}
+
+fn options() -> MatchOptions {
+    MatchOptions::for_home("/home/u")
+}
+
+#[test]
+fn a_deny_policy_refuses_both_approves_of_the_recorded_approval() {
+    let pending = real_pending_approval();
+    let policy = policy_denying_the_recorded_write();
+
+    for approve in ["Approve", "Approve write for this session"] {
+        let review = review_answer(
+            &policy,
+            &pending,
+            &answer_to(&pending, approve),
+            &options(),
+            Some("recorded"),
+        );
+        assert_eq!(
+            review.refusal,
+            Some(Refusal::PathRule {
+                path: "c.txt".into(),
+                rule: Some("c.txt".into()),
+            }),
+            "{approve} must be refused by the user's own rule"
+        );
+        assert!(review.hooks.is_none(), "no script runs once a rule refused");
+    }
+}
+
+#[test]
+fn the_recorded_denial_is_forwarded_even_when_the_policy_denies_the_write() {
+    let pending = real_pending_approval();
+    let policy = policy_denying_the_recorded_write();
+    let review = review_answer(
+        &policy,
+        &pending,
+        &answer_to(&pending, "Deny"),
+        &options(),
+        Some("recorded"),
+    );
+    assert!(review.forwarded(), "a denial can only tighten");
+    assert!(review.hooks.is_none());
+}
+
+#[test]
+fn a_normal_approve_of_the_recorded_approval_is_forwarded() {
+    let pending = real_pending_approval();
+    let policy = ApprovalPolicy::default();
+    let review = review_answer(
+        &policy,
+        &pending,
+        &answer_to(&pending, "Approve"),
+        &options(),
+        Some("recorded"),
+    );
+    assert!(
+        review.forwarded(),
+        "nothing in the default table forbids it"
+    );
+    assert!(
+        review.hooks.is_some(),
+        "hooks run once, when an answer could allow something"
+    );
+}
+
+#[test]
+fn an_answer_the_recorded_request_never_offered_is_refused() {
+    let pending = real_pending_approval();
+    let policy = ApprovalPolicy::default();
+    let review = review_answer(
+        &policy,
+        &pending,
+        &answer_to(&pending, "Approve everything"),
+        &options(),
+        None,
+    );
+    assert_eq!(
+        review.refusal,
+        Some(Refusal::UnknownOption {
+            value: "Approve everything".into(),
+        })
+    );
+}

@@ -7,8 +7,8 @@
  * work. The provider and approval-mode steps are UI-only until the OMP adapter
  * lands in line B, where `omp config` writes become possible.
  */
-import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
+import { useApprovalPolicyStore } from "../../settings/model/approval-policy-store";
 import {
 	type ApprovalMode,
 	beginObtaining,
@@ -35,30 +35,15 @@ const COMPLETION_KEY = "minds.setup.completed";
 /**
  * The approval mode the user chose.
  *
- * Stored here rather than pushed into the runtime's own config: ADR-0007 keeps
- * Minds out of `~/.omp` semantics, and the mode is passed per process on the
- * command line instead.
+ * The host holds it (ADR-0012): it launches the runtime under this mode and
+ * judges answers with it, so a copy in the renderer could only drift.
  */
-const APPROVAL_MODE_KEY = "minds.setup.approvalMode";
-
 export function savedApprovalMode(): ApprovalMode {
-	try {
-		const value = localStorage.getItem(APPROVAL_MODE_KEY);
-		if (value === "read-only" || value === "ask-before-write" || value === "yolo") {
-			return value;
-		}
-	} catch {
-		// Storage may be unavailable; fall through to the safe default.
-	}
-	return "ask-before-write";
+	return useApprovalPolicyStore.getState().policy.mode;
 }
 
 function saveApprovalMode(mode: ApprovalMode): void {
-	try {
-		localStorage.setItem(APPROVAL_MODE_KEY, mode);
-	} catch {
-		// ignore
-	}
+	useApprovalPolicyStore.getState().setMode(mode);
 }
 
 export function setupCompleted(): boolean {
@@ -205,14 +190,16 @@ export { beginVerifying, reportProgress, verificationPassed };
  * source of truth, and a second copy in the renderer would drift silently.
  */
 async function pinnedRuntimeVersion(): Promise<string> {
-	const raw = await invoke<unknown>("pinned_runtime_version");
-	if (typeof raw !== "string" || raw.length === 0) {
+	const { pinnedRuntimeVersion: read } = await import("../../../bridge");
+	const version = await read();
+	if (version.length === 0) {
 		throw new Error("无法确定要下载的 Runtime 版本");
 	}
-	return raw;
+	return version;
 }
 
 /** Download and verify the pinned runtime. */
 async function downloadRuntime(version: string): Promise<void> {
-	await invoke("download_runtime", { version });
+	const { downloadRuntime: download } = await import("../../../bridge");
+	await download(version);
 }

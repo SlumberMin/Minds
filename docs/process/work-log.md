@@ -4,6 +4,36 @@
 
 ---
 
+## 2026-12-09 · 工单 #4：审批裁决上移宿主
+
+上一轮留下的债——「路径规则与钩子仍在渲染层，宿主无这些数据」——这次做完：策略数据、裁决逻辑、待决请求记录都在宿主，渲染层只读预览、只显示宿主结论。决策见 [ADR-0012](adr/0012-host-side-approval-review.md)。
+
+### 宿主侧
+
+- `crates/runtime/src/approval.rs`：路径规则求值（`~` 展开、分隔符归一、Windows 大小写、单段 `*`、目录前缀、首条命中、兜底、模式叠加）+ `review_answer`。预置表以 Rust 为权威副本，`upgrade_presets` 在加载时升级，`reset_presets` 保留用户规则在前。23 个单测。
+- `apps/desktop/src-tauri/src/approval.rs`：`PendingApprovals`（每会话上限 64，关闭会话即清空）与 `ApprovalPolicyState`（写入 Minds 自己的 `settings.json`，合并保留其他设置）。
+- `submit_command` 在转发 `answer-ui` 前用**宿主自己记录的那份请求**复核：选项不属于该请求 → 拒绝；明确拒绝与 `cancel` 直接放行（拒绝只会收紧，不跑钩子）；路径规则 deny → 拒绝并点名规则；否则跑一次 `PermissionRequest` 钩子。拒绝时返回 `approval-denied` 与中文原因。
+- `review_approval` 给卡片一份纯预览（路径标注 + 宿主会拒绝的选项 id）；钩子不在预览里跑。
+- **启动模式也收回宿主**：`open_session` 不再接收渲染层的 `approval_mode`，按策略启动（`yolo` → `yolo`，其余 → `always-ask`）；预热进程记住自己启动时的模式，模式不一致就不取用、走冷启动，避免「按一种模式启动、按另一种模式裁决」。
+- 渲染层不再需要执行钩子的通道，`run_hooks` 命令与 `bridge/hooks.ts` 的执行部分删除。
+
+### 渲染层
+
+- 新增 `bridge/approval.ts`（IPC 边界严格解析）与 `features/settings/model/approval-policy-store.ts`：一份策略、整体写回、以宿主返回的为准。两个 localStorage store（路径规则、钩子）合并为一个，避免各写一半互相覆盖；读不到宿主策略时**不允许写回**，否则会用空表盖掉用户的规则。
+- 旧安装的 localStorage 数据（规则 / 钩子 / 模式）首次加载时一次性迁到宿主，标记 `minds.settings.approvalMigrated`；读不懂的旧数据不动，不写半张表。
+- 审批卡改为向宿主要预览：按宿主给的 `blockedChoices` 禁用（不再自己判语义、不再预跑钩子），答复被宿主拒绝时显示「宿主拒绝了这个答复：…」。
+- 渲染层的求值与预置实现（`normalizePath` / `evaluate` / `effectiveDecision` / `PRESET_RULES` 等）删除，`path-rules.ts` 只剩编辑操作与标签；`savedApprovalMode()` 改读宿主策略；`wizard-store.ts` 里直连 `@tauri-apps/api` 的两处改走 bridge（规则 5）。
+
+### 验收
+
+`crates/runtime-omp/tests/recorded_frames.rs` 用真实录帧（`real-turn-write-approval.jsonl`，两个批准一个拒绝、工具 `write`、路径 `c.txt`）跑工单要求的三种结果：拒绝策略下两个批准都被拒、显式拒绝照常转发、正常批准照常转发，外加「答复了请求没给过的选项」被拒。
+
+`bun run check:all` 全绿：vitest 43 文件 / 353 用例、design lint 0 violation、arch 212 文件 0 违规、Rust fmt + clippy `-D warnings` + 全量测试。
+
+### 未验证
+
+真实 OMP 端到端（宿主复核只在单测与录帧里跑过）、钩子在真实宿主下被拒绝时的界面表现、旧安装迁移在真机上的一次性效果、读屏与多显示器。
+
 ## 2026-12-09 · 复审中的授权与数据问题修复（五条）
 
 复审明确建议「先修复授权和数据归属，再扩大试用」。核对 `bd6b78d` 之后的提交确认这五条代码一行未改，按红色测试→修复→绿色测试→`check:all` 的顺序逐条闭合并各自提交。
