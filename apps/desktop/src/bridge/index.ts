@@ -135,6 +135,8 @@ export {
 	onOverlayState,
 	publishOverlayState,
 	sendOverlayAction,
+	type WindowControl,
+	windowControl,
 } from "./window";
 export {
 	addWorkspace,

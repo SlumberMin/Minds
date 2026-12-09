@@ -35,7 +35,16 @@ pub fn run() {
         })
         .ok();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Issue #9: the window draws its own title area; this keeps the Win11 Snap
+    // Layout flyout on the custom maximize button (third-party, see notices).
+    #[cfg(windows)]
+    let builder = builder.plugin(
+        tauri_plugin_snap_layout::init()
+            .button_id("window-maximize")
+            .build(),
+    );
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()

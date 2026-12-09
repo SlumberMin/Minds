@@ -57,6 +57,7 @@ liquid-glass = { git = "https://github.com/alphamerics/liquid-glass.git", rev = 
 # WDA_EXCLUDEFROMCAPTURE). They live in their own crate because they cannot be
 # made safely — see crates/glass-host/src/lib.rs.
 minds-glass-host = { path = "../../../crates/glass-host" }
+tauri-plugin-snap-layout = "1.0.9"
 
 [dev-dependencies]
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }

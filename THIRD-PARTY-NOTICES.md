@@ -3,12 +3,13 @@
 This repository includes third-party code and assets. Each entry records the
 upstream source, its license, and the commit or version it was taken from.
 
-| Source                                  | License    | Taken from                         | Included as                                                      |
-| --------------------------------------- | ---------- | ---------------------------------- | ---------------------------------------------------------------- |
-| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `design-resources/craft/*` (0.8.0) | `docs/design/craft/*` — design craft rules, unmodified           |
-| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `skills/design/scripts/*` (0.8.0)  | `scripts/design-lint/*` — token lint tooling, unmodified         |
-| Oh My Pi (`omp-rpc`)                    | MIT        | `sdk/rust/omp-rpc` @ `ade4d525`    | `crates/vendor/omp-rpc/` — official Rust RPC client              |
-| alphamerics `liquid-glass`              | MIT        | GitHub @ `50ee08e5`                | Cargo git dependency (Windows-only) — native D3D11 glass surface |
+| Source                                  | License    | Taken from                         | Included as                                                             |
+| --------------------------------------- | ---------- | ---------------------------------- | ----------------------------------------------------------------------- |
+| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `design-resources/craft/*` (0.8.0) | `docs/design/craft/*` — design craft rules, unmodified                  |
+| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `skills/design/scripts/*` (0.8.0)  | `scripts/design-lint/*` — token lint tooling, unmodified                |
+| Oh My Pi (`omp-rpc`)                    | MIT        | `sdk/rust/omp-rpc` @ `ade4d525`    | `crates/vendor/omp-rpc/` — official Rust RPC client                     |
+| alphamerics `liquid-glass`              | MIT        | GitHub @ `50ee08e5`                | Cargo git dependency (Windows-only) — native D3D11 glass surface        |
+| Hyph-M `tauri-plugin-snap-layout`       | MIT        | crates.io 1.0.9                    | Cargo dependency (Windows-only) — Win11 Snap Layout on custom title bar |
 
 Rules (see `CONTRIBUTING.md`):
 
@@ -39,3 +40,7 @@ Rules (see `CONTRIBUTING.md`):
   which imports the vendored modules without changing them.
 - Runtime dependencies (npm / cargo) are not listed here; their licenses are
   covered by their own distribution terms.
+- `tauri-plugin-snap-layout` (MIT, crates.io `1.0.9`, Windows-only) is consumed as a
+  pinned Cargo dependency, not vendored: it owns the `unsafe` Win32 hit-test
+  overlay that keeps the Win11 Snap Layout flyout on a self-drawn maximize
+  button (issue #9), so the workspace's own crates stay `unsafe_code = "forbid"`.

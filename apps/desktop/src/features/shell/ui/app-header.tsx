@@ -4,6 +4,7 @@ import { ApprovalBadge } from "../../../components/approval-badge";
 import { ModelPicker } from "../../../components/model-picker";
 import type { CurrentModel } from "../../../components/model-picker-model";
 import type { View } from "../../../components/nav-rail";
+import { WindowControls } from "../../../components/window-controls";
 import { useCapability } from "../../conversation/model/capability-store";
 import type { ConversationPhase } from "../../conversation/model/conversation-state";
 import { useConversationStore } from "../../conversation/model/conversation-store";
@@ -118,6 +119,7 @@ export function AppHeader({
 				>
 					<Search size={17} strokeWidth={1.65} />
 				</IconButton>
+				<WindowControls />
 			</div>
 		</header>
 	);

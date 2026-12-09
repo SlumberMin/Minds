@@ -156,3 +156,14 @@ function parseState(payload: unknown): OverlayState | null {
 		commands,
 	};
 }
+
+/** The three caption actions for the self-drawn title area (issue #9). */
+export type WindowControl = "minimize" | "toggle-maximize" | "close";
+
+export async function windowControl(action: WindowControl): Promise<void> {
+	if (!isTauriHost) return;
+	const window = getCurrentWindow();
+	if (action === "minimize") await window.minimize();
+	else if (action === "toggle-maximize") await window.toggleMaximize();
+	else await window.close();
+}

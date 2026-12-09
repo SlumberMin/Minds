@@ -287,3 +287,29 @@
 		gap: 5px;
 	}
 }
+
+/* Issue #9: the toolbar is the title bar; caption buttons sit flush right. */
+.workbench-caption {
+	display: flex;
+	align-self: stretch;
+	margin-inline-end: -14px;
+}
+.workbench-caption-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 46px;
+	color: var(--muted-foreground);
+}
+.workbench-caption-button:hover,
+.workbench-caption-button.is-hovered,
+.workbench-caption-button:focus-visible {
+	background: var(--accent);
+	color: var(--foreground);
+	outline: none;
+}
+.workbench-caption-close:hover,
+.workbench-caption-close:focus-visible {
+	background: var(--destructive);
+	color: var(--primary-foreground);
+}

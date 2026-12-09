@@ -1681,3 +1681,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 测试：Rust 2 例（只认声明的脚本、真实退出码决定结果），bridge 2 例。
 - 未验证：小仓库真机走一遍「任务 → Diff → 检查 → 恢复」完整路径。
 - 门禁：`bun run check`（379 用例、design lint 0、arch 0）、`check:rust` 通过。
+
+## 2026-12-09：工单 #9 窗口标题栏与工作区工具栏合成一层
+
+- 决策：用户同意引入已登记的第三方实现处理窗口消息。选用 `tauri-plugin-snap-layout` 1.0.9（MIT，仅 Windows），它在自绘最大化按钮上放一个透明的 Win32 命中测试层，保住 Win11 Snap Layout；未选 `tauri-plugin-decorum`（靠模拟 Win+Z 按键、要求 `withGlobalTauri`）。`unsafe` 全在该依赖内，本仓库 crate 仍是 `forbid`。登记于 `THIRD-PARTY-NOTICES.md`。
+- 落地：`tauri.conf.json` 关闭系统边框；`capabilities/default.json` 增加最小化 / 最大化切换 / 关闭 / 拖动与 `snap-layout:default`；`bridge/window.ts` 新增 `windowControl`；新增 `components/window-controls.tsx`（最大化按钮 id `window-maximize`），挂在顶栏最右；工具栏已有 `data-tauri-drag-region`，负责拖动与双击最大化。样式只用主题 token。
+- 未验证（必须真机）：Snap Layout 弹层、边缘缩放、Alt+Space 系统菜单、浅色 / 深色、高 DPI、最小窗口尺寸下按钮不被挤出。
+- 门禁：`bun run check`（379 用例、design lint 0、arch 0）、`check:rust` 通过。
