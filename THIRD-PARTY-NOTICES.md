@@ -36,7 +36,7 @@ Rules (see `CONTRIBUTING.md`):
   `liquid_glass::broker::run()`; it is original code, not a copy of upstream.
   See `docs/process/adr/0011-native-liquid-glass-surface.md`.
 - The design craft rules and lint tooling above are vendored under
-  `docs/design/` and `scripts/design-lint/`; see `docs/design/ATTRIBUTION.md`.
+  `docs/design/` and `scripts/design-lint/`; see `docs/design/attribution.md`.
   OKLCH support is added by our own wrapper `scripts/design-lint-oklch.mjs`,
   which imports the vendored modules without changing them.
 - Runtime dependencies (npm / cargo) are not listed here; their licenses are
