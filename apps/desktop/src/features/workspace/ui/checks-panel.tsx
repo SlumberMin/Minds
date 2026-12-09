@@ -1,10 +1,27 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	type CheckPreset,
 	type CheckResult,
+	type GitFileChange,
 	listProjectChecks,
 	runProjectCheck,
 } from "../../../bridge";
+import { useGitStatusStore } from "../model/git-status-store";
+
+/** A result plus the change set it was taken against. */
+type Stamped = CheckResult & { version: string };
+
+/**
+ * A fingerprint of the working tree as git sees it. Any staged, unstaged or
+ * untracked change alters it, which is what makes an older result stale.
+ */
+export function changeSetVersion(changes: readonly GitFileChange[] | null): string {
+	if (changes === null) return "unknown";
+	return changes
+		.map((change) => `${change.index}${change.worktree}:${change.path}`)
+		.sort()
+		.join("|");
+}
 
 /**
  * Project preset checks (issue #10).
@@ -23,7 +40,15 @@ export function ChecksPanel({ workspaceId }: { workspaceId: string }) {
 	const [presets, setPresets] = useState<CheckPreset[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [running, setRunning] = useState<string | null>(null);
-	const [results, setResults] = useState<Record<string, CheckResult>>({});
+	const [results, setResults] = useState<Record<string, Stamped>>({});
+	// What the files looked like: a result taken against another change set is
+	// stale (audit 2026-12-09). Git status is the cheapest version we have.
+	const changes = useGitStatusStore((state) =>
+		state.workspaceId === workspaceId ? (state.repository?.changes ?? null) : null,
+	);
+	const version = changeSetVersion(changes);
+	const current = useRef(workspaceId);
+	current.current = workspaceId;
 
 	const load = useCallback(() => {
 		setPresets(null);
@@ -43,12 +68,18 @@ export function ChecksPanel({ workspaceId }: { workspaceId: string }) {
 	const run = async (id: string): Promise<void> => {
 		setRunning(id);
 		try {
-			const result = await runProjectCheck(workspaceId, id);
-			setResults((current) => ({ ...current, [id]: result }));
+			const ranIn = workspaceId;
+			const ranAt = version;
+			const result = await runProjectCheck(ranIn, id);
+			// A run from a workspace the user has since left must not paint here.
+			if (current.current !== ranIn) return;
+			setResults((previous) => ({ ...previous, [id]: { ...result, version: ranAt } }));
 		} catch (failure) {
-			setResults((current) => ({
-				...current,
+			if (current.current !== workspaceId) return;
+			setResults((previous) => ({
+				...previous,
 				[id]: {
+					version,
 					id,
 					status: "not-started",
 					exitCode: null,
@@ -110,6 +141,7 @@ export function ChecksPanel({ workspaceId }: { workspaceId: string }) {
 											: "text-2xs text-destructive"
 									}
 								>
+									{result.version !== version ? "已过期 · " : ""}
 									{STATUS_LABEL[result.status]}
 									{result.exitCode !== null &&
 										result.exitCode !== 0 &&
