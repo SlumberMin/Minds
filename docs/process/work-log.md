@@ -1812,3 +1812,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - 消息右键「复制消息」（有选中文本时保留系统复制菜单）；工具调用行右键「复制输出 / 查看文件 / 查看 Diff」（无输出或无路径时禁用）。复用 `useContextMenu`，键盘可用、关闭后焦点回到触发元素。
 - 门禁：`bun run check`（380 用例）通过。
+
+## 2026-12-09：工作区 Monaco 按需加载（§25.8）
+
+- `artifact-pane.tsx` 改为 `lazy` 引入 `monaco-viewer`：第一次打开文件才加载 Monaco 与语言 Worker，未选文件时只显示提示。构建后工作区块 `workspace-view` 约 360 kB（原约 3.23 MB），编辑器单独成块。
+- 未验证：真机首次打开文件到可编辑的耗时。
+- 门禁：`bun run check`（380 用例）通过。

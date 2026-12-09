@@ -1,8 +1,17 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { isTauriHost } from "../../../bridge";
 import { DiffView } from "./diff-view";
-import { MonacoViewer } from "./monaco-viewer";
 import { TerminalPane } from "./terminal-pane";
+
+/**
+ * Monaco and its language workers are most of the workspace bundle (audit
+ * §25.8: ~3.2 MB + ~7 MB). They load the first time a file is opened, so the
+ * tree, Diff and task results are usable before the editor is.
+ */
+const MonacoViewer = lazy(async () => {
+	const module = await import("./monaco-viewer");
+	return { default: module.MonacoViewer };
+});
 
 /** Which artefact the pane shows. */
 export type ArtifactKind = "file" | "diff" | "terminal";
@@ -64,7 +73,21 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 			{/* The editor and the terminal stay mounted once opened: switching tabs
 			    must not drop an unsaved buffer or kill the shell (handoff §25.1). */}
 			<div className={kind === "file" ? "min-h-0 flex-1" : "hidden"}>
-				<MonacoViewer workspaceId={workspaceId} path={path} />
+				{path === null ? (
+					<p className="m-auto px-4 py-6 text-center text-2xs text-muted-foreground">
+						先在左侧选择一个文件。
+					</p>
+				) : (
+					<Suspense
+						fallback={
+							<p className="px-4 py-6 text-2xs text-muted-foreground" aria-busy="true">
+								正在加载编辑器…
+							</p>
+						}
+					>
+						<MonacoViewer workspaceId={workspaceId} path={path} />
+					</Suspense>
+				)}
 			</div>
 			{terminalOpened && isTauriHost && (
 				<div className={kind === "terminal" ? "min-h-0 flex-1" : "hidden"}>
