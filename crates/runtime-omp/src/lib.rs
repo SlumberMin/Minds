@@ -29,6 +29,7 @@ pub mod config_file;
 pub mod history;
 pub mod mcp;
 pub mod offline_history;
+pub mod providers;
 pub mod search;
 pub mod session_index;
 pub mod settings;

@@ -265,3 +265,20 @@ export async function saveDiagnostics(directory: string): Promise<string> {
 	if (typeof raw !== "string") throw new Error("save diagnostics: expected a path");
 	return raw;
 }
+
+export interface NewProvider {
+	name: string;
+	baseUrl: string;
+	api: string;
+	apiKey: string;
+	models: string[];
+}
+
+/** Insert a custom provider into OMP's models.yml (host merges, never overwrites). */
+export async function addCustomProvider(provider: NewProvider): Promise<void> {
+	try {
+		await invoke("add_custom_provider", { provider });
+	} catch (error) {
+		throw toError(error);
+	}
+}

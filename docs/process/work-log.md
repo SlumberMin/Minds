@@ -1896,3 +1896,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 ## 2026-12-09：发布 v0.1.1
 
 - 修复分段控件选中与悬停不可见（v0.1.0 缺样式）；清理 2 条 CSS 优先级警告。全量核对：界面用到的类名均在构建产物中。
+
+## 2026-12-09：自定义服务商、斜杠命令中文、玻璃关闭修复
+
+- 自定义服务商：设置 → 服务商连接新增表单（名称 / 接口格式 OpenAI Chat、OpenAI Responses、Anthropic Messages / Base URL / 密钥或环境变量名 / 模型 ID）。合并逻辑在 `minds_runtime_omp::providers::insert_provider`：只在 `providers:` 下插入新块，其余内容原样保留；同名拒绝；JSON 格式文件按 JSON 合并保留未知字段。写入后失效发现缓存。5 例测试。
+- 斜杠命令菜单：命令名后显示中文说明（`slash-labels.ts`），未知命令只显示引擎原文。
+- 玻璃不关：Esc 关闭只隐藏了 WebView 浮窗，D3D11 玻璃面是独立窗口仍留在屏幕上。`dismiss` 现在暂停渲染并隐藏玻璃面，重新打开时恢复并重新定位。
+- 门禁：`check:rust`、`bun run check` 通过；desktop crate 的测试二进制因页面文件不足无法链接，纯逻辑测试移到 runtime-omp 运行。

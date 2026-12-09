@@ -12,6 +12,7 @@ import {
 	rankSlashCommands,
 	slashQuery,
 } from "../model/slash-commands";
+import { slashLabel } from "../model/slash-labels";
 
 /** The composer grows with the draft, up to this; past it the text scrolls. */
 const MAX_HEIGHT = 160;
@@ -237,6 +238,11 @@ export function Composer({
 								onClick={() => choose(match.command.name)}
 							>
 								<span className="shrink-0 font-mono text-2xs">{commandLabel(match.command)}</span>
+								{slashLabel(match.command.name) && (
+									<span className="shrink-0 text-2xs text-foreground">
+										{slashLabel(match.command.name)}
+									</span>
+								)}
 								{match.command.description && (
 									<span className="min-w-0 flex-1 truncate text-2xs text-muted-foreground">
 										{match.command.description}

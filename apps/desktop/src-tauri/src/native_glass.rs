@@ -110,6 +110,36 @@ impl Surfaces {
     #[cfg(not(target_os = "windows"))]
     pub fn add(&self, _surface: Surface) {}
 
+    /// Hide every surface and stop rendering (the overlay was dismissed).
+    /// Without this the D3D11 surface window stays on screen after its
+    /// WebView host hides, which reads as "the glass did not close".
+    pub fn hide_all(&self) {
+        #[cfg(target_os = "windows")]
+        {
+            let guard = match self.inner.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            for surface in guard.iter() {
+                surface.set_hidden(true);
+            }
+        }
+    }
+
+    /// Resume rendering and re-show every surface under its host.
+    pub fn show_all(&self) {
+        #[cfg(target_os = "windows")]
+        {
+            let guard = match self.inner.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            for surface in guard.iter() {
+                surface.set_hidden(false);
+            }
+        }
+    }
+
     /// Re-align every surface with its host window.
     pub fn sync_all(&self) {
         #[cfg(target_os = "windows")]
@@ -147,6 +177,22 @@ pub struct Surface;
 
 #[cfg(target_os = "windows")]
 impl Surface {
+    /// Hide (pause + hide window) or show (resume + re-anchor, which shows it).
+    pub fn set_hidden(&self, hidden: bool) {
+        {
+            let mut inner = match self.inner.lock() {
+                Ok(inner) => inner,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            inner.set_paused(hidden);
+            if hidden {
+                let _ = inner.hide_window();
+                return;
+            }
+        }
+        self.sync();
+    }
+
     /// Re-align the surface with the host window.
     ///
     /// The surface is a separate DWM window stacked under the host, so any

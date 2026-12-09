@@ -5,6 +5,7 @@ import { isTauriHost } from "../../../bridge";
 import { type LoginProviderDto, loginProviders } from "../../../bridge/runtime-query";
 import { beginLogin } from "../../../bridge/settings";
 import { useConversationStore } from "../../conversation/model/conversation-store";
+import { CustomProviderForm } from "./custom-provider-form";
 import { ProviderPicker } from "./provider-picker";
 
 type Snapshot =
@@ -152,6 +153,7 @@ export function LoginSection({ onOpenConversation }: { onOpenConversation: () =>
 					</div>
 				</>
 			)}
+			<CustomProviderForm />
 			{pickerOpen && providers && (
 				<ProviderPicker
 					providers={providers}

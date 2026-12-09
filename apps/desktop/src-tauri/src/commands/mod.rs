@@ -8,6 +8,7 @@ pub mod engine;
 pub mod git;
 pub mod glass;
 pub mod mcp;
+pub mod providers;
 pub mod runtime;
 pub mod runtime_download;
 pub mod session;

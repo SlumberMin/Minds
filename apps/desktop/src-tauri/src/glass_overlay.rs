@@ -38,6 +38,9 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
 pub fn open(app: &AppHandle) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window(LABEL) {
         let _ = existing.show();
+        if let Some(surfaces) = app.try_state::<crate::native_glass::Surfaces>() {
+            surfaces.show_all();
+        }
         let _ = existing.set_focus();
         return Ok(());
     }

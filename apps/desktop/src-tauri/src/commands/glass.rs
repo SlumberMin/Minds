@@ -60,6 +60,9 @@ pub fn dismiss(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(crate::glass_overlay::LABEL) {
         let _ = window.hide();
     }
+    if let Some(surfaces) = app.try_state::<crate::native_glass::Surfaces>() {
+        surfaces.hide_all();
+    }
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.unminimize();
         let _ = main.show();
