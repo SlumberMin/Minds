@@ -330,6 +330,7 @@
 	transition: stroke-dashoffset var(--motion-normal) var(--ease-decelerate) 100ms;
 }
 .minds-copy[data-done] {
+	/* label handled by .minds-swap */
 	color: var(--foreground);
 }
 .minds-copy[data-done] .minds-copy-clip {
@@ -342,6 +343,82 @@
 @media (prefers-reduced-motion: reduce) {
 	.minds-copy-icon svg,
 	.minds-copy-check {
+		transition: none;
+	}
+}
+
+/* --- Pill controls (after UI Moments' "pill" language, MIT) ---------------
+   Raised capsule with a two-layer shadow (near edge + soft far light), a lit
+   top edge, spring press to 95% and a short opacity dip on hover — the same
+   recipe ui-moments uses for every core control, on Minds' tokens. */
+.minds-pill {
+	box-shadow:
+		inset 0 1px 0 var(--glass-edge-bright),
+		0 1px 2px var(--glass-shadow),
+		0 6px 18px color-mix(in oklab, var(--glass-shadow) 70%, transparent);
+	transition:
+		scale var(--motion-normal) var(--ease-spring),
+		opacity var(--motion-instant) var(--ease-standard),
+		background-color var(--motion-fast) var(--ease-standard),
+		box-shadow var(--motion-fast) var(--ease-standard);
+}
+.minds-pill-primary {
+	box-shadow:
+		inset 0 1px 0 oklch(100% 0 0 / 0.24),
+		0 1px 2px var(--glass-shadow),
+		0 6px 18px color-mix(in oklab, var(--tint) 28%, transparent);
+}
+@media (hover: hover) and (pointer: fine) {
+	.minds-pill:hover:not(:disabled) {
+		opacity: 0.91;
+	}
+}
+.minds-pill:active:not(:disabled) {
+	scale: 0.95;
+	opacity: 0.82;
+	transform: none;
+	transition-duration: var(--motion-instant);
+}
+
+/* Label swap ("Copy → Copied"): old label slides up, new one rises in. */
+.minds-swap {
+	display: inline-grid;
+	overflow: hidden;
+}
+.minds-swap > * {
+	grid-area: 1 / 1;
+	transition:
+		translate var(--motion-normal) var(--ease-spring),
+		opacity var(--motion-fast) var(--ease-standard);
+}
+.minds-swap > :last-child {
+	translate: 0 110%;
+	opacity: 0;
+}
+[data-done] .minds-swap > :first-child {
+	translate: 0 -110%;
+	opacity: 0;
+}
+[data-done] .minds-swap > :last-child {
+	translate: 0 0;
+	opacity: 1;
+}
+
+/* Ink switch: the track fills from the knob outward, the knob springs over. */
+.minds-switch-track {
+	clip-path: inset(0 round 999px);
+}
+.minds-switch-thumb {
+	box-shadow:
+		0 1px 2px var(--glass-shadow),
+		0 4px 10px color-mix(in oklab, var(--glass-shadow) 60%, transparent);
+	transition: transform 520ms cubic-bezier(0.3, 1.45, 0.5, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.minds-pill,
+	.minds-swap > *,
+	.minds-switch-thumb {
 		transition: none;
 	}
 }

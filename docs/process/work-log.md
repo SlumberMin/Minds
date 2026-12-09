@@ -1731,3 +1731,8 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - token：新增 `--tint` / `--tint-foreground` / `--tint-soft`（Light 蓝 `oklch(0.55 0.2 258)`，Dark `oklch(0.7 0.16 250)`）；`--primary`、`--ring`、`--selection`、侧栏同类 token 改为派生自 tint。已登记 `design-system/minds.md`。对比度门禁 60 对、4 种模式全部通过。
 - 外壳：当前导航项用 tint 浅底 + tint 文字；「新建任务」主按钮加顶部亮边与细投影（配合已有掠光）；窗口有 Mica 时侧栏与顶栏半透；减少透明度或高对比时退回实色。
 - 未验证：真机 Mica 下侧栏文字对比度、浅色 / 深色下强调色观感。
+
+## 2026-12-09：按钮全面参照 ui-moments
+
+- 用户指出上轮只改了复制按钮，没有按 ui-moments 改整体按钮。本轮把 `@minds/ui` 的 `Button` 三个变体全部换成 ui-moments 的 pill 配方：胶囊形、两层阴影 + 顶部亮边、悬停降不透明度、按下 spring 缩到 0.95；主按钮远光带强调色。复制按钮加 `.minds-swap` 标签上下切换；开关滑块用 ui-moments 的过冲曲线与两层阴影。规则写进 motion.md §8，`THIRD-PARTY-NOTICES.md` 已更新范围。
+- 未验证：真机观感，尤其窄行里小号胶囊按钮的密度。

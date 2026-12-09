@@ -73,7 +73,10 @@ export function CopyButton({
 					<path d="M4.5 10.5l3.5 3.5 7.5-8" />
 				</svg>
 			</span>
-			<span>{copied ? "已复制" : label}</span>
+			<span className="minds-swap">
+				<span>{label}</span>
+				<span aria-hidden="true">已复制</span>
+			</span>
 			<span className="sr-only" aria-live="polite">
 				{copied ? "已复制" : ""}
 			</span>

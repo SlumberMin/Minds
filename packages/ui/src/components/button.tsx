@@ -28,17 +28,16 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANTS: Record<ButtonVariant, string> = {
 	primary:
-		"bg-primary text-primary-foreground hover:bg-primary/90 border border-transparent shadow-sm",
-	secondary: "bg-background text-foreground hover:bg-accent border border-border",
+		"minds-pill minds-pill-primary bg-primary text-primary-foreground border border-transparent",
+	secondary: "minds-pill bg-card text-foreground border border-border",
 	ghost: "bg-transparent text-foreground hover:bg-accent/60 border border-transparent",
-	danger:
-		"bg-destructive text-destructive-foreground hover:bg-destructive/90 border border-transparent",
+	danger: "minds-pill bg-destructive text-destructive-foreground border border-transparent",
 };
 
 const SIZES: Record<ButtonSize, string> = {
-	sm: "h-6 px-2 text-2xs gap-1 rounded-md",
-	md: "h-7 px-2.5 text-xs gap-1.5 rounded-md",
-	lg: "h-8 px-3 text-xs gap-1.5 rounded-lg",
+	sm: "h-6 px-2.5 text-2xs gap-1 rounded-full",
+	md: "h-7 px-3 text-xs gap-1.5 rounded-full",
+	lg: "h-8 px-3.5 text-xs gap-1.5 rounded-full",
 };
 
 export function Button({
