@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-09 · 提交增量与界面复审
+
+以 `main@44a1f6a` 对照上次交接后的 25 笔提交。本机全量检查和 Windows 调试构建通过，检查了 1440×900 工作台和 960×600 设置预览。记录了跨平台 Snap 权限、合法模型被报成零、放弃改动前快照写失败三个发布阻断项，并明确正式安装包的验收路径。[提交与发布复审](../research/08-minds-audit.md#2026-12-09-提交增量与发布复审) · [界面交接](../design/interface-redesign-proposal.md#258-当前界面复审) · [机制增量](../research/07-mechanisms-to-adopt.md#后续提交中的机制增量)
+
 ## 2026-12-09 · 工单 #4：审批裁决上移宿主
 
 上一轮留下的债——「路径规则与钩子仍在渲染层，宿主无这些数据」——这次做完：策略数据、裁决逻辑、待决请求记录都在宿主，渲染层只读预览、只显示宿主结论。决策见 [ADR-0012](adr/0012-host-side-approval-review.md)。
@@ -1755,3 +1759,12 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - 用户指出参考图透出的是壁纸，不是蓝光。上一轮在浮层下缘叠的强调色径向渐变是假效果，违反 liquid-glass.md §5「不允许假效果冒充真折射」，已删除；保留三段描边与两层阴影。
 - 现状核对：真折射壁纸只有原生 liquid-glass 层能做（D3D11 + 屏幕捕获），目前只挂在快捷浮窗上，且默认关闭（需 `MINDS_NATIVE_GLASS=1`）；主窗口用 Mica，只透壁纸色调。
+
+## 2026-12-09：原生液态玻璃按参考图调参并默认开启
+
+- 读了 08 审计、界面交接、07 机制三份文档：审计把「玻璃折射层 + glassTier 降级」列为未实现，交接要求原生玻璃保持按需、正文用稳定背景。据此只动原生层，不改正文。
+- 复用现有 `GlassSurface` / broker / `GlassShaderParams`：新增 `reference_material()`，按 liquid-glass.md §1 调深色着色、自适应 vibrancy（让壁纸本色透出）、边缘折射与色散、左上入光高光与接触阴影、淡入打开。参数表见 liquid-glass.md §8。
+- `native_glass::requested()` 改为默认开启，`MINDS_NATIVE_GLASS=0` 可关。
+- 未做：主窗口与命令面板接原生层（需透明子窗口跟随主窗口）、glassTier 帧率降级。
+- 未验证（必须真机，截图需 `MINDS_GLASS_CAPTURABLE=1`）：参数观感、多显示器、混合 DPI、broker 随安装包分发。
+- 门禁：`check:rust` 通过，`bun run check` 见提交。

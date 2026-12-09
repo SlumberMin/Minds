@@ -178,3 +178,17 @@ Token：`duration（fast 120 / base 200 / slow 320 ms）· spring（damping/stif
 ## 7. 2026-12-09 参考图落地（CSS 档）
 
 按用户给的参考图升级 CSS 档：（2026-12-09 更正：曾在下缘叠一层强调色光冒充透射，已删除——透出的必须是真实壁纸，CSS 做不到，见 §5.1）内描边三段（顶亮、全周细线、底暗），弹窗阴影改为近 + 远两层。内容卡改为 `.glass-card`：更深的实体卡 + 1px 顶部高光，不是玻璃；数字用 `.glass-stat`（22px / 680 / 等宽数字），标签用 `.glass-label`。用量面板、命令面板、审批弹窗、所有下拉同时生效。原生 liquid-glass 层（真折射）不变，仍待真机调参。
+
+## 8. 2026-12-09 原生层按参考图调参（复用现有 GlassSurface）
+
+不新增渲染框架，只在 `native_glass.rs` 的 `reference_material()` 里调上游 `GlassShaderParams`，`set_shader_params_keeping_corner` 保留圆角：
+
+| 目标（§1）                           | 参数                                                                                                        |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| 中心可读、壁纸透出                   | `blur_radius_texels 10`、`blur_samples 4`、深色 `glass_tint` + `tint_strength 0.62`                         |
+| 透出的是壁纸本身的颜色（紫色环境光） | `vibrancy 0.7`、`vibrancy_saturation 0.45`                                                                  |
+| 边缘折射、轻微色散                   | `refraction_strength 22`、`edge_band 0.22`、`chromatic_offset 1.1`                                          |
+| 左上入光的高光边 + 背光侧接触阴影    | `outline_angle 225°`、`outline_strength 1.35`、`outline_mirror 0.35`、`rim_shadow_strength 0.5`、1px 暗外缘 |
+| 打开不做气泡动画                     | `glass_fade 1.0`                                                                                            |
+
+原生层改为**默认开启**（`MINDS_NATIVE_GLASS=0` 关闭）；仍只挂在快捷浮窗（Ctrl+Alt+K）。CSS 档不再叠任何颜色冒充透射。

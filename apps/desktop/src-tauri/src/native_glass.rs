@@ -45,9 +45,11 @@ pub fn requested() -> bool {
     if !cfg!(target_os = "windows") {
         return false;
     }
+    // On by default since 2026-12-09 (reference-grade material); set
+    // MINDS_NATIVE_GLASS=0 to fall back to the CSS glass.
     match std::env::var("MINDS_NATIVE_GLASS") {
-        Ok(value) => !value.is_empty() && value != "0",
-        Err(_) => false,
+        Ok(value) => value != "0",
+        Err(_) => true,
     }
 }
 
@@ -228,14 +230,7 @@ pub fn enable(window: &tauri::WebviewWindow) -> Option<Surface> {
         inner: Mutex::new(surface),
         host: hwnd,
     };
-    let params = liquid_glass::GlassShaderParams {
-        refraction_strength: 14.0,
-        chromatic_offset_texels: 1.2,
-        chromatic_blend: 0.35,
-        tint_strength: 0.08,
-        blur_radius_texels: 3.0,
-        ..Default::default()
-    };
+    let params = reference_material();
     {
         let mut inner = match surface.inner.lock() {
             Ok(inner) => inner,
@@ -252,6 +247,47 @@ pub fn enable(window: &tauri::WebviewWindow) -> Option<Surface> {
     }
     surface.sync();
     Some(surface)
+}
+
+/// The Liquid material tuned to docs/design/liquid-glass.md §1 (QuotaView
+/// reference): a near-black panel that stays readable in the centre while the
+/// wallpaper comes through, re-saturated, with a lit rim from the upper left,
+/// a contact shadow on the far bevel, and a soft rim refraction with slight
+/// dispersion. Only upstream `GlassShaderParams` fields are used; everything
+/// unnamed keeps the upstream default.
+#[cfg(target_os = "windows")]
+fn reference_material() -> liquid_glass::GlassShaderParams {
+    liquid_glass::GlassShaderParams {
+        // Rim refraction: visible bend at the edge, not a fisheye.
+        refraction_strength: 22.0,
+        edge_band: 0.22,
+        chromatic_offset_texels: 1.1,
+        chromatic_blend: 0.55,
+        // Deep, clean blur so text on top stays legible (reference §1.1).
+        blur_radius_texels: 10.0,
+        blur_samples: 4.0,
+        // Dark glass: the tint carries the panel, vibrancy lets bright
+        // wallpaper pull more tint and dark wallpaper stay clear, and the
+        // backdrop keeps its own colour (the reference's violet light).
+        glass_tint: [0.04, 0.04, 0.06],
+        tint_strength: 0.62,
+        vibrancy: 0.7,
+        vibrancy_saturation: 0.45,
+        // Specular rim: lit from the upper left, faint mirrored glint,
+        // polished, plus the inner contact shadow that makes it a ridge.
+        outline_strength: 1.35,
+        outline_angle_degrees: 225.0,
+        outline_mirror: 0.35,
+        outline_thickness_px: 3.0,
+        outline_falloff: 1.6,
+        rim_shadow_strength: 0.5,
+        border_thickness_px: 1.0,
+        border_opacity: 0.35,
+        // Opening dissolves instead of the bubble reveal: a tool panel, not
+        // a toy.
+        glass_fade: 1.0,
+        ..Default::default()
+    }
 }
 
 /// Every other platform keeps the CSS glass; there is no native tier here.
