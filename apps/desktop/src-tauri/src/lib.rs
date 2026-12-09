@@ -130,7 +130,7 @@ pub fn run() {
             // Start a runtime now, so the first session opens without waiting for
             // Node to boot. The process is launched session-less and moved onto
             // whichever session the user opens first.
-            app.manage(commands::session::warm_omp());
+            app.manage(commands::session::open::warm_omp());
 
             // Warm the settings cache in the background: the probe costs ~750 ms
             // (it boots Node), and the settings page must open instantly. This
@@ -204,8 +204,8 @@ pub fn run() {
             commands::glass::open_glass_overlay,
             commands::glass::glass_overlay_available,
             commands::glass::dismiss_glass_overlay,
-            commands::session::list_runtimes,
-            commands::session::open_session,
+            commands::session::open::list_runtimes,
+            commands::session::open::open_session,
             commands::session::submit_command,
             commands::session::session_stats,
             commands::session::check_session_lease,

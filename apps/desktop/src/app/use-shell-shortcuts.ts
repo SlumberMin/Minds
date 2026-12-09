@@ -25,6 +25,13 @@ export function useShellShortcuts(options: {
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent): void => {
+			if (
+				event.defaultPrevented ||
+				event.isComposing ||
+				(event.target instanceof Element && event.target.closest("dialog[open]"))
+			) {
+				return;
+			}
 			const meta = event.ctrlKey || event.metaKey;
 			if (!meta) {
 				if (event.key === "Escape") {

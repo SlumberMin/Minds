@@ -8,6 +8,7 @@
 
 import type { EventScript } from "@minds/runtime-contract";
 import {
+	AsyncQueue,
 	type HostCommand,
 	parseRuntimeDescriptor,
 	parseRuntimeDescriptorList,
@@ -19,7 +20,7 @@ import {
 	type SessionRef,
 } from "@minds/runtime-contract";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 
 const BATCH_EVENT = "minds://runtime/batch";
 
@@ -69,14 +70,44 @@ function parseBatch(payload: unknown): RuntimeBatch {
 	};
 }
 
+async function listenToSession(sessionId: string) {
+	const batches = new AsyncQueue<RuntimeBatch>();
+	let failure: unknown;
+	const unlisten = await listen<unknown>(BATCH_EVENT, ({ payload }) => {
+		if (typeof payload !== "object" || payload === null) return;
+		if (!("sessionId" in payload) || payload.sessionId !== sessionId) return;
+		try {
+			batches.push(parseBatch(payload));
+		} catch (error) {
+			failure = error;
+			batches.end();
+		}
+	});
+
+	return {
+		batches,
+		get failure(): unknown {
+			return failure;
+		},
+		close: () => {
+			unlisten();
+			batches.end();
+		},
+	};
+}
+
+type SessionEvents = Awaited<ReturnType<typeof listenToSession>>;
+
 class TauriRuntimeHandle implements RuntimeHandle {
 	readonly descriptor: RuntimeDescriptor;
 	#sessionId: string;
 	#closed = false;
+	#stream: SessionEvents;
 
-	constructor(descriptor: RuntimeDescriptor, sessionId: string) {
+	constructor(descriptor: RuntimeDescriptor, sessionId: string, stream: SessionEvents) {
 		this.descriptor = descriptor;
 		this.#sessionId = sessionId;
+		this.#stream = stream;
 	}
 
 	async submit(command: HostCommand): Promise<void> {
@@ -94,50 +125,25 @@ class TauriRuntimeHandle implements RuntimeHandle {
 	async close(): Promise<void> {
 		if (this.#closed) return;
 		this.#closed = true;
+		this.#stream.close();
 		await call<void>("close_session", { sessionId: this.#sessionId });
 	}
 
 	async *#iterate(signal?: AbortSignal): AsyncGenerator<RuntimeBatch> {
-		const queue: RuntimeBatch[] = [];
-		const waiters: Array<(batch: RuntimeBatch | null) => void> = [];
-		let ended = false;
-
-		const push = (batch: RuntimeBatch): void => {
-			const waiter = waiters.shift();
-			if (waiter) waiter(batch);
-			else queue.push(batch);
-		};
-		const end = (): void => {
-			ended = true;
-			for (const waiter of waiters.splice(0)) waiter(null);
-		};
-
-		const unlisten: UnlistenFn = await listen(BATCH_EVENT, (event) => {
-			push(parseBatch(event.payload));
-		});
-
 		const onAbort = (): void => {
-			void this.close().finally(end);
+			void this.close().catch(() => undefined);
 		};
 		signal?.addEventListener("abort", onAbort, { once: true });
 
 		try {
-			while (true) {
-				const batch = queue.shift();
-				if (batch) {
-					yield batch;
-					continue;
-				}
-				if (ended) return;
-				const next = await new Promise<RuntimeBatch | null>((resolve) => {
-					waiters.push(resolve);
-				});
-				if (!next) return;
-				yield next;
+			if (signal?.aborted) return;
+			for await (const batch of this.#stream.batches) {
+				if (this.#closed) return;
+				yield batch;
 			}
+			if (this.#stream.failure) throw this.#stream.failure;
 		} finally {
 			signal?.removeEventListener("abort", onAbort);
-			unlisten();
 			await this.close();
 		}
 	}
@@ -160,15 +166,26 @@ export class TauriRuntimePort implements RuntimePort {
 	async open(session: SessionRef, runtimeId: string): Promise<RuntimeHandle> {
 		// `omp` is the real runtime; anything else replays a bundled script.
 		const isOmp = runtimeId === "omp";
-		const raw = await call<unknown>("open_session", {
-			sessionId: session.sessionId,
-			runtime: isOmp ? "omp" : "synthetic",
-			// The synthetic branch replays a script; the OMP branch ignores it.
-			script: isOmp ? null : this.#script,
-			cwd: session.cwd,
-			approvalMode: this.#approvalMode,
-		});
-		return new TauriRuntimeHandle(parseRuntimeDescriptor(raw), session.sessionId);
+		// The host can emit its bound event before the invoke resolves.
+		const stream = await listenToSession(session.sessionId);
+		let opened = false;
+		try {
+			const raw = await call<unknown>("open_session", {
+				sessionId: session.sessionId,
+				runtime: isOmp ? "omp" : "synthetic",
+				script: isOmp ? null : this.#script,
+				cwd: session.cwd,
+				workspaceId: session.workspaceId ?? null,
+				approvalMode: this.#approvalMode,
+			});
+			opened = true;
+			return new TauriRuntimeHandle(parseRuntimeDescriptor(raw), session.sessionId, stream);
+		} catch (error) {
+			stream.close();
+			if (opened)
+				await call<void>("close_session", { sessionId: session.sessionId }).catch(() => undefined);
+			throw error;
+		}
 	}
 
 	/**
@@ -185,6 +202,6 @@ export class TauriRuntimePort implements RuntimePort {
 		const runtimes = await this.listRuntimes();
 		const descriptor = runtimes.find((runtime) => runtime.id === "omp") ?? runtimes[0];
 		if (!descriptor) return null;
-		return new TauriRuntimeHandle(descriptor, sessionId);
+		return new TauriRuntimeHandle(descriptor, sessionId, await listenToSession(sessionId));
 	}
 }

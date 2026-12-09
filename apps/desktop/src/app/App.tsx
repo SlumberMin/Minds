@@ -11,7 +11,7 @@ import { RequestModalHost } from "../features/conversation/ui/request-modal";
 import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
 import { CommandPalette } from "../features/palette/ui/command-palette";
 import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
-import { SettingsView } from "../features/settings/ui/settings-view";
+import { useSettingsFocusStore } from "../features/settings/model/settings-focus";
 import { installCommand } from "../features/setup/model/wizard-state";
 import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
 import { SetupWizard } from "../features/setup/ui/setup-wizard";
@@ -21,7 +21,10 @@ import { useSidebarResize } from "../features/shell/model/use-sidebar-resize";
 import { AppHeader } from "../features/shell/ui/app-header";
 import { ContextPanel } from "../features/shell/ui/context-panel";
 import { SessionSidebar, type SidebarMode } from "../features/shell/ui/session-sidebar";
+import { WorkbenchStart } from "../features/shell/ui/workbench-start";
+import { workspaceName } from "../features/shell/ui/workspace-selector";
 import { useOpenTargetStore } from "../features/workspace/model/open-target-store";
+import { useSessionWorkspace } from "../features/workspace/model/use-session-workspace";
 import { useWorkspaceStore } from "../features/workspace/model/workspace-store";
 import { useShellCommands } from "./use-shell-commands";
 import { useShellShortcuts } from "./use-shell-shortcuts";
@@ -38,6 +41,11 @@ import { useShellShortcuts } from "./use-shell-shortcuts";
 const WorkspaceView = lazy(async () => {
 	const module = await import("../features/workspace/ui/workspace-view");
 	return { default: module.WorkspaceView };
+});
+
+const SettingsView = lazy(async () => {
+	const module = await import("../features/settings/ui/settings-view");
+	return { default: module.SettingsView };
 });
 
 /**
@@ -124,12 +132,14 @@ export function App() {
 	const tier = useLayoutTier();
 	const sidebarWidth = useShellStore((state) => state.sidebarWidth);
 	const sidebarCollapsed = useShellStore((state) => state.sidebarCollapsed);
-	const setSidebarCollapsed = useShellStore((state) => state.setSidebarCollapsed);
 	const toggleSidebar = useShellStore((state) => state.toggleSidebar);
 	const setPanelMode = useShellStore((state) => state.setPanelMode);
 	const { onPointerDown: onResizePointerDown } = useSidebarResize();
 	const openTarget = useOpenTargetStore((state) => state.open);
 	const setActiveWorkspace = useWorkspaceStore((state) => state.setActive);
+	const addPicked = useWorkspaceStore((state) => state.addPicked);
+	const { workspace } = useSessionWorkspace(cwd);
+	const expanded = completed && !sidebarCollapsed && view !== "settings";
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
@@ -137,17 +147,35 @@ export function App() {
 		// its runtime still running. Taking that back beats opening a fresh
 		// session the user never asked for.
 		void (async () => {
-			const recovered = await recoverExisting();
-			if (!recovered) void open(NEW_SESSION, runtimeId);
+			const recovered = await recoverExisting().catch(() => false);
+			if (!recovered && !useConversationStore.getState().sessionId) {
+				void open(NEW_SESSION, runtimeId);
+			}
 		})();
 	}, [completed, open, recoverExisting, runtimeId]);
 
-	// A window too narrow for four columns starts with the session list folded
-	// away. Widening the window again does not unfold it: the user's own choice
-	// in a wider window must not be overridden on the way back.
-	useEffect(() => {
-		if (tier === "narrow") setSidebarCollapsed(true);
-	}, [tier, setSidebarCollapsed]);
+	const startTask = useCallback(
+		(workspaceId?: string) => {
+			if (!runtimeId || !completed) return;
+			setView("conversation");
+			if (workspaceId) setActiveWorkspace(workspaceId);
+			void switchTo({ sessionId: newSessionId(), cwd: null, title: null, workspaceId }, runtimeId);
+		},
+		[completed, runtimeId, setActiveWorkspace, switchTo],
+	);
+	const startNewTask = useCallback(() => {
+		const id =
+			view === "workspace" ? useWorkspaceStore.getState().activeId : (workspace?.id ?? null);
+		startTask(id ?? undefined);
+	}, [startTask, view, workspace?.id]);
+	const pickProject = async () => {
+		const project = await addPicked();
+		if (project) startTask(project.id);
+	};
+	const openConnections = () => {
+		useSettingsFocusStore.getState().open("models");
+		setView("settings");
+	};
 
 	// Commands are registered once; the palette reads the registry at open time.
 	// Mark the document when a real OS material is behind the window, so the body
@@ -170,8 +198,13 @@ export function App() {
 	// The glass overlay: the shell answers what it asks for, and never opens it
 	// on its own.
 	useGlassOverlay({ runtimeId, switchTo });
-	useShellCommands({ runtimeId, setPaletteOpen, setView });
+	useShellCommands({ runtimeId, setPaletteOpen, setView, startNewTask });
 	useShellShortcuts({ paletteOpen, setPaletteOpen, setView });
+
+	useEffect(() => {
+		document.addEventListener("contextmenu", shellContextMenu);
+		return () => document.removeEventListener("contextmenu", shellContextMenu);
+	}, []);
 
 	/** A path in a tool call opens where the user can see it: the workspace. */
 	const handleOpenPath = useCallback(
@@ -191,12 +224,37 @@ export function App() {
 	);
 
 	return (
-		<div className="flex h-full bg-background text-foreground">
+		<div className="workbench-shell flex h-full bg-background text-foreground">
 			<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
 			<RequestModalHost />
-			<NavRail active={view} onSelect={setView} onOpenPalette={() => setPaletteOpen(true)} />
-			<div className="flex min-w-0 flex-1 flex-col">
+			<NavRail
+				active={view}
+				onSelect={setView}
+				onNewTask={startNewTask}
+				ready={completed}
+				expanded={expanded}
+				width={sidebarWidth}
+			>
+				{view === "conversation" && (
+					<div className="min-h-0 flex-1">
+						<SessionSidebar
+							mode={sidebarMode}
+							onModeChange={setSidebarMode}
+							runtimeId={runtimeId}
+							onShowUsage={() => setPanelMode("usage")}
+						/>
+					</div>
+				)}
+				<hr
+					aria-orientation="vertical"
+					aria-label="调整会话侧栏宽度"
+					className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize border-0"
+					onPointerDown={onResizePointerDown}
+				/>
+			</NavRail>
+			<div className="workbench-stage flex min-w-0 flex-1 flex-col">
 				<AppHeader
+					view={view}
 					cwd={cwd}
 					sessionTitle={completed ? sessionTitle : null}
 					sessionId={sessionId}
@@ -231,37 +289,43 @@ export function App() {
 							</Suspense>
 						</ViewBoundary>
 					) : view === "settings" ? (
-						<SettingsView />
+						<ViewBoundary title="设置加载失败。">
+							<Suspense
+								fallback={
+									<p className="p-6 text-sm" role="status">
+										正在打开设置…
+									</p>
+								}
+							>
+								<SettingsView onOpenConversation={() => setView("conversation")} />
+							</Suspense>
+						</ViewBoundary>
 					) : (
-						<>
-							{!sidebarCollapsed && (
-								<div className="relative shrink-0" style={{ width: `${sidebarWidth}px` }}>
-									<SessionSidebar
-										mode={sidebarMode}
-										onModeChange={setSidebarMode}
-										runtimeId={runtimeId}
-										onShowUsage={() => setPanelMode("usage")}
+						<main className="flex min-h-0 min-w-0 flex-1 flex-col">
+							<ConversationView
+								onOpenPath={handleOpenPath}
+								emptyContent={
+									<WorkbenchStart
+										workspaceName={workspace?.name ?? (cwd ? workspaceName(cwd) : null)}
+										onPickFolder={() => void pickProject()}
+										onStartInWorkspace={startTask}
+										onOpenConnections={openConnections}
 									/>
-									<hr
-										aria-orientation="vertical"
-										aria-label="调整会话侧栏宽度"
-										className="absolute inset-y-0 -right-1 w-2 cursor-col-resize border-0"
-										onPointerDown={onResizePointerDown}
-									/>
-								</div>
-							)}
-							<main className="mx-auto flex min-h-0 min-w-0 flex-1 flex-col px-6 py-5">
-								<div className="mx-auto flex min-h-0 w-full max-w-[760px] flex-1 flex-col px-1">
-									<ConversationView onOpenPath={handleOpenPath} />
-								</div>
-							</main>
-						</>
+								}
+							/>
+						</main>
 					)}
 					<ContextPanel overlay={tier !== "wide"} />
 				</div>
 			</div>
 		</div>
 	);
+}
+
+function shellContextMenu(event: MouseEvent): void {
+	if (!(event.target instanceof Element) || !event.target.closest(".workbench-shell")) return;
+	if (event.target.closest("input, textarea, [contenteditable], .monaco-editor, .xterm")) return;
+	event.preventDefault();
 }
 
 /**

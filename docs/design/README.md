@@ -3,6 +3,8 @@
 > 状态：v0 总纲。本文固定原则与 token 模型；组件级规范随实现逐步补充。
 > 关键词：**Premium · Minimal · Refined · Native · Fluid · Elegant · Spatial · Precise**
 
+桌面各页面的方案、源码入口和发布验收顺序见[界面重设计交接](interface-redesign-proposal.md#25-2026-12-09--桌面界面重设计交接)。
+
 ## 1. 一句话
 
 参考 Apple 的视觉层次与材质感，取 Linear 的信息密度，取 Claude Desktop 的对话体验，取 Raycast 的命令面板与 Arc 的工作区组织 —— **提炼原则，不照搬任何一款**。

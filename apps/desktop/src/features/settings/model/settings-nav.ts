@@ -29,7 +29,7 @@ export interface SettingsGroup {
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 	{ id: "general", label: "常规", summary: "默认工作区、更新、快捷键" },
 	{ id: "appearance", label: "外观", summary: "主题、材质、玻璃程度" },
-	{ id: "models", label: "模型与登录", summary: "模型服务商、默认模型、网页登录" },
+	{ id: "models", label: "模型与连接", summary: "连接服务商，为当前任务选择模型" },
 	{ id: "extensions", label: "工具扩展", summary: "扩展服务器、连接状态、权限范围" },
 	{ id: "skills", label: "技能", summary: "已安装技能、启用状态、来源" },
 	{ id: "assistants", label: "自定义助手", summary: "助手定义、可用工具、说明" },

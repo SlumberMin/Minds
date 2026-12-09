@@ -1,124 +1,155 @@
-import { useCallback, useEffect, useState } from "react";
+import { Button } from "@minds/ui";
+import { ChevronRight, CircleCheck, Link2, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
 import { isTauriHost } from "../../../bridge";
 import { type LoginProviderDto, loginProviders } from "../../../bridge/runtime-query";
 import { beginLogin } from "../../../bridge/settings";
 import { useConversationStore } from "../../conversation/model/conversation-store";
+import { ProviderPicker } from "./provider-picker";
 
-/**
- * OAuth-capable providers and their login state, read from the runtime.
- *
- * Starting a login submits `HostCommand::Login` on the open session; the flow
- * continues as `open-url` / `input` requests rendered in the conversation view,
- * so the button only kicks it off and points the user there. The list answers
- * the question the key-entry flow cannot: "am I already signed in to this
- * provider through the CLI?"
- */
-export function LoginSection() {
+type Snapshot =
+	| { session: string; providers: LoginProviderDto[] }
+	| { session: string; failed: true };
+
+export function LoginSection({ onOpenConversation }: { onOpenConversation: () => void }) {
 	const sessionId = useConversationStore((state) => state.sessionId);
-	const [providers, setProviders] = useState<LoginProviderDto[] | null>(null);
-	const [failed, setFailed] = useState(false);
-	const [pendingId, setPendingId] = useState<string | null>(null);
-	const [startedId, setStartedId] = useState<string | null>(null);
-	const enabled = isTauriHost && Boolean(sessionId);
+	const phase = useConversationStore((state) => state.phase);
+	const enabled = isTauriHost && sessionId !== null && phase !== "opening" && phase !== "failed";
+	const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+	const [revision, setRevision] = useState(0);
+	const [pickerOpen, setPickerOpen] = useState(false);
+	const [pending, setPending] = useState<string | null>(null);
+	const [started, setStarted] = useState<{ session: string; name: string } | null>(null);
+	const [failure, setFailure] = useState<string | null>(null);
 
-	const load = useCallback(async () => {
-		if (!enabled) return;
-		try {
-			setProviders(await loginProviders(sessionId as string));
-			setFailed(false);
-		} catch {
-			setFailed(true);
-		}
-	}, [enabled, sessionId]);
-
+	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshing repeats the current session query
 	useEffect(() => {
-		if (!enabled) return;
-		setProviders(null);
-		setFailed(false);
-		setStartedId(null);
-		void load();
-	}, [enabled, load]);
+		if (!enabled || !sessionId) return;
+		let active = true;
+		void loginProviders(sessionId).then(
+			(providers) => {
+				if (active) setSnapshot({ session: sessionId, providers });
+			},
+			() => {
+				if (active) setSnapshot({ session: sessionId, failed: true });
+			},
+		);
+		return () => {
+			active = false;
+		};
+	}, [enabled, sessionId, revision]);
 
-	const start = useCallback(
-		async (providerId: string) => {
-			if (!enabled || pendingId) return;
-			setPendingId(providerId);
-			try {
-				await beginLogin(sessionId as string, providerId);
-				setStartedId(providerId);
-			} catch {
-				setStartedId(null);
-			} finally {
-				setPendingId(null);
-			}
-		},
-		[enabled, pendingId, sessionId],
-	);
+	const current = enabled && snapshot?.session === sessionId ? snapshot : null;
+	const providers = current && "providers" in current ? current.providers : null;
+	const connected = providers?.filter((provider) => provider.authenticated) ?? [];
+	const failed = current !== null && "failed" in current;
+	const canAdd = providers?.some((provider) => provider.available && !provider.authenticated);
+	const startedName = started?.session === sessionId ? started.name : null;
+
+	async function connect(provider: LoginProviderDto) {
+		if (!enabled || !sessionId || pending) return;
+		setPending(provider.id);
+		setFailure(null);
+		try {
+			await beginLogin(sessionId, provider.id);
+			setStarted({ session: sessionId, name: provider.name || provider.id });
+			setPickerOpen(false);
+		} catch {
+			setFailure("无法开始网页登录。请确认当前对话仍能连接，再试一次。");
+		} finally {
+			setPending(null);
+		}
+	}
+
+	function refresh() {
+		setSnapshot(null);
+		setRevision((value) => value + 1);
+	}
 
 	return (
-		<section className="border-b border-border px-4 py-4">
-			<div className="mb-2 flex items-baseline justify-between gap-2">
-				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">登录</h2>
-				{enabled && (
-					<button
-						type="button"
-						onClick={() => void load()}
-						disabled={providers === null && !failed}
-						className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
-					>
-						刷新
-					</button>
-				)}
+		<section className="settings-card" aria-labelledby="connections-title">
+			<div className="settings-card-heading">
+				<span className="settings-symbol">
+					<Link2 size={20} strokeWidth={1.65} aria-hidden="true" />
+				</span>
+				<div className="min-w-0 flex-1">
+					<h2 id="connections-title">服务商连接</h2>
+					<p>管理模型服务商的网页登录。</p>
+				</div>
+				<Button
+					size="lg"
+					disabled={!canAdd}
+					icon={<Plus size={15} aria-hidden="true" />}
+					onClick={() => {
+						setFailure(null);
+						setPickerOpen(true);
+					}}
+				>
+					添加连接
+				</Button>
 			</div>
-			{!enabled && (
-				<p className="text-2xs text-muted-foreground">
-					打开一个对话后，这里显示支持网页登录的模型服务商和登录状态。
+
+			{!enabled ? (
+				<p className="settings-card-note">
+					{isTauriHost
+						? "打开一个已连接引擎的任务后，就能在这里管理登录。"
+						: "网页登录可在桌面应用中使用。"}
 				</p>
-			)}
-			{enabled && failed && <p className="text-2xs text-muted-foreground">登录状态暂不可用。</p>}
-			{enabled && providers !== null && (
-				<ul className="space-y-0.5">
-					{providers.map((provider) => (
-						<li
-							key={provider.id}
-							className="flex items-center gap-3 rounded-md px-2 py-1 text-2xs hover:bg-accent/50"
-						>
-							<span className="min-w-0 flex-1 truncate font-mono">
-								{provider.name || provider.id}
-							</span>
-							{provider.authenticated ? (
-								<span title="已用网页登录登录过这个模型服务商">已认证</span>
-							) : provider.available ? (
-								<>
-									<button
-										type="button"
-										onClick={() => void start(provider.id)}
-										disabled={pendingId !== null}
-										title="发起网页登录；后续步骤在对话里完成"
-										className="rounded-md border border-border px-2 py-0.5 hover:bg-accent disabled:opacity-40"
-									>
-										{pendingId === provider.id ? "发起中…" : "登录"}
-									</button>
-									<span className="text-muted-foreground" title="支持网页登录，还没有登录过">
-										未认证
+			) : failed ? (
+				<div className="settings-card-note flex items-center justify-between gap-3" role="alert">
+					<span>暂时无法读取连接状态。</span>
+					<Button variant="ghost" onClick={refresh}>
+						重试
+					</Button>
+				</div>
+			) : providers === null ? (
+				<p className="settings-card-note" role="status">
+					正在读取服务商…
+				</p>
+			) : (
+				<>
+					{connected.length > 0 ? (
+						<ul className="settings-card-list">
+							{connected.map((provider) => (
+								<li key={provider.id} className="settings-record">
+									<span className="min-w-0 flex-1 truncate" title={provider.name || provider.id}>
+										{provider.name || provider.id}
 									</span>
-								</>
-							) : (
-								<span className="text-muted-foreground">不可用</span>
-							)}
-						</li>
-					))}
-					{startedId !== null && (
-						<li className="px-2 text-2xs text-muted-foreground">
-							已在对话里发起登录——请切到对话窗口完成网页步骤，完成后点「刷新」确认状态。
-						</li>
+									<span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+										<CircleCheck size={15} aria-hidden="true" /> 已登录
+									</span>
+								</li>
+							))}
+						</ul>
+					) : (
+						<p className="settings-card-note">
+							{providers.length > 0 ? "还没有网页登录的服务商。" : "当前引擎没有提供网页登录。"}
+						</p>
 					)}
-					{providers.length === 0 && (
-						<li className="px-2 text-2xs text-muted-foreground">
-							AI 引擎没有报告任何支持网页登录的模型服务商。
-						</li>
-					)}
-				</ul>
+					<div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+						<Button variant="ghost" onClick={refresh}>
+							刷新状态
+						</Button>
+						{startedName && (
+							<Button
+								variant="ghost"
+								onClick={onOpenConversation}
+								icon={<ChevronRight size={15} aria-hidden="true" />}
+							>
+								在对话中继续登录 {startedName}
+							</Button>
+						)}
+					</div>
+				</>
+			)}
+			{pickerOpen && providers && (
+				<ProviderPicker
+					providers={providers}
+					pending={pending}
+					error={failure}
+					onClose={() => setPickerOpen(false)}
+					onConnect={(provider) => void connect(provider)}
+				/>
 			)}
 		</section>
 	);

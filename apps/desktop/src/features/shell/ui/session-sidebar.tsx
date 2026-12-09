@@ -65,12 +65,12 @@ export function SessionSidebar({
 	};
 
 	return (
-		<aside className="relative flex h-full min-h-0 flex-col border-r border-border">
+		<aside className="relative flex h-full min-h-0 flex-col">
 			<div className="flex items-center gap-1 px-3 pt-3 pb-1.5">
 				<SidebarTab
 					active={mode === "list"}
 					icon={<ListTree size={13} strokeWidth={1.5} aria-hidden="true" />}
-					label="会话"
+					label="最近任务"
 					onClick={() => onModeChange("list")}
 				/>
 				<SidebarTab

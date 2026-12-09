@@ -1,3 +1,4 @@
+export { AsyncQueue } from "./async-queue";
 export * from "./domain";
 export * from "./json";
 export { normaliseEvents } from "./normalize";

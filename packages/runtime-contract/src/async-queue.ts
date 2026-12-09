@@ -1,4 +1,4 @@
-/** Minimal async FIFO used by the replay runtime. Not exported from the package. */
+/** Async FIFO shared by replay and the desktop event bridge. */
 
 type Waiter<T> = (result: IteratorResult<T>) => void;
 

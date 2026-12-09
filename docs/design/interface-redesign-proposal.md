@@ -1,9 +1,8 @@
-# Minds 界面重设计方案（讨论稿）
+# Minds 桌面界面重设计
 
-> 状态：v0.2，P0–P3 的界面部分已落地（见 §18 阶段状态与 §23 实施记录）  
-> 范围：应用外壳、对话、工作区、设置、命令面板、玻璃浮窗、组件库与动效  
-> 本轮交付：设计与实现同步推进；实现与本方案有出入的地方都记在 §23.2  
-> 主要依据：项目现有 research / design 文档、runtime contract、bridge 能力、assistant-ui 参考实现，以及用户指定的两个设计 skill
+接手从 §25 开始。那里记录了当前界面的页面分工、实现入口、验证结果和开发顺序。[桌面界面重设计交接](#25-2026-12-09--桌面界面重设计交接)
+
+§3–§17 给出应用外壳、对话、文件工作区、设置、命令面板、玻璃浮窗、组件库和动效的完整方案。§23–§24 记录前一轮实现和 Windows 安装包复审。已有研究、运行契约和设计技能的使用依据见 §2。
 
 ---
 
@@ -28,7 +27,7 @@ Minds 不应该被设计成“套了玻璃皮肤的聊天窗口”，而应该�
 7. 用工作区分栏把“对话”和“文件 / 终端 / Git”放到同一任务现场；
 8. 用设置二级导航替代当前长列表；
 9. 玻璃浮窗改为快捷键唤出的快速切换器，不在启动时自动打扰用户；
-10. 动效继续使用现有 CSS token 与原语，不为动画形式新增 `motion` 依赖。
+10. 统一使用现有动效 token。设置切换按需加载 Motion for React，控件反馈沿用已有 CSS 原语。
 
 ---
 
@@ -82,7 +81,6 @@ Minds 是基于 Oh My Pi 的 AI Agent 桌面工作台。用户可以：
 - 不为了“像 Agent 产品”而编造任务进度、置信度、风险等级或子代理详情；
 - 不在 UI 层解析 OMP 终端输出；
 - 不让 `apps/desktop/src/components/` 或 `packages/` 直接依赖 Tauri API；
-- 不在本轮直接引入 `motion` 依赖；现有 CSS token 已能覆盖绝大多数交互；
 - 不把 Apple 的移动端规范机械套到 Windows 桌面产品上。
 
 ---
@@ -1353,3 +1351,96 @@ Enter 发送 · Shift+Enter 换行 · Ctrl+J 聚焦
 - 浏览器预览（`?script=interactions`）结构核对：侧栏待处理卡片为实色 `bg-card`，上下文面板为浮层模式，同屏玻璃元素恰好 2 个（Composer 表单 + “回到最新”）。
 - 浏览器预览 accessible name 审计：对每个 `input / textarea / select` 与 `button / [role=button] / a[href]` 计算可访问名（`aria-label` → `aria-labelledby` → `<label for>` → 包裹 `<label>` → `title` → 文本）。覆盖对话主画布、5 种交互卡片（input / editor / ask / form / confirm）、设置 9 个分区（其中“权限”54 个按钮 38 个输入）、命令面板（19 行）、会话侧栏：无名控件 0 个。唯一例外是 Composer 里 `class="hidden"` 的文件选择框，由带 `aria-label` 的按钮触发，不进可访问性树。
 - 未能验证：原生玻璃浮窗（需要 `MINDS_NATIVE_GLASS=1` 的真机运行）、多显示器 / 混合 DPI、读屏验收、960 / 1200 / 1440 / 1920 宽度与固定场景截图回归 —— 内置浏览器在此会话没有可用视口（`window.innerWidth === 0`），无法截图或按宽度验证；这些留在 P4。
+
+## 24. 2026-12-09 Windows 安装包界面复审
+
+从本机 MSI 提取的 x64 调试构建可以脱离 Vite 运行。在新 WebView 配置下看到主窗口、向导、连接中、空白会话及真实 OMP 回复。空白处右键实测弹出 WebView2 的“返回 / 刷新 / 另存为 / 打印 / 更多工具 / 检查”。标题区是独立的原生彩色标题栏加一层 Web 顶栏。当前首屏把最显眼的空间留给空画布和悬浮的大输入框，“未选择工作区”却只是顶栏小字，左右各有一个命令图标，模型和权限又挤在右上角。用户看得到控件，但很难读出先做什么、任务在哪个目录执行、为什么发不出去。仅调颜色或玻璃强度无法解除这些阻碍。[窗口配置](../../apps/desktop/src-tauri/tauri.conf.json) · [顶栏](../../apps/desktop/src/features/shell/ui/app-header.tsx) · [实测与连接故障](../research/08-minds-audit.md#2026-12-09-安装版与发布路径复审)
+
+### 24.1 把工作区变成主入口
+
+首屏只有一个主要行动。无可用项目时用「打开文件夹」，已有最近项目时用「继续上次任务」。当用户选定项目，主页直接变为项目任务页，主按钮变成「新建任务」，首条消息从该项目目录启动。保留明确的「不绑定项目的对话」次要入口。初次成功的任务可以是让 OMP 解释项目入口，随后在同一项目看到建议变更、逐文件 Diff、验证结果和恢复入口。新用户能在这些动作里看到桌面版比切换终端、Git、编辑器更省事的地方。
+
+```text
+┌────────────────────────────────────────────────────────────────────┐
+│ [侧栏]  项目名 ▾   当前任务                       [模型] [⋯]  ─ □ × │
+├─────────────────┬──────────────────────────────────────────────────┤
+│ 新建任务         │                                                  │
+│ 今天             │  任务标题                                        │
+│   当前任务       │  状态 · 当前步骤                                  │
+│   其他会话       │  消息与工具结果                                   │
+│                 │  变更 2 个文件    [查看差异] [运行检查]             │
+│                 │                                                  │
+│ 搜索任务  设置   │  [输入指令…]                   [附加] [发送/停止] │
+└─────────────────┴──────────────────────────────────────────────────┘
+```
+
+常驻只留项目侧栏和任务正文，命令搜索使用一个入口。Diff、终端与待处理请求由正在做的事打开。宽窗口可并排检视，960px 保留完整正文和底部操作，详细审批可以展开成稳定的单独面板。切到代码编辑、Diff 或设置时，当前任务、输入草稿、编辑未保存状态和终端继续留在所属项目中。审批行先显示操作、项目相对路径和影响范围，改动内容可展开，再呈现一次批准、本会话批准与拒绝。排版先让工作区和任务标题可扫读，再给正文和主要控件稳定字号。建议正文 14–15px、普通控件约 32px 高，11px 专用于路径、时间等元数据，长中文、100/125/150/200% 缩放和高对比模式需验证。
+
+### 24.2 右键、菜单和标题栏
+
+| 位置                  | 应显示的动作                                                               | 验收重点                                                                         |
+| --------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| 正文空白区            | 无默认菜单。可由可见按钮新建任务                                           | 发布构建无浏览器刷新、打印、另存或检查。应用级 `Ctrl+R` 有明确行为，且无意外重载 |
+| 会话列表              | 重命名、分叉、复制链接或导出可用项                                         | 右键选中的目标明显。主菜单、键盘菜单键及同名命令共享动作与可用状态               |
+| 消息和工具结果        | 复制段落、复制输出、打开关联变更、在分支继续                               | 只有相关对象和数据可用时显示。菜单关闭后焦点返回触发元素                         |
+| 文件树、Diff 与编辑器 | 打开、查看差异、复制路径、在资源管理器中显示。编辑器保留剪贴板、撤销和查找 | 二级菜单不漂移，键盘可操作。不同 pane 共用真实选中项，粘贴与 IME 保持正确        |
+| 终端和文本输入        | 复制、粘贴及上下文相关的操作                                               | 终端采用自身的复制、粘贴快捷键和选中文本，不重载会话                             |
+
+- **宿主负责浏览器默认行为。** 优先在 Windows 的 WebView2 设置关闭默认右键菜单。应用菜单绑定现有命令注册表，按当前项和 capabilities 决定内容。release 验收覆盖 WebView 加速键与 DevTools；保留合适的开发入口和文本输入、Monaco、终端能力。空白区不得因 WebView 缺少应用菜单回退到网页菜单。[WebView2 默认菜单设置](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2settings.aredefaultcontextmenusenabled) · [Apple HIG Context menus](https://developer.apple.com/design/human-interface-guidelines/context-menus)
+- **Windows 的顶部合成一条。** 从现有 Tauri 窗口出发，让项目名、任务名和主操作与系统控制共处一条标题区。窗口按钮用 Windows 对应的位置、尺寸和反馈，保留原生的最小化、关闭、系统菜单、拖拽、双击最大化、边缘缩放和 Win11 Snap Layout。仅把 `decorations: false` 加上画出的最大化按钮不足以达成这些行为，先用平台支持的非客户区扩展或按钮命中区做小原型，验收通过后切换默认。macOS 使用 overlay 及原生交通灯，Linux 首版沿用系统窗口框架。跨平台共用项目与任务信息和动作位置。[Microsoft 标题栏指南](https://learn.microsoft.com/en-us/windows/apps/design/basics/titlebar-design) · [Apple HIG Windows](https://developer.apple.com/design/human-interface-guidelines/windows)
+
+### 24.3 Apple 式一致性应落在细节
+
+- **材质表达层次。** 内容区使用稳定的背景和字色，工具栏或瞬态浮层共享一套克制的材质。主窗口先采用平台材质与不透明降级方案。保留当前玻璃浮窗实验作为可选能力，稳定的正文、编辑器和终端先满足对比度与拖动性能。可操作项用字号、字重、位置和 focus 来区分，避免用多层边框补层次。[Apple HIG Materials](https://developer.apple.com/design/human-interface-guidelines/materials)
+- **能操作时立即说能做什么。** 有效状态来自当前会话，显示「启动引擎」「连接模型」「等待批准」「停止中」「已完成」或具体失败。引擎存在、会话绑定成功和 Provider 已验证是三件独立的事。向导未通过测试时给当前阶段、下一步、重试与本地诊断，不清空用户输入。会话加载时先画项目和输入状态，用户可以打草稿；首条消息只有在宿主接受后才变成已发送。[Apple HIG Onboarding](https://developer.apple.com/design/human-interface-guidelines/onboarding) · [Apple HIG Feedback](https://developer.apple.com/design/human-interface-guidelines/feedback)
+- **窗口、输入与滚动要符合肌肉记忆。** 用平台快捷键文字，中文 IME 候选确认要先落字，键盘菜单与右键共用入口。新字只在用户贴近底部时跟随，向上阅读时保持锚点并标出新回复。尺寸变化不让焦点或工具按钮跳走，用户切换文件或项目再回来能看到原来的滚动和选中状态。短动画用于显示位置变化，鼠标一按立即反馈，支持减少动态效果。以原生安装包测试所有这些细节。
+
+### 24.4 第一轮用户验收
+
+找未参与开发的用户，给安装包和一个小仓库，只请其完成“打开项目、问清入口、审查一次改动、恢复或保留改动”。记录在哪一步离开、是否需要问开发者、能否找到停止与重试、是否知道修改落在哪个项目。首屏、连接中、登录失败、无历史、等待审批、长路径与极窄窗都应在相同操作里验收。标题栏和右键是应用完成度的独立验收项，任务闭环先具备后再扩展外观和自动化功能。
+
+## 25. 2026-12-09 · 桌面界面重设计交接
+
+本节描述当前实现的意图、操作路径、代码入口和后续验收。上一节的现场观察和线框保留为设计依据。新用户的主路径是「打开工作区 → 新建任务 → 发送 → 查看动作和改动 → 验证或恢复」。已经打开过项目的用户应能从左侧最近任务直接回到工作现场。工作区、任务、模型和待处理操作应在同一窗口内定位。
+
+### 25.1 页面分工
+
+| 页面或状态     | 页面结构与操作                                                                                                                                                                     | 实现入口                                                                                                                                                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 应用外壳       | 左侧统一放任务入口、页面导航和最近任务，默认展开，可折叠。顶部只放当前页面、项目范围、模型、会话状态和命令入口。设置收为紧凑主导航，把宽度给设置分组和分组内容。                   | [装配](../../apps/desktop/src/app/App.tsx) · [导航](../../apps/desktop/src/components/nav-rail.tsx) · [顶栏](../../apps/desktop/src/features/shell/ui/app-header.tsx)                                                                       |
+| 无消息的工作台 | 先看到「开始一个任务」和工作区入口。可打开文件夹、使用最近工作区，或先写草稿。已经绑定项目时显示项目名及「了解项目」「审阅改动」「制定计划」。推荐动作只填入草稿，由用户决定发送。 | [工作台起点](../../apps/desktop/src/features/shell/ui/workbench-start.tsx) · [对话空态和正文](../../apps/desktop/src/features/conversation/ui/conversation-view.tsx)                                                                        |
+| 活跃任务       | 时间线按回合显示消息、工具与子代理。输入框落在底部，失败时保留内容并提供重试。等待审批时顶栏显示待处理数量与停止，正文和输入区仍各自滚动。任务正文使用稳定的阅读宽度。             | [时间线](../../apps/desktop/src/features/conversation/ui/conversation-view.tsx) · [输入框](../../apps/desktop/src/features/conversation/ui/composer.tsx) · [待处理面板](../../apps/desktop/src/features/shell/ui/context-panel.tsx)         |
+| 文件工作区     | 从项目或工具结果打开当前工作区，左侧给文件树与 Git，右侧呈现文件、Diff 或终端，继续按需加载。向后交接时应让打开的文件、编辑缓冲和 PTY 由工作区拥有，切换面板时保留用户现场。       | [工作区](../../apps/desktop/src/features/workspace/ui/workspace-view.tsx) · [文件、Diff 与终端](../../apps/desktop/src/features/workspace/ui/artifact-pane.tsx)                                                                             |
+| 设置           | 分「应用」「工作方式」「支持」，左侧搜索和分组常驻。右侧先显示页面标题和主要操作。引擎设置失败时，外观、常规、诊断和导航仍可使用，失败区提供重试。                                 | [页面与设置分组](../../apps/desktop/src/features/settings/ui/settings-view.tsx) · [数据状态](../../apps/desktop/src/features/settings/model/settings-data.ts)                                                                               |
+| 审批与故障     | 审批正文先让人看清操作、项目、目标路径。更详细的变更可展开。窄窗也需可停止。首次启动的引擎发现、下载、会话就绪、模型认证分别有状态，失败时可以进入诊断和重试，保留草稿。           | [审批卡](../../apps/desktop/src/features/conversation/ui/interaction-card.tsx) · [模态策略](../../apps/desktop/src/features/conversation/model/request-modal-policy.ts) · [向导](../../apps/desktop/src/features/setup/ui/setup-wizard.tsx) |
+
+### 25.2 模型与连接
+
+默认可见两张卡。「服务商连接」只列实际报告已登录的服务商。用户点「添加连接」才进入搜索窗口，起始显示至多六个可登录选项，输入名称或 ID 可找到其余，退出后焦点回到按钮。开始登录的回执留在连接卡，后续网页步骤可在当前任务处理。目录卡默认收起，展开后可按服务商或名称过滤，分批显示模型及支持的输入、上下文长度。设置里读取的是目录，切换当前任务的模型走顶栏。模型目录、已登录状态与全部引擎设置分别加载，任一失败都能单独恢复。[服务商连接](../../apps/desktop/src/features/settings/ui/login-section.tsx) · [搜索窗口](../../apps/desktop/src/features/settings/ui/provider-picker.tsx) · [模型目录](../../apps/desktop/src/features/settings/ui/models-section.tsx)
+
+### 25.3 视觉、人体工学与动效
+
+- **层次。** 侧栏使用 `--sidebar`，正文使用 `--background`，任务输入和设置分组使用 `--card`。页面标题与控件按既有字体、边框、焦点和圆角 token 落地。正文与操作保持 13–15px，12px 用于元数据。常驻导航命中区 36–40px，工作台建议约 48px。长标题截断时保留完整可访问名称。玻璃材质服务工具面板和瞬时窗口，正文使用稳定背景。[工作台样式](../../apps/desktop/src/styles/workbench.css) · [设置样式](../../apps/desktop/src/styles/settings.css) · [Apple HIG Materials](https://developer.apple.com/design/human-interface-guidelines/materials)
+- **窗口。** 产品最小窗口从 960×600 验。1100px 以下缩窄设置导航，隐藏顶部任务副标题；工作区、模型、待处理与停止维持可发现。第一轮实现保留系统窗口按钮。后续把平台标题栏和应用工具栏合成一层，Windows 保留 Snap、系统菜单和拖拽边界，macOS 保留交通灯。先对照各平台原生行为原型验收。[窗口工单](https://github.com/SlumberMin/Minds/issues/9) · [Apple HIG Windows](https://developer.apple.com/design/human-interface-guidelines/windows)
+- **动效。** 设置按需加载 Motion for React，组切换用 `LazyMotion` 的 `domAnimation` 和 token `--motion-fast` 的短淡入。可操作状态和焦点立即切换。点击反馈、弹层和浏览器的减少动态效果沿用项目 token，剩余动效优先只用 opacity 和 transform。流式文字保持原来的事件合批与滚动逻辑。[设置动画](../../apps/desktop/src/features/settings/ui/settings-view.tsx) · [动效规范](motion.md) · [Apple HIG Motion](https://developer.apple.com/design/human-interface-guidelines/motion)
+- **布局依据。** 用本地 UI/UX Pro Max 的 `--design-system` 查询核对桌面工作台、侧栏、设置检索与清晰层级。Apple Design Skill 用 macOS 的 Layout、Typography、Accessibility、Settings、Toolbars 和 Materials 核对页面骨架、焦点与材质。项目原有单色 token 和系统字体为实际设计来源。[本项目设计系统](design-system/minds.md) · [原研究记录](#24-2026-12-09-windows-安装包界面复审)
+
+### 25.4 行为和数据交接
+
+- **新建任务。** 侧栏、命令面板和快捷键复用新建动作。从项目入口启动时，前端传工作区 ID，Rust 注册表解析目录。新项目会话用该目录启动，确认事件回传目录，标题据此显示项目。已有会话继续读其索引目录。[新建入口](../../apps/desktop/src/app/App.tsx) · [宿主绑定](../../apps/desktop/src-tauri/src/commands/session/open.rs)
+- **首批事件。** 渲染层先订阅，再调用 `open_session`，缓存命令返回前的批次。宿主事件携带会话 ID，前端只消费当前句柄的消息。仍需用正式安装包重测向导后首开、重载恢复、重复切换与多个运行代次。[事件订阅](../../apps/desktop/src/bridge/runtime-port.ts) · [首会话工单](https://github.com/SlumberMin/Minds/issues/1)
+- **文本输入。** 草稿按会话在渲染进程内保存，往返设置保留，切换会话不带走别的草稿。输入法组合确认先完成选词。附件、编辑器缓冲和 PTY 的跨视图保留还需分别做持久化所有权。[草稿状态](../../apps/desktop/src/features/conversation/model/composer-draft.store.ts) · [输入和按键](../../apps/desktop/src/features/conversation/ui/composer.tsx)
+- **右键。** 应用壳抑制空白正文的默认 WebView 菜单，输入控件、Monaco、终端保留文本操作。后续接上任务与文件语义菜单和键盘菜单键。原型中的示例不会作为真实任务数据源使用。[应用壳](../../apps/desktop/src/app/App.tsx) · [右键工单](https://github.com/SlumberMin/Minds/issues/8)
+
+### 25.5 下一位验收顺序
+
+1. 用正式安装包和干净应用状态完成向导，在首个会话直接发消息。先用本地模型确认会话绑定，再用测试服务商确认登录、模型可用性和鉴权失败后的重试入口。[首会话](https://github.com/SlumberMin/Minds/issues/1) · [引擎和模型引导](https://github.com/SlumberMin/Minds/issues/2)
+2. 用小仓库走通「打开项目 → 新建任务 → 审批 → 查看实际 Diff → 运行检查 → 恢复或保留改动」。确认所选项目与实际 cwd 一致、打开面板后仍可停止任务，以及编辑缓冲和终端切回时仍在所属项目。[工作区绑定](https://github.com/SlumberMin/Minds/issues/3) · [审批](https://github.com/SlumberMin/Minds/issues/4) · [任务内验证](https://github.com/SlumberMin/Minds/issues/10)
+3. 在 960×600 和宽窗口分别检查工作台、文件页和模型设置。主操作始终可见，长项目名和模型名截断后仍可读全名，命令面板只有一个常驻入口。用浅色、深色、减少动态效果、键盘和中文输入法验证焦点与草稿。设置覆盖加载、空列表、读取错误、有连接和长目录。
+4. 在发布构建验证项目、任务、消息和文件的语义右键，以及统一标题栏的拖拽、缩放和平台窗口操作。文件恢复归属、Git 暂存范围和配置字段保留各有验收工单。[已发布工单](https://github.com/SlumberMin/Minds/issues)
+
+### 25.6 本轮验证
+
+- Windows Tauri 调试版使用本地 Vite、独立 WebView 配置、临时 OMP agent 目录和 OMP v19.4.6。保留默认审批完成向导后，首个会话转为「会话就绪」。直接发送 `Say hello.`，界面收到 `MINDS_REDESIGN_OK`，回环模型收到一次请求。正文空白处右键未出现 WebView 菜单。正式安装、远端服务商登录、带工作区的任务全流程和完整语义右键仍待验收。
+- 浏览器实测 960×600 模型设置无横向溢出，往返设置保留文本草稿，并在 1440×900 查看工作台。交互原型另行验证了服务商搜索、模型筛选、深色主题和示意任务右键。
+- `bun run check:all` 通过，覆盖 359 个前端测试、类型检查、设计与架构门禁、运行时版本锁、Rust Clippy 和工作区测试。迁移计划原有的表格格式问题已修正。[迁移计划](../process/migration-plan.md#L145)

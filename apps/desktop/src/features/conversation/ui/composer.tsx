@@ -1,7 +1,8 @@
 import type { ImageRef } from "@minds/runtime-contract";
-import { ImagePlus, Slash, Square } from "lucide-react";
+import { ArrowUp, ImagePlus, Slash, Square } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useCapability } from "../model/capability-store";
+import { useComposerDraftStore } from "../model/composer-draft.store";
 import { canAbort, useConversationStore } from "../model/conversation-store";
 import { useSessionStats } from "../model/session-stats-store";
 import {
@@ -50,8 +51,13 @@ function readAsDataUrl(file: File): Promise<string> {
  * first line. The context indicator appears only when the runtime actually
  * reported window pressure — a made-up percentage is worse than none.
  */
-export function Composer({ connecting = false }: { connecting?: boolean }) {
-	const [draft, setDraft] = useState("");
+export function Composer({
+	connecting = false,
+	unavailable = false,
+}: {
+	connecting?: boolean;
+	unavailable?: boolean;
+}) {
 	const [highlighted, setHighlighted] = useState(0);
 	const [attachments, setAttachments] = useState<Attachment[]>([]);
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -62,6 +68,10 @@ export function Composer({ connecting = false }: { connecting?: boolean }) {
 	const busy = useConversationStore((state) => canAbort(state)) || connecting;
 	const slashCommands = useConversationStore((state) => state.slashCommands);
 	const sessionId = useConversationStore((state) => state.sessionId);
+	const draftKey = sessionId ?? "";
+	const draft = useComposerDraftStore((state) => state.drafts[draftKey] ?? "");
+	const writeDraft = useComposerDraftStore((state) => state.setDraft);
+	const setDraft = (text: string) => writeDraft(draftKey, text);
 	const turns = useConversationStore((state) => state.usage.turns);
 
 	// A finished turn is what moves the context pressure, so it re-reads the
@@ -143,7 +153,8 @@ export function Composer({ connecting = false }: { connecting?: boolean }) {
 
 	// An image with no text is a valid prompt: "look at this" needs no words.
 	const ready = attachments.every((entry) => entry.image !== null);
-	const canSend = !busy && ready && (draft.trim().length > 0 || attachments.length > 0);
+	const canSend =
+		!busy && !unavailable && ready && (draft.trim().length > 0 || attachments.length > 0);
 
 	const submit = (): void => {
 		if (!canSend) return;
@@ -155,7 +166,7 @@ export function Composer({ connecting = false }: { connecting?: boolean }) {
 
 	return (
 		<form
-			className="glass-float rounded-2xl p-2.5 pb-3"
+			className="workbench-composer"
 			onSubmit={(event) => {
 				event.preventDefault();
 				submit();
@@ -246,13 +257,9 @@ export function Composer({ connecting = false }: { connecting?: boolean }) {
 				value={draft}
 				rows={2}
 				placeholder={
-					connecting
-						? "正在连接 AI 引擎…"
-						: busy
-							? "正在运行，可先中止"
-							: "描述任务，或输入 / 使用命令"
+					connecting || unavailable ? "可以先写下任务草稿…" : "描述你想完成的事，或输入 / 打开命令"
 				}
-				className="w-full resize-none bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground"
+				className="min-h-14 w-full resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground"
 				onChange={(event) => {
 					setDraft(event.target.value);
 					setHighlighted(0);
@@ -269,6 +276,7 @@ export function Composer({ connecting = false }: { connecting?: boolean }) {
 					attach(files);
 				}}
 				onKeyDown={(event) => {
+					if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
 					// The menu owns the arrows and Enter while it is open, so a
 					// highlighted row is what Enter picks rather than sending a
 					// half-typed command.
@@ -336,7 +344,7 @@ export function Composer({ connecting = false }: { connecting?: boolean }) {
 						title="输入 / 使用命令"
 						className="minds-pressable rounded-md border border-border p-1 text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 						onClick={() => {
-							setDraft((current) => (current.startsWith("/") ? current : `/${current}`));
+							setDraft(draft.startsWith("/") ? draft : `/${draft}`);
 							setHighlighted(0);
 							textareaRef.current?.focus();
 						}}
@@ -371,8 +379,9 @@ export function Composer({ connecting = false }: { connecting?: boolean }) {
 					type="submit"
 					disabled={!canSend}
 					title={ready ? undefined : "有附件还没读取完"}
-					className="minds-pressable rounded-md bg-primary px-3 py-1 text-2xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+					className="minds-pressable inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 				>
+					<ArrowUp size={15} aria-hidden="true" />
 					发送
 				</button>
 			</div>

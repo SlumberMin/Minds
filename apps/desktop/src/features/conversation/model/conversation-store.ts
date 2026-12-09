@@ -121,6 +121,7 @@ async function consume(
 	activeController = controller;
 	try {
 		for await (const batch of handle.events(controller.signal)) {
+			if (activeHandle !== handle || controller.signal.aborted) return;
 			for (const event of batch.events) {
 				apply(event);
 			}
@@ -143,7 +144,12 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		// The host clock is passed in, not read inside the reducer: the runtime
 		// reports no timing, so what the UI shows as a duration is measured
 		// here and labelled as observed.
-		set((state) => reduceConversation(state, event, Date.now()));
+		set((state) => {
+			const next = reduceConversation(state, event, Date.now());
+			return event.type === "bound" && event.session.cwd !== null
+				? { ...next, cwd: event.session.cwd }
+				: next;
+		});
 	};
 
 	/**

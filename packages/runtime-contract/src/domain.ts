@@ -42,6 +42,8 @@ export interface RuntimeDescriptor {
 
 export interface SessionRef {
 	sessionId: SessionId;
+	/** New tasks can ask the desktop host to resolve a registered workspace. */
+	workspaceId?: string;
 	/** Working directory the session was opened for, when the runtime reports it. */
 	cwd: string | null;
 	title: string | null;

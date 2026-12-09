@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { currentRequest } from "../model/conversation-state";
 import { useConversationStore } from "../model/conversation-store";
 import { useTimelineWindow } from "../model/message-window";
@@ -68,9 +69,11 @@ function ErrorState({ message, onRetry }: { message: string; onRetry: () => void
 export function ConversationView({
 	onOpenPath,
 	readOnly = false,
+	emptyContent,
 }: {
 	onOpenPath?: OpenPathHandler;
 	readOnly?: boolean;
+	emptyContent?: ReactNode;
 }) {
 	const messages = useConversationStore((state) => state.messages);
 	const toolCalls = useConversationStore((state) => state.toolCalls);
@@ -84,21 +87,21 @@ export function ConversationView({
 	const retry = useConversationStore((state) => state.retry);
 	const transcript = useTimelineWindow(messages, toolCalls, turns, sessionId);
 
-	if (phase === "failed") {
+	const failed = phase === "failed";
+	const diagnosis = failed
+		? [...notices].reverse().find((notice) => notice.level === "error")
+		: null;
+	const failure = failed
+		? [error ?? `AI 引擎已停止（${stopReason ?? "unknown"}）。`, diagnosis?.message]
+				.filter(Boolean)
+				.join("\n")
+		: null;
+
+	if (failed && !emptyContent) {
 		// The runtime's own diagnosis is a notice, and the failure branch replaces
 		// the transcript, so it has to be surfaced here or the user sees only
 		// "crashed" with no cause.
-		const diagnosis = [...notices].reverse().find((notice) => notice.level === "error");
-		return (
-			<ErrorState
-				message={
-					[error ?? `AI 引擎已停止（${stopReason ?? "unknown"}）。`, diagnosis?.message]
-						.filter((part): part is string => Boolean(part))
-						.join("\n") || "AI 引擎已停止。"
-				}
-				onRetry={() => void retry()}
-			/>
-		);
+		return <ErrorState message={failure ?? "AI 引擎已停止。"} onRetry={() => void retry()} />;
 	}
 
 	// Connecting: show the shell immediately with a skeleton rather than a
@@ -106,13 +109,38 @@ export function ConversationView({
 	// pane for that second reads as "broken", not "working".
 	const connecting = phase === "idle" || phase === "opening";
 	const live = phase === "streaming" || phase === "awaiting-input";
+	const empty = messages.length === 0 && toolCalls.length === 0 && Boolean(emptyContent);
+	const failureNotice = failure && (
+		<div className="workbench-failure" role="alert">
+			<div>
+				<p className="font-semibold">会话无法继续</p>
+				<p className="mt-1 whitespace-pre-line text-muted-foreground">{failure}</p>
+			</div>
+			<button type="button" className="workbench-retry" onClick={() => void retry()}>
+				重试
+			</button>
+		</div>
+	);
+
+	if (empty) {
+		return (
+			<div className="min-h-0 flex-1 overflow-y-auto">
+				<div className="workbench-home">
+					{emptyContent}
+					{failureNotice}
+					{!readOnly && <Composer connecting={connecting} unavailable={failed} />}
+				</div>
+			</div>
+		);
+	}
 
 	// Any growth (new message, new tool call, streamed text) bumps this so the
 	// scroll container can decide whether to follow.
 	const revision = messages.length + toolCalls.length + (request ? 1 : 0);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col">
+		<div className={readOnly ? "flex min-h-0 flex-1 flex-col" : "workbench-thread"}>
+			{failureNotice}
 			{notices.length > 0 && (
 				<ul className="mb-2 space-y-1">
 					{notices.map((notice) => (
@@ -166,7 +194,7 @@ export function ConversationView({
 				)}
 			</FollowScroll>
 
-			{!readOnly && <Composer connecting={connecting} />}
+			{!readOnly && <Composer connecting={connecting} unavailable={failed} />}
 		</div>
 	);
 }

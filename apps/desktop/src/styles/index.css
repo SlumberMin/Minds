@@ -2,6 +2,8 @@
 @import "@minds/ui/styles/theme.css";
 @import "@minds/ui/styles/motion.css";
 @import "@minds/ui/styles/glass.css";
+@import "./workbench.css";
+@import "./settings.css";
 
 /*
  * Tailwind only scans the app package by default, so the shared component

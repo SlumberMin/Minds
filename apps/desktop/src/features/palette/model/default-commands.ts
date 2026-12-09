@@ -6,29 +6,11 @@
  * replaced without touching the palette.
  */
 import { useConversationStore } from "../../conversation/model/conversation-store";
-import { getDemoRuntimeId, getRuntimePort } from "../../conversation/model/runtime-port";
-import { newSessionId } from "../../conversation/model/session-id";
 import type { SettingsGroupId } from "../../settings/model/settings-nav";
 import { type CommandDefinition, commands, notifyCommandsChanged } from "../model/command-registry";
 
-/**
- * Open a fresh session on the same runtime the current one uses.
- *
- * The id must be a lowercase UUID: OMP rejects anything else on `--session-id`
- * and exits before the handshake, which surfaces as "the runtime stopped" with
- * no reason. `newSessionId()` is the same generator the app uses for its first
- * conversation.
- */
-async function startNewSession(): Promise<void> {
-	const port = getRuntimePort();
-	const runtimes = await port.listRuntimes();
-	const runtimeId = runtimes[0]?.id ?? getDemoRuntimeId();
-	const sessionId = newSessionId();
-	await useConversationStore.getState().close();
-	await useConversationStore.getState().open({ sessionId, cwd: null, title: null }, runtimeId);
-}
-
 export function registerDefaultCommands(handlers: {
+	startNewTask: () => void;
 	openPalette: () => void;
 	reloadSessions: () => void;
 	toggleTheme: () => void;
@@ -42,11 +24,11 @@ export function registerDefaultCommands(handlers: {
 	const definitions: CommandDefinition[] = [
 		{
 			id: "session.new",
-			title: "新建对话",
+			title: "新建任务",
 			group: "会话",
 			keywords: ["new", "chat", "create"],
 			shortcut: "Ctrl N",
-			run: startNewSession,
+			run: handlers.startNewTask,
 		},
 		{
 			id: "session.reload",

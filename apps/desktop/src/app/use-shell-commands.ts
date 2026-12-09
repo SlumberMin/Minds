@@ -28,8 +28,9 @@ export function useShellCommands(options: {
 	runtimeId: string | null;
 	setPaletteOpen: (open: boolean) => void;
 	setView: (view: View) => void;
+	startNewTask: () => void;
 }): void {
-	const { runtimeId, setPaletteOpen, setView } = options;
+	const { runtimeId, setPaletteOpen, setView, startNewTask } = options;
 
 	const setTheme = useThemeStore((state) => state.setMode);
 	const toggleSidebar = useShellStore((state) => state.toggleSidebar);
@@ -51,6 +52,7 @@ export function useShellCommands(options: {
 
 	useEffect(() => {
 		registerDefaultCommands({
+			startNewTask,
 			openPalette: () => setPaletteOpen(true),
 			reloadSessions: () => void useSessionListStore.getState().load(),
 			toggleTheme: () => {
@@ -84,7 +86,7 @@ export function useShellCommands(options: {
 				return glassAvailable.current === false ? "需要以 MINDS_NATIVE_GLASS=1 启动 Minds" : null;
 			},
 		});
-	}, [setPaletteOpen, setTheme, setView, toggleSidebar]);
+	}, [setPaletteOpen, setTheme, setView, startNewTask, toggleSidebar]);
 
 	useEffect(() => {
 		return registerDynamicCommands({

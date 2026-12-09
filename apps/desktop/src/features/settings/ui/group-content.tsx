@@ -1,4 +1,5 @@
 import type { ModelEntry, SettingEntry } from "../../../bridge";
+import type { SettingsData } from "../model/settings-data";
 import type { SettingsGroupId } from "../model/settings-nav";
 import { AgentsSection } from "./agents-section";
 import { AppearanceSection } from "./appearance-section";
@@ -13,27 +14,24 @@ import { PathRulesSection } from "./path-rules-section";
 import { SettingsList } from "./settings-list";
 import { SkillsSection } from "./skills-section";
 
-/**
- * What one navigation group shows.
- *
- * Each group leads with the surface that manages it and ends with the curated
- * runtime keys that belong to it, so the common case never requires reading a
- * key name to find the switch.
- */
 export function GroupContent({
 	group,
 	entries,
 	models,
+	retryModels,
 	approvalConfig,
 	onChanged,
 	onError,
+	onOpenConversation,
 }: {
 	group: SettingsGroupId;
 	entries: SettingEntry[];
-	models: ModelEntry[];
+	models: SettingsData<ModelEntry[]>;
+	retryModels: () => void;
 	approvalConfig: unknown;
 	onChanged: (entry: SettingEntry) => void;
 	onError: (message: string | null) => void;
+	onOpenConversation: () => void;
 }) {
 	return (
 		<>
@@ -41,8 +39,8 @@ export function GroupContent({
 			{group === "appearance" && <AppearanceSection />}
 			{group === "models" && (
 				<>
-					<ModelsSection models={models} />
-					<LoginSection />
+					<LoginSection onOpenConversation={onOpenConversation} />
+					<ModelsSection resource={models} onRetry={retryModels} />
 				</>
 			)}
 			{group === "extensions" && <McpSection />}
