@@ -220,9 +220,30 @@ class TauriRuntimeHandle implements RuntimeHandle {
 				sessionId: this.#sessionId,
 				afterSeq,
 			});
-			return parseReplay(raw).batches.filter(
+			const replay = parseReplay(raw);
+			const filled = replay.batches.filter(
 				(batch) => batch.seq > afterSeq && batch.seq < beforeSeq,
 			);
+			if (replay.complete) return filled;
+			// The host's log no longer reaches back to the gap (audit 2026-12-09):
+			// say so instead of presenting a partial replay as the whole story.
+			// seq 0 is the host-notice lane, never renumbered or replayed.
+			return [
+				{
+					seq: 0,
+					events: [
+						{
+							type: "notice",
+							notice: {
+								level: "warning",
+								message: "有一段实时事件已超出可补发范围，完整内容以重新打开后的记录为准。",
+								code: "replay.incomplete",
+							},
+						},
+					],
+				},
+				...filled,
+			];
 		} catch {
 			// A gap the host cannot fill is shown as it arrived rather than lost:
 			// the transcript on disk still carries the older events.

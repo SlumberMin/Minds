@@ -1818,3 +1818,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - `artifact-pane.tsx` 改为 `lazy` 引入 `monaco-viewer`：第一次打开文件才加载 Monaco 与语言 Worker，未选文件时只显示提示。构建后工作区块 `workspace-view` 约 360 kB（原约 3.23 MB），编辑器单独成块。
 - 未验证：真机首次打开文件到可编辑的耗时。
 - 门禁：`bun run check`（380 用例）通过。
+
+## 2026-12-09：重放超出窗口时如实提示（审计增量）
+
+- `runtime-port.ts` 的补发原先忽略宿主返回的 `complete`，日志已淘汰时把残缺的补发当作完整。现在 `complete: false` 时先插入一条 seq 0 的宿主提示（`replay.incomplete`，警告级），说明有实时事件超出补发范围、以重新打开后的记录为准，再给出能补到的批次。
+- 未做：自动从磁盘记录重建（需要 store 侧合并策略，单独处理）。
+- 门禁：`bun run check`（380 用例）通过。
