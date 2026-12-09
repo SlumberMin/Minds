@@ -166,6 +166,54 @@ pub fn refusal_message(refusal: &Refusal) -> String {
     }
 }
 
+/// Snapshot every existing file an approved write is about to change (audit
+/// 2026-12-09: a checkpoint before real OMP tool writes, not only before git
+/// discard). Only paths inside an open workspace are recorded, under the same
+/// key the file history uses, so the version shows up in that file's history.
+/// Best effort: a failed snapshot is logged, never turned into a refusal —
+/// the user already approved, and the host does not overrule that.
+pub fn snapshot_before_write(
+    app: &tauri::AppHandle,
+    registry: &std::sync::Mutex<minds_workspace::WorkspaceRegistry>,
+    request: &minds_runtime::approval::PendingApproval,
+) {
+    use minds_runtime::domain::PathAccessKind;
+    use tauri::Manager;
+    let Ok(directory) = app.path().app_data_dir() else {
+        return;
+    };
+    let store = minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+    let Ok(registry) = registry.lock() else {
+        return;
+    };
+    for access in request
+        .paths
+        .iter()
+        .filter(|access| access.access == PathAccessKind::Write)
+    {
+        let Some((workspace_id, relative)) = registry.locate(std::path::Path::new(&access.path))
+        else {
+            continue;
+        };
+        let Ok(root) = registry.root(&workspace_id) else {
+            continue;
+        };
+        // A new file has nothing to restore; only existing contents are kept.
+        let Ok(contents) = std::fs::read(root.join(&relative)) else {
+            continue;
+        };
+        if store
+            .record(&root.to_string_lossy(), &relative, &contents)
+            .is_none()
+        {
+            crate::logging::warn(
+                "approval",
+                &format!("pre-write snapshot failed: {relative}"),
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

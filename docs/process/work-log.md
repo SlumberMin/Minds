@@ -1830,3 +1830,11 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 接上一条：`consumeBatches` 遇到 `replay.incomplete` 提示时调用 `onGap`，store 用 `repaintFromDisk` 重新读取会话文件覆盖转录，保留当前 phase；期间已切换会话则不覆盖，之后的实时事件继续叠加。新增 `isReplayGap` 1 例测试。`conversation-store.ts` 守住 400 行上限。
 - 未验证：真机断线超窗后的实际效果。
 - 门禁：`bun run check`（381 用例、arch 0）通过。
+
+## 2026-12-09：AI 写入前自动快照（审计增量）
+
+- `submit_command` 在宿主复核通过、且答复意图为批准时，调用 `approval::snapshot_before_write`：对审批里每个写路径，若在已打开的工作区内且文件已存在，按文件历史同一键记一份 checkpoint，之后可在该文件的历史里恢复。新文件无内容可存，跳过。
+- 尽力而为：快照失败只记日志，不推翻用户已作出的批准。
+- 未覆盖：不经审批直接写入的情况（如全部放行模式），需另接工具事件。
+- 未验证：真实 OMP 写入后从历史恢复。
+- 门禁：`check:rust`、`minds-desktop` 53 例、`bun run check` 通过。

@@ -140,6 +140,7 @@ pub fn submit_command(
     sessions: State<'_, SessionManager>,
     pending: State<'_, crate::approval::PendingApprovals>,
     policy: State<'_, crate::approval::ApprovalPolicyState>,
+    workspaces: State<'_, std::sync::Mutex<minds_workspace::WorkspaceRegistry>>,
     session_id: String,
     command: HostCommand,
 ) -> Result<(), RpcError> {
@@ -163,6 +164,9 @@ pub fn submit_command(
                 code: "approval-denied".into(),
                 message,
             });
+        }
+        if review.intent == minds_runtime::domain::ApprovalIntent::Approve {
+            crate::approval::snapshot_before_write(&app, &workspaces, &request);
         }
     }
     sessions
