@@ -258,6 +258,32 @@ pub fn list_open_sessions(sessions: State<'_, SessionManager>) -> Vec<String> {
     sessions.open_sessions()
 }
 
+/// What the host knows about an open session, without asking the runtime.
+///
+/// A session whose binding was broadcast before the renderer could listen used
+/// to sit at "connecting" forever. This is the answer to "what does the host
+/// think this session is doing", and `null` when the host holds no such session.
+#[tauri::command]
+pub fn session_snapshot(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+) -> Option<crate::session::SessionSnapshot> {
+    sessions.snapshot(&session_id)
+}
+
+/// The batches a session delivered after `after_seq`.
+///
+/// Replay is per session and bounded: it covers what the host still retains, and
+/// `complete` says whether nothing in between was evicted.
+#[tauri::command]
+pub fn replay_session_batches(
+    sessions: State<'_, SessionManager>,
+    session_id: String,
+    after_seq: u64,
+) -> Option<crate::session::SessionReplay> {
+    sessions.replay(&session_id, after_seq)
+}
+
 /// The conversation as a tree, for branch navigation.
 ///
 /// A session file is a tree: rewinding and re-prompting leaves sibling branches

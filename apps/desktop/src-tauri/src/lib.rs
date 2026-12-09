@@ -226,6 +226,8 @@ pub fn run() {
             commands::session::ack_batch,
             commands::session::close_session,
             commands::session::list_open_sessions,
+            commands::session::session_snapshot,
+            commands::session::replay_session_batches,
             commands::session::list_sessions,
             commands::session::read_session_history,
             commands::session::session_tree,

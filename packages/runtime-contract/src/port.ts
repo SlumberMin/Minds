@@ -9,7 +9,13 @@
  * unacked batches are how the transport learns the UI is behind. See
  * docs/architecture/runtime-adapter.md §3.5.
  */
-import type { HostCommand, RuntimeBatch, RuntimeDescriptor, SessionRef } from "./domain";
+import type {
+	HostCommand,
+	RuntimeBatch,
+	RuntimeDescriptor,
+	SessionRef,
+	SessionSnapshot,
+} from "./domain";
 
 export interface RuntimePort {
 	listRuntimes(): Promise<RuntimeDescriptor[]>;
@@ -22,10 +28,23 @@ export interface RuntimePort {
 	 * when the transport holds no such session or does not support takeover.
 	 */
 	reattach?(sessionId: string): Promise<RuntimeHandle | null>;
+	/**
+	 * What the transport knows about a session it holds, without asking the
+	 * runtime. Optional: a transport that keeps no session state cannot answer,
+	 * and the caller must then rely on the event stream alone.
+	 */
+	snapshot?(sessionId: string): Promise<SessionSnapshot | null>;
 }
 
 export interface RuntimeHandle {
 	readonly descriptor: RuntimeDescriptor;
+	/**
+	 * What the transport knew about the session when this handle was taken.
+	 *
+	 * A takeover reads it to resume from the session's cursor; a fresh open has
+	 * nothing to report yet and leaves it unset.
+	 */
+	readonly snapshot?: SessionSnapshot | null;
 	submit(command: HostCommand): Promise<void>;
 	/** Yield batches until the handle closes or `signal` aborts. */
 	events(signal?: AbortSignal): AsyncIterable<RuntimeBatch>;

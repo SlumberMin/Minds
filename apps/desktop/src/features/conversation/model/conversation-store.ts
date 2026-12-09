@@ -19,6 +19,7 @@ import type {
 } from "@minds/runtime-contract";
 import { create } from "zustand";
 import { useCapabilityStore } from "./capability-store";
+import { armConnectWatchdog, clearConnectWatchdog, phaseFromSnapshot } from "./connect-watchdog";
 import {
 	type ConversationState,
 	initialConversationState,
@@ -26,6 +27,7 @@ import {
 	removeRequest,
 } from "./conversation-state";
 import { getRuntimePort } from "./runtime-port";
+import { consumeBatches, readOfflineTranscript, resolveOpenSession } from "./session-stream";
 
 interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
@@ -69,76 +71,6 @@ function isAlreadyOpen(error: unknown): boolean {
 	);
 }
 
-/**
- * Reset the transcript and paint it from the session file.
- *
- * Resolves as soon as the file has been read, which is what makes switching
- * sessions feel immediate: nothing here waits for a process to start. A failure
- * is silent by design — the runtime is about to provide the same transcript, and
- * a read error should not be the first thing the user sees on a new session.
- */
-async function loadOfflineHistory(
-	session: SessionRef,
-	set: (update: (state: ConversationStore) => Partial<ConversationStore>) => void,
-): Promise<void> {
-	set(() => ({
-		...initialConversationState,
-		sessionId: session.sessionId,
-		cwd: session.cwd ?? null,
-		phase: "opening",
-	}));
-	try {
-		const { isTauriHost, readSessionHistory } = await import("../../../bridge");
-		if (!isTauriHost) return;
-		const history = await readSessionHistory(session.sessionId);
-		if (history.events.length === 0) return;
-		set((state) => {
-			let next: ConversationState = state;
-			for (const event of history.events) next = reduceConversation(next, event);
-			return {
-				messages: next.messages,
-				toolCalls: next.toolCalls,
-				turns: next.turns,
-				currentTurnId: next.currentTurnId,
-				nextSeq: next.nextSeq,
-				notices: next.notices,
-				nextNoticeId: next.nextNoticeId,
-				usage: next.usage,
-				phase: "opening",
-			};
-		});
-	} catch {
-		// Left to the live runtime.
-	}
-}
-
-async function consume(
-	handle: RuntimeHandle,
-	apply: (event: RuntimeEvent) => void,
-	onEnded: () => void,
-) {
-	const controller = new AbortController();
-	activeController = controller;
-	try {
-		for await (const batch of handle.events(controller.signal)) {
-			if (activeHandle !== handle || controller.signal.aborted) return;
-			for (const event of batch.events) {
-				apply(event);
-			}
-			await handle.ack(batch.seq);
-		}
-	} catch (error) {
-		if (!controller.signal.aborted) {
-			throw error;
-		}
-	} finally {
-		if (activeController === controller) {
-			activeController = null;
-			onEnded();
-		}
-	}
-}
-
 export const useConversationStore = create<ConversationStore>()((set) => {
 	const apply = (event: RuntimeEvent): void => {
 		// The host clock is passed in, not read inside the reducer: the runtime
@@ -150,6 +82,86 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				? { ...next, cwd: event.session.cwd }
 				: next;
 		});
+	};
+
+	/** Drain a handle until it ends, is aborted, or another session takes over. */
+	const startStream = (handle: RuntimeHandle, onEnded: () => void): void => {
+		const controller = new AbortController();
+		activeController = controller;
+		void consumeBatches(
+			handle,
+			controller,
+			() => activeHandle === handle,
+			apply,
+			() => {
+				// A session that was replaced already lost its controller; only the
+				// one still held may report that its stream is over.
+				if (activeController !== controller) return;
+				activeController = null;
+				onEnded();
+			},
+		).catch((error: unknown) => {
+			set({
+				phase: "failed",
+				error: error instanceof Error ? error.message : String(error),
+			});
+		});
+	};
+
+	/**
+	 * Reset the transcript and paint it from the session file.
+	 *
+	 * The reset is synchronous, so a switched-to session never shows the previous
+	 * one's messages; the file read that follows takes milliseconds where a
+	 * runtime boot takes seconds.
+	 */
+	const paintFromDisk = async (session: SessionRef): Promise<void> => {
+		set(() => ({
+			...initialConversationState,
+			sessionId: session.sessionId,
+			cwd: session.cwd ?? null,
+			phase: "opening",
+		}));
+		const transcript = await readOfflineTranscript(session.sessionId);
+		if (transcript === null) return;
+		set({ ...transcript, phase: "opening" });
+	};
+
+	/**
+	 * Ask the host what it thinks when a session never reports a binding.
+	 *
+	 * A session the host has already bound is recovered from its own state; one
+	 * that is gone, stopped, or still unbound becomes an error the user can retry
+	 * instead of a spinner that never ends.
+	 */
+	const watchBinding = (session: SessionRef, handle: RuntimeHandle): void => {
+		armConnectWatchdog(
+			session,
+			() => activeHandle === handle && useConversationStore.getState().phase === "opening",
+			(snapshot) => {
+				if (snapshot === null) {
+					set({ phase: "failed", error: "宿主没有持有这个会话，重新打开试试。" });
+					return;
+				}
+				if (snapshot.status === "ready") {
+					set((state) => ({
+						phase: "ready",
+						cwd: snapshot.cwd ?? state.cwd,
+						sessionTitle: snapshot.title ?? state.sessionTitle,
+						model: snapshot.model ?? state.model,
+						error: null,
+					}));
+					return;
+				}
+				set({
+					phase: "failed",
+					error:
+						snapshot.status === "starting"
+							? "AI 引擎已启动，但一直没有绑定这个会话。重新打开试试。"
+							: "这个会话已经停止，重新打开试试。",
+				});
+			},
+		);
 	};
 
 	/**
@@ -168,22 +180,26 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		activeSession = session;
 		activeRuntimeId = "omp";
 		opening = null;
+		clearConnectWatchdog();
 		useCapabilityStore.getState().setCapabilities(handle.descriptor.capabilities);
+		// A takeover resumes from a session whose binding was broadcast before this
+		// renderer existed, so what it is comes from the host's snapshot rather
+		// than from an event that is no longer coming.
+		const snapshot = handle.snapshot ?? null;
+		const phase = snapshot === null ? "ready" : phaseFromSnapshot(snapshot);
 		set(() => ({
 			sessionId: session.sessionId,
-			cwd: session.cwd,
-			phase: "ready",
-			error: null,
+			cwd: snapshot?.cwd ?? session.cwd,
+			sessionTitle: snapshot?.title ?? session.title,
+			model: snapshot?.model ?? null,
+			phase,
+			error: phase === "failed" ? "这个会话已经停止，重新打开试试。" : null,
 			stopReason: null,
 		}));
-		void consume(handle, apply, () => {
+		startStream(handle, () => {
 			if (activeHandle === handle) activeHandle = null;
-		}).catch((error: unknown) => {
-			set({
-				phase: "failed",
-				error: error instanceof Error ? error.message : String(error),
-			});
 		});
+		if (phase === "opening") watchBinding(session, handle);
 	};
 
 	/** Open the session if no live handle is held; resolves when connected. */
@@ -207,16 +223,12 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 					stopReason: null,
 					sessionId: session.sessionId,
 				}));
-				void consume(handle, apply, () => {
+				startStream(handle, () => {
 					// The runtime finished its stream: drop the handle so the next
 					// send reopens instead of submitting into a dead channel.
 					if (activeHandle === handle) activeHandle = null;
-				}).catch((error: unknown) => {
-					set({
-						phase: "failed",
-						error: error instanceof Error ? error.message : String(error),
-					});
 				});
+				watchBinding(session, handle);
 			} catch (error) {
 				// A reload leaves the shell holding the session; opening again is
 				// refused, and taking the stream back is the correct reaction.
@@ -260,7 +272,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			// Paint the transcript from disk first. A session file already holds its
 			// messages, so this is a file read (~ms) instead of the ~1.3 s a runtime
 			// takes to boot and answer `get_messages`. The runtime attaches after.
-			await loadOfflineHistory(session, set);
+			await paintFromDisk(session);
 			// Deliberately not awaited by callers that only care about what is on
 			// screen: attaching is background work, and `send` awaits the same
 			// promise through `ensureOpen` when it actually needs the channel.
@@ -285,6 +297,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			activeSession = session;
 			activeRuntimeId = runtimeId;
 			opening = null;
+			clearConnectWatchdog();
 
 			await useConversationStore.getState().open(session, runtimeId);
 
@@ -308,25 +321,11 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		},
 
 		recoverExisting: async () => {
-			const { isTauriHost, listOpenSessions, listSessions } = await import("../../../bridge");
-			if (!isTauriHost) return false;
-			const ids = await listOpenSessions();
-			const sessionId = ids[0];
-			if (!sessionId) return false;
-			// The reload lost the working directory, and the runtime needs it to
-			// reopen this session later; the index on disk still knows it. An
-			// unreadable index must not cost the live stream, so it degrades to
-			// "no directory known" rather than failing the recovery.
-			const summaries = await listSessions().catch(() => []);
-			const summary = summaries.find((entry) => entry.id === sessionId);
-			const session: SessionRef = {
-				sessionId,
-				cwd: summary?.cwd ?? null,
-				title: summary?.title ?? null,
-			};
+			const session = await resolveOpenSession();
+			if (session === null) return false;
 			// Paint the transcript from disk first, then take the live stream
 			// back — the same two-step as `open`, minus the open.
-			await loadOfflineHistory(session, set);
+			await paintFromDisk(session);
 			await attachDirect(session);
 			return true;
 		},
@@ -379,6 +378,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		close: async () => {
 			activeController?.abort();
 			activeController = null;
+			clearConnectWatchdog();
 			const handle = activeHandle;
 			activeHandle = null;
 			activeSession = null;

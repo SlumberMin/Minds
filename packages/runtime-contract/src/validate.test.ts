@@ -7,6 +7,7 @@ import {
 	parseEventScript,
 	parseHostCommand,
 	parseRuntimeEvent,
+	parseSessionSnapshot,
 	parseUiAnswer,
 } from "./index";
 
@@ -140,6 +141,41 @@ describe("parseHostCommand", () => {
 		expect(() => parseUiAnswer({ kind: "form", requestId: "r1", data: { name: true } })).toThrow(
 			/data\.name/,
 		);
+	});
+});
+
+describe("parseSessionSnapshot", () => {
+	const snapshot = {
+		sessionId: "s1",
+		runtimeId: "omp",
+		status: "ready",
+		cursor: 4,
+		retainedFrom: 1,
+		cwd: "/repo",
+		title: null,
+		model: { provider: "provider", modelId: "model", modelName: "Model" },
+	};
+
+	it("accepts what the host reports", () => {
+		expect(parseSessionSnapshot(snapshot)).toEqual(snapshot);
+	});
+
+	it("rejects a status it does not know", () => {
+		expect(() => parseSessionSnapshot({ ...snapshot, status: "confused" })).toThrow(
+			/session snapshot\.status/,
+		);
+	});
+
+	it("rejects a cursor that is not a number", () => {
+		expect(() => parseSessionSnapshot({ ...snapshot, cursor: "4" })).toThrow(
+			/session snapshot\.cursor/,
+		);
+	});
+
+	it("rejects a model without a name", () => {
+		expect(() =>
+			parseSessionSnapshot({ ...snapshot, model: { provider: "p", modelId: "m" } }),
+		).toThrow(/session snapshot\.model\.modelName/);
 	});
 });
 

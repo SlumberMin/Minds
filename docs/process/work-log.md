@@ -1626,3 +1626,34 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 ### 门禁
 
 `bun run check:all` 全绿：vitest 44 文件 / 357 用例、design lint（0 violation、81/81 token、60 对对比度 0 失败）、arch 210 文件、Rust 72 + 4 + minds-desktop 26 用例、workspace 全量 clippy。
+
+
+## 2026-12-09：工单 #1 首个会话停在「正在连接」
+
+### 根因
+
+`bound` 是唯一把对话阶段推到 `ready` 的事件。只要这一帧在引擎先于 WebView 就绪、WebView 重载、或快速切换会话时错过，界面就永远等一个不会再来的事件——不报错、不可操作。宿主其实全知道（每个会话的 pump、绑定、模型都在它手里），但这些只往事件流里发，从不回答提问，发出去的批次也不留底。
+
+### 落地
+
+- 宿主 `session.rs` 新增 `SessionRecord`：状态（`starting` / `ready` / `failed` / `stopped`）、`cursor`、`cwd` / `title` / `model`，以及最近 256 个批次的日志；宿主自己的通知（`seq: 0`）不进日志、不推进游标。新增 `snapshot()` 与 `replay(after_seq)`，后者带 `complete` 如实报告缺口。
+- 新增命令 `session_snapshot` 与 `replay_session_batches`；契约层加 `parseSessionSnapshot`，IPC 边界逐字段校验（未知状态直接 `ContractViolation`）。
+- 桥接层 `reattach` 改为**先读快照再订阅**，句柄从 `snapshot.cursor` 起算；已交出的批次按 `seq` 丢弃，重放**只用于补洞**（实时流跳号时向宿主要中间批次），不重放渲染层可能已从会话文件画过的事件。
+- store 加连接看门狗：停在 `opening` 超过 10 秒就问宿主——已 `ready` 则按宿主状态恢复（cwd / 标题 / 模型一并取回），否则给出可重试的错误。看门狗按句柄身份生效，答案回来时再确认一次阶段，已切换的会话不会被旧状态污染。
+- 决策记录见 [ADR-0013](adr/0013-session-state-query-and-replay.md)。
+
+### 顺带收口
+
+`conversation-store.ts` 加完看门狗后 482 行，超出单文件 400 行的门禁。拆出两个内聚模块：`session-stream.ts`（批次消费、读会话文件、找宿主仍持有的会话）与 `connect-watchdog.ts`（计时器与快照含义）。store 只留「画什么」的判断，398 行。
+
+### 测试
+
+覆盖工单点名的三种情形：引擎先于 WebView 就绪（从未绑定 → 宿主状态恢复 / 宿主不持有 / 已启动未绑定三种结局）、重新连接（`session-already-open` → 按宿主快照接管；已停止的会话报失败）、快速切换（被替换会话的帧与看门狗不得进入新会话）。Rust 侧 8 个新单测覆盖记录、游标、淘汰缺口、宿主通知与关闭后不再报告状态。
+
+### 未验证
+
+工单第一条验收「在干净配置下完成向导后直接发送首条消息并得到回复」需要真实 MSI 与隔离配置，本会话无法执行，留给真机。
+
+### 门禁
+
+`bun run check` 全绿：vitest 44 文件 / 367 用例、design lint（0 violation、81/81 token、0 drift、60 对对比度 0 失败）、runtime-lock、arch 216 文件 0 违规；`check:rust`（fmt + clippy `-D warnings`）与 `test:rust` 全绿。

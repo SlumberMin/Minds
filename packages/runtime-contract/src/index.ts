@@ -10,3 +10,4 @@ export { parseRuntimeEvent, parseUsageReport } from "./validate-event";
 export { parseHostCommand, parseUiAnswer, parseUiRequest } from "./validate-interaction";
 export { ContractViolation } from "./validate-primitives";
 export { parseRuntimeDescriptor, parseRuntimeDescriptorList } from "./validate-runtime";
+export { parseSessionSnapshot } from "./validate-session";

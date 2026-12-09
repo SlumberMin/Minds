@@ -49,6 +49,35 @@ export interface SessionRef {
 	title: string | null;
 }
 
+/** How far a live session has got, as the transport reports it. */
+export type SessionStatus = "starting" | "ready" | "failed" | "stopped";
+
+export interface SessionModel {
+	provider: string;
+	modelId: string;
+	modelName: string;
+}
+
+/**
+ * What a transport knows about a session it holds, without asking the runtime.
+ *
+ * A session whose binding was broadcast before anything could listen has no
+ * event left to wait for; this is how the UI learns what actually happened
+ * instead of showing "connecting" forever.
+ */
+export interface SessionSnapshot {
+	sessionId: SessionId;
+	runtimeId: string;
+	status: SessionStatus;
+	/** Last batch sequence the transport emitted for this session. */
+	cursor: number;
+	/** Oldest sequence still replayable. */
+	retainedFrom: number;
+	cwd: string | null;
+	title: string | null;
+	model: SessionModel | null;
+}
+
 export type MessageRole = "user" | "assistant" | "system";
 
 /** Incremental patch applied to a single message. Ordering is guaranteed by the pump. */

@@ -28,6 +28,168 @@ pub type AdapterFactory =
 /// Where a batch goes. The Tauri layer implements this as an `emit`.
 pub type BatchSink = Arc<dyn Fn(EventBatch) + Send + Sync>;
 
+/// How many delivered batches a session keeps for replay.
+///
+/// A late listener only needs what it missed, and a bound keeps a long session
+/// from growing without limit. 256 batches is far more than the gap a reconnect
+/// or a slow listener can open.
+const RETAINED_BATCHES: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SessionStatus {
+    /// Opened, but the runtime has not reported a binding yet.
+    Starting,
+    Ready,
+    Failed,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionModel {
+    pub provider: String,
+    pub model_id: String,
+    pub model_name: String,
+}
+
+/// What the host knows about a live session without asking the runtime.
+///
+/// This is what makes a session that never delivered its binding diagnosable:
+/// the renderer can ask what the host thinks instead of waiting on an event
+/// that may already be gone.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSnapshot {
+    pub session_id: String,
+    pub runtime_id: String,
+    pub status: SessionStatus,
+    /// Last batch sequence the host emitted for this session.
+    pub cursor: u64,
+    /// Oldest sequence still replayable.
+    pub retained_from: u64,
+    pub cwd: Option<String>,
+    pub title: Option<String>,
+    pub model: Option<SessionModel>,
+}
+
+/// Batches a session delivered after a sequence, plus whether the log still
+/// covers everything in between.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionReplay {
+    pub batches: Vec<EventBatch>,
+    pub complete: bool,
+    pub cursor: u64,
+}
+
+/// What one session has delivered, kept so a late listener can catch up.
+#[derive(Debug)]
+struct SessionRecord {
+    runtime_id: String,
+    status: SessionStatus,
+    cursor: u64,
+    log: std::collections::VecDeque<EventBatch>,
+    cwd: Option<String>,
+    title: Option<String>,
+    model: Option<SessionModel>,
+}
+
+impl SessionRecord {
+    fn new(runtime_id: String) -> Self {
+        Self {
+            runtime_id,
+            status: SessionStatus::Starting,
+            cursor: 0,
+            log: std::collections::VecDeque::new(),
+            cwd: None,
+            title: None,
+            model: None,
+        }
+    }
+
+    fn observe(&mut self, batch: &EventBatch) {
+        if batch.seq > self.cursor {
+            self.cursor = batch.seq;
+        }
+        for event in &batch.events {
+            self.observe_event(event);
+        }
+        self.log.push_back(batch.clone());
+        while self.log.len() > RETAINED_BATCHES {
+            self.log.pop_front();
+        }
+    }
+
+    fn observe_event(&mut self, event: &RuntimeEvent) {
+        match event {
+            RuntimeEvent::Bound { session } => {
+                self.status = SessionStatus::Ready;
+                self.cwd = session.cwd.clone();
+                self.title = session.title.clone();
+            }
+            RuntimeEvent::ModelChanged {
+                provider,
+                model_id,
+                model_name,
+            } => {
+                self.model = Some(SessionModel {
+                    provider: provider.clone(),
+                    model_id: model_id.clone(),
+                    model_name: model_name.clone(),
+                });
+            }
+            RuntimeEvent::Stopped { .. } => self.status = SessionStatus::Stopped,
+            // The supervisor gives up with this notice; the session is over.
+            RuntimeEvent::Notice { notice }
+                if notice.code.as_deref() == Some("runtime.restart-failed") =>
+            {
+                self.status = SessionStatus::Failed;
+            }
+            _ => {}
+        }
+    }
+
+    /// The oldest numbered batch still in the log.
+    ///
+    /// Host notices are sent outside the pump's numbering (`seq` 0), so they
+    /// are skipped: a listener replaying from 0 has not missed them.
+    fn retained_from(&self) -> u64 {
+        self.log
+            .iter()
+            .map(|batch| batch.seq)
+            .filter(|seq| *seq > 0)
+            .min()
+            .unwrap_or(self.cursor + 1)
+    }
+
+    fn snapshot(&self, session_id: &str) -> SessionSnapshot {
+        SessionSnapshot {
+            session_id: session_id.to_string(),
+            runtime_id: self.runtime_id.clone(),
+            status: self.status,
+            cursor: self.cursor,
+            retained_from: self.retained_from(),
+            cwd: self.cwd.clone(),
+            title: self.title.clone(),
+            model: self.model.clone(),
+        }
+    }
+
+    fn replay(&self, after_seq: u64) -> SessionReplay {
+        SessionReplay {
+            batches: self
+                .log
+                .iter()
+                .filter(|batch| batch.seq > after_seq)
+                .cloned()
+                .collect(),
+            complete: after_seq + 1 >= self.retained_from(),
+            cursor: self.cursor,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionError {
     /// The session is already open.
@@ -76,6 +238,7 @@ enum Control {
 #[derive(Debug)]
 struct LiveSession {
     controls: Sender<Control>,
+    record: Arc<Mutex<SessionRecord>>,
 }
 
 /// Owns every open session. Cloneable handle over shared state.
@@ -188,10 +351,22 @@ impl SessionManager {
 
         let (control_tx, control_rx) = channel();
 
+        // Every batch is recorded on its way out, so a listener that arrives
+        // late — or a session that never delivered its binding — can be
+        // answered from the host's own view instead of waiting for an event
+        // that has already been broadcast.
+        let record = Arc::new(Mutex::new(SessionRecord::new(descriptor.id.clone())));
+        let recorder = Arc::clone(&record);
+        let recording_sink: BatchSink = Arc::new(move |batch: EventBatch| {
+            recorder.lock().expect("session record").observe(&batch);
+            sink(batch);
+        });
+
         inner.sessions.insert(
             session_id.clone(),
             LiveSession {
                 controls: control_tx,
+                record,
             },
         );
         drop(inner);
@@ -200,7 +375,14 @@ impl SessionManager {
         std::thread::Builder::new()
             .name(format!("session-{session_id}"))
             .spawn(move || {
-                pump_loop(events, &mut adapter, control_rx, sink, config, factory);
+                pump_loop(
+                    events,
+                    &mut adapter,
+                    control_rx,
+                    recording_sink,
+                    config,
+                    factory,
+                );
                 manager.forget(&session_id);
             })
             .map_err(|error| SessionError::Runtime(format!("spawn session thread: {error}")))?;
@@ -251,6 +433,23 @@ impl SessionManager {
     pub fn open_sessions(&self) -> Vec<String> {
         let inner = self.inner.lock().expect("session manager lock");
         inner.sessions.keys().cloned().collect()
+    }
+
+    /// What the host knows about an open session, without asking the runtime.
+    pub fn snapshot(&self, session_id: &str) -> Option<SessionSnapshot> {
+        let inner = self.inner.lock().expect("session manager lock");
+        let session = inner.sessions.get(session_id)?;
+        let record = session.record.lock().expect("session record");
+        Some(record.snapshot(session_id))
+    }
+
+    /// Batches this session delivered after `after_seq`, for a listener that
+    /// missed them. `None` when the host holds no such session.
+    pub fn replay(&self, session_id: &str, after_seq: u64) -> Option<SessionReplay> {
+        let inner = self.inner.lock().expect("session manager lock");
+        let session = inner.sessions.get(session_id)?;
+        let record = session.record.lock().expect("session record");
+        Some(record.replay(after_seq))
     }
 
     fn forget(&self, session_id: &str) {
@@ -692,6 +891,180 @@ mod tests {
                 }
                 Err(other) => panic!("unexpected error: {other:?}"),
             }
+        }
+    }
+
+    fn numbered(seq: u64, events: Vec<RuntimeEvent>) -> EventBatch {
+        EventBatch { seq, events }
+    }
+
+    #[test]
+    fn a_record_keeps_the_binding_model_and_cursor() {
+        let mut record = SessionRecord::new("omp".into());
+        record.observe(&numbered(
+            1,
+            vec![RuntimeEvent::Bound {
+                session: minds_runtime::domain::SessionRef {
+                    session_id: "s1".into(),
+                    cwd: Some("/repo".into()),
+                    title: Some("任务".into()),
+                },
+            }],
+        ));
+        record.observe(&numbered(
+            2,
+            vec![RuntimeEvent::ModelChanged {
+                provider: "provider".into(),
+                model_id: "model".into(),
+                model_name: "Model".into(),
+            }],
+        ));
+
+        let snapshot = record.snapshot("s1");
+        assert_eq!(snapshot.status, SessionStatus::Ready);
+        assert_eq!(snapshot.runtime_id, "omp");
+        assert_eq!(snapshot.cursor, 2);
+        assert_eq!(snapshot.retained_from, 1);
+        assert_eq!(snapshot.cwd.as_deref(), Some("/repo"));
+        assert_eq!(snapshot.title.as_deref(), Some("任务"));
+        assert_eq!(
+            snapshot.model.as_ref().map(|model| model.model_id.as_str()),
+            Some("model")
+        );
+    }
+
+    #[test]
+    fn a_record_replays_only_what_came_after_the_cursor() {
+        let mut record = SessionRecord::new("omp".into());
+        for seq in 1..=3 {
+            record.observe(&numbered(seq, vec![RuntimeEvent::SessionSettled]));
+        }
+
+        let replay = record.replay(1);
+        assert!(replay.complete, "nothing between 1 and the log was evicted");
+        assert_eq!(
+            replay
+                .batches
+                .iter()
+                .map(|batch| batch.seq)
+                .collect::<Vec<_>>(),
+            vec![2, 3]
+        );
+        assert_eq!(replay.cursor, 3);
+        assert!(
+            record.replay(3).batches.is_empty(),
+            "nothing after the head"
+        );
+    }
+
+    #[test]
+    fn a_record_reports_a_gap_once_old_batches_are_evicted() {
+        let mut record = SessionRecord::new("omp".into());
+        for seq in 1..=(RETAINED_BATCHES as u64 + 2) {
+            record.observe(&numbered(seq, vec![RuntimeEvent::SessionSettled]));
+        }
+
+        let replay = record.replay(0);
+        assert!(!replay.complete, "the first batches are gone");
+        assert_eq!(replay.batches.len(), RETAINED_BATCHES);
+        assert_eq!(replay.batches.first().map(|batch| batch.seq), Some(3));
+        assert!(record.replay(2).complete, "the log still covers 3 onwards");
+    }
+
+    #[test]
+    fn a_record_ignores_unnumbered_host_notices() {
+        let mut record = SessionRecord::new("omp".into());
+        record.observe(&numbered(
+            0,
+            vec![RuntimeEvent::Notice {
+                notice: minds_runtime::domain::Notice {
+                    level: minds_runtime::domain::NoticeLevel::Warning,
+                    message: "restarting".into(),
+                    code: Some("runtime.restart".into()),
+                },
+            }],
+        ));
+        record.observe(&numbered(1, vec![RuntimeEvent::SessionSettled]));
+
+        assert_eq!(record.snapshot("s1").retained_from, 1);
+        assert_eq!(record.cursor, 1, "an unnumbered batch is not a cursor");
+        assert!(record.replay(0).batches.iter().all(|batch| batch.seq > 0));
+    }
+
+    #[test]
+    fn a_record_marks_a_session_failed_when_the_supervisor_gives_up() {
+        let mut record = SessionRecord::new("omp".into());
+        record.observe(&numbered(
+            1,
+            vec![RuntimeEvent::Notice {
+                notice: minds_runtime::domain::Notice {
+                    level: minds_runtime::domain::NoticeLevel::Error,
+                    message: "gave up".into(),
+                    code: Some("runtime.restart-failed".into()),
+                },
+            }],
+        ));
+        assert_eq!(record.snapshot("s1").status, SessionStatus::Failed);
+    }
+
+    #[test]
+    fn an_open_session_reports_its_binding_and_can_be_replayed() {
+        let manager = SessionManager::new();
+        let (sink, batches) = collector();
+        manager
+            .open(
+                "s1".into(),
+                synthetic_factory(),
+                sink,
+                PumpConfig::default(),
+            )
+            .expect("open");
+        wait_for_event(&batches, |event| {
+            matches!(event, RuntimeEvent::ModelChanged { .. })
+        });
+
+        let snapshot = manager.snapshot("s1").expect("the session is open");
+        assert_eq!(snapshot.status, SessionStatus::Ready);
+        assert_eq!(snapshot.cwd.as_deref(), Some("/projects/demo"));
+        assert!(snapshot.cursor >= 1);
+        assert!(snapshot.retained_from <= snapshot.cursor);
+
+        let replay = manager.replay("s1", 0).expect("the session is open");
+        assert!(replay.complete);
+        assert!(!replay.batches.is_empty());
+        manager.close("s1").expect("close");
+    }
+
+    #[test]
+    fn an_unknown_session_has_neither_state_nor_replay() {
+        let manager = SessionManager::new();
+        assert!(manager.snapshot("nope").is_none());
+        assert!(manager.replay("nope", 0).is_none());
+    }
+
+    #[test]
+    fn a_closed_session_stops_reporting_state() {
+        let manager = SessionManager::new();
+        let (sink, _) = collector();
+        manager
+            .open(
+                "s1".into(),
+                synthetic_factory(),
+                sink,
+                PumpConfig::default(),
+            )
+            .expect("open");
+        assert!(manager.snapshot("s1").is_some());
+        manager.close("s1").expect("close");
+
+        // The worker thread releases the slot asynchronously.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while manager.snapshot("s1").is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the record outlived the session"
+            );
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }
