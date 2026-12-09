@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { isTauriHost } from "../../../bridge";
 import { DiffView } from "./diff-view";
 import { MonacoViewer } from "./monaco-viewer";
@@ -22,6 +23,10 @@ interface ArtifactPaneProps {
  * preview it is disabled and says why instead of failing on click.
  */
 export function ArtifactPane({ workspaceId, path, kind, onKindChange }: ArtifactPaneProps) {
+	const [terminalOpened, setTerminalOpened] = useState(false);
+	useEffect(() => {
+		if (kind === "terminal") setTerminalOpened(true);
+	}, [kind]);
 	return (
 		<section
 			aria-label="产物"
@@ -56,11 +61,19 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 				</p>
 			)}
 
-			<div className="min-h-0 flex-1">
+			{/* The editor and the terminal stay mounted once opened: switching tabs
+			    must not drop an unsaved buffer or kill the shell (handoff §25.1). */}
+			<div className={kind === "file" ? "min-h-0 flex-1" : "hidden"}>
+				<MonacoViewer workspaceId={workspaceId} path={path} />
+			</div>
+			{terminalOpened && isTauriHost && (
+				<div className={kind === "terminal" ? "min-h-0 flex-1" : "hidden"}>
+					<TerminalPane workspaceId={workspaceId} />
+				</div>
+			)}
+			<div className={kind === "file" ? "hidden" : "min-h-0 flex-1"}>
 				{kind === "terminal" ? (
-					isTauriHost ? (
-						<TerminalPane workspaceId={workspaceId} />
-					) : (
+					isTauriHost ? null : (
 						<p className="m-auto px-4 py-6 text-center text-2xs text-muted-foreground">
 							浏览器预览没有终端。
 						</p>
@@ -73,9 +86,7 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 					) : (
 						<DiffView workspaceId={workspaceId} path={path} />
 					)
-				) : (
-					<MonacoViewer workspaceId={workspaceId} path={path} />
-				)}
+				) : null}
 			</div>
 		</section>
 	);

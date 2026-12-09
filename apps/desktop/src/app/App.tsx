@@ -131,6 +131,10 @@ export function App() {
 	const pendingRequests = useConversationStore((state) => state.pendingRequests);
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [view, setView] = useState<View>("conversation");
+	const [workspaceVisited, setWorkspaceVisited] = useState(false);
+	useEffect(() => {
+		if (view === "workspace") setWorkspaceVisited(true);
+	}, [view]);
 	// Two ways to read the sidebar: the list of sessions, or the current one's
 	// branches. The tree only makes sense for the session that is open.
 	const [sidebarMode, setSidebarMode] = useState<SidebarMode>("list");
@@ -284,19 +288,25 @@ export function App() {
 						<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
 							<SetupShell />
 						</main>
-					) : view === "workspace" ? (
-						<ViewBoundary title="工作区加载失败。">
-							<Suspense
-								fallback={
-									<div className="flex flex-1 items-center justify-center" aria-busy="true">
-										<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
-									</div>
-								}
-							>
-								<WorkspaceView />
-							</Suspense>
-						</ViewBoundary>
-					) : view === "settings" ? (
+					) : null}
+					{/* Kept mounted once visited, so open files, buffers and the terminal
+					    survive a trip to the transcript or settings (handoff §25.1). */}
+					{completed && workspaceVisited && (
+						<div className={view === "workspace" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
+							<ViewBoundary title="工作区加载失败。">
+								<Suspense
+									fallback={
+										<div className="flex flex-1 items-center justify-center" aria-busy="true">
+											<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
+										</div>
+									}
+								>
+									<WorkspaceView />
+								</Suspense>
+							</ViewBoundary>
+						</div>
+					)}
+					{!completed || view === "workspace" ? null : view === "settings" ? (
 						<ViewBoundary title="设置加载失败。">
 							<Suspense
 								fallback={
