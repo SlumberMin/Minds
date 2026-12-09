@@ -133,3 +133,61 @@
 		transition: none;
 	}
 }
+
+/* --- Reference-grade liquid glass (2026-12-09, after the user's reference) ---
+   Three things the reference does that a uniform blur does not:
+   1. transmission is stronger at the lower edge than the centre, so the room
+      behind shows through where it does not compete with text;
+   2. a lit top edge and a dark bottom edge, with a soft highlight that
+      follows the corner radius;
+   3. content cards are darker solid tiles with a 1px specular rim, not glass.
+   All values come from tokens; reduced transparency / more contrast keep the
+   solid fallbacks above. */
+:root:not([data-glass="classic"]) :is(.glass-modal, .glass-float)::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: inherit;
+	pointer-events: none;
+	background:
+		radial-gradient(120% 60% at 50% 110%, var(--tint-soft), transparent 70%),
+		linear-gradient(to top, oklch(100% 0 0 / 0.05), transparent 35%);
+	box-shadow:
+		inset 0 1px 0 var(--glass-edge-bright),
+		inset 0 0 0 1px var(--glass-edge),
+		inset 0 -1px 0 var(--glass-edge-dark);
+}
+:root:not([data-glass="classic"]) .glass-modal {
+	box-shadow:
+		0 1px 2px var(--glass-shadow),
+		0 30px 80px var(--glass-shadow);
+}
+
+.glass-card {
+	position: relative;
+	background: color-mix(in oklab, var(--mat-standard-surface) 92%, var(--foreground) 0%);
+	border: 1px solid var(--mat-standard-border);
+	box-shadow:
+		inset 0 1px 0 var(--glass-edge-bright),
+		0 1px 2px var(--mat-standard-shadow),
+		0 10px 28px color-mix(in oklab, var(--mat-standard-shadow) 60%, transparent);
+}
+.glass-stat {
+	font-size: 22px;
+	font-weight: 680;
+	letter-spacing: -0.03em;
+	font-variant-numeric: tabular-nums;
+	line-height: 1.1;
+}
+.glass-label {
+	font-size: 11px;
+	letter-spacing: 0.04em;
+	color: var(--muted-foreground);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+	:is(.glass-modal, .glass-float)::after {
+		display: none;
+	}
+}

@@ -76,7 +76,7 @@ export function UsagePanel({
 }: UsagePanelProps) {
 	if (usage.turns === 0) {
 		return (
-			<section aria-label="用量" className="rounded-xl border border-border bg-card p-3">
+			<section aria-label="用量" className="glass-card rounded-2xl p-3.5">
 				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">用量</h2>
 				<p className="mt-1.5 text-2xs text-muted-foreground">完成第一轮对话后显示。</p>
 			</section>
@@ -89,7 +89,7 @@ export function UsagePanel({
 	const contextPercent = context ? Math.min(100, Math.max(0, context.percent)) : 0;
 
 	return (
-		<section aria-label="用量" className="rounded-xl border border-border bg-card p-3">
+		<section aria-label="用量" className="glass-card rounded-2xl p-3.5">
 			<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">用量</h2>
 
 			<dl className="mt-2 space-y-1">
@@ -121,7 +121,7 @@ export function UsagePanel({
 					aria-label={`上下文窗口占用 ${Math.round(contextPercent)}%`}
 				>
 					<div
-						className="h-full bg-muted-foreground/60"
+						className="h-full rounded-full bg-primary"
 						style={{ width: `${contextPercent}%` }}
 						title={`已用 ${formatTokens(context.tokens)} / 窗口 ${formatTokens(context.contextWindow)}`}
 					/>
@@ -178,8 +178,8 @@ export function UsagePanel({
 function Anchor({ label, value, title }: { label: string; value: string; title: string }) {
 	return (
 		<div className="flex items-baseline justify-between gap-2">
-			<dt className="text-2xs text-muted-foreground">{label}</dt>
-			<dd className="font-mono text-sm" title={title}>
+			<dt className="glass-label">{label}</dt>
+			<dd className="glass-stat" title={title}>
 				{value}
 			</dd>
 		</div>
