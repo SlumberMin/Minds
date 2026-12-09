@@ -50,7 +50,7 @@ export function CustomProviderForm() {
 					.map((m) => m.trim())
 					.filter(Boolean),
 			});
-			setMessage({ ok: true, text: "已写入 models.yml。新会话即可选用这些模型。" });
+			setMessage({ ok: true, text: "已写入 AI 引擎的模型配置。新会话即可选用这些模型。" });
 			setApiKey("");
 		} catch (error) {
 			setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
@@ -112,7 +112,7 @@ export function CustomProviderForm() {
 				/>
 			</label>
 			<p className="text-2xs text-muted-foreground">
-				密钥写入 OMP 的 models.yml（与 OMP 自己的做法一致），Minds 不另存。填环境变量名更安全。
+				密钥写入 AI 引擎自己的模型配置（与引擎的做法一致），Minds 不另存。填环境变量名更安全。
 			</p>
 			{message && (
 				<p
