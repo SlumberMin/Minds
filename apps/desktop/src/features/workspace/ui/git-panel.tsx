@@ -1,6 +1,7 @@
 import { Button } from "@minds/ui";
 import { useEffect, useState } from "react";
 import type { GitFileChange, RepositoryState } from "../../../bridge";
+import { BranchSwitcher } from "./branch-switcher";
 
 /** The two letters a file's state reads as, in one place. */
 export function changeLabel(change: GitFileChange): string {
@@ -66,6 +67,8 @@ interface GitPanelProps {
 	onCommit?: (message: string) => Promise<string>;
 	/** Discard unstaged edits; the host snapshots each file first. */
 	onDiscard?: (paths: string[]) => Promise<void>;
+	listBranches?: () => Promise<string[]>;
+	onSwitchBranch?: (branch: string) => Promise<void>;
 }
 
 type Phase =
@@ -91,6 +94,8 @@ export function GitPanel({
 	onUnstage,
 	onCommit,
 	onDiscard,
+	listBranches,
+	onSwitchBranch,
 }: GitPanelProps) {
 	const [phase, setPhase] = useState<Phase>({ state: "loading" });
 	const [message, setMessage] = useState("");
@@ -193,6 +198,13 @@ export function GitPanel({
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-2 border-b border-border px-3 py-2">
 				<span className="truncate text-2xs font-medium">{branchSummary(repository)}</span>
+				{listBranches && onSwitchBranch && (
+					<BranchSwitcher
+						current={repository.branch}
+						listBranches={listBranches}
+						onSwitch={(branch) => mutate(() => onSwitchBranch(branch))}
+					/>
+				)}
 				{repository.stashCount > 0 && (
 					<span className="shrink-0 text-2xs text-muted-foreground">
 						stash {repository.stashCount}

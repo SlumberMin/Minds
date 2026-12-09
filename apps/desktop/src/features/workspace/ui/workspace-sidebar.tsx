@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+	gitBranches,
 	gitCommit,
 	gitDiscard,
 	gitStage,
+	gitSwitchBranch,
 	gitUnstage,
 	isTauriHost,
 	type WorkspaceDto,
@@ -42,6 +44,7 @@ export function WorkspaceSidebar({
 		void load(workspace.id).catch(() => undefined);
 	}, [load, workspace.id]);
 
+	const listBranches = useCallback(() => gitBranches(workspace.id), [workspace.id]);
 	const changeLabels = useMemo(() => {
 		const labels = new Map<string, string>();
 		for (const change of changes ?? []) labels.set(change.path, changeLabel(change));
@@ -87,6 +90,10 @@ export function WorkspaceSidebar({
 						onUnstage={isTauriHost ? (paths) => gitUnstage(workspace.id, paths) : undefined}
 						onCommit={isTauriHost ? (message) => gitCommit(workspace.id, message) : undefined}
 						onDiscard={isTauriHost ? (paths) => gitDiscard(workspace.id, paths) : undefined}
+						listBranches={isTauriHost ? listBranches : undefined}
+						onSwitchBranch={
+							isTauriHost ? (branch) => gitSwitchBranch(workspace.id, branch) : undefined
+						}
 					/>
 				) : (
 					<FileTree

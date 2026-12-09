@@ -560,6 +560,30 @@ pub fn discard(directory: &Path, paths: &[String]) -> Result<(), GitError> {
     run(directory, &args).map(|_| ())
 }
 
+/// Local branch names, current first is not guaranteed; sorted by git.
+pub fn branches(directory: &Path) -> Result<Vec<String>, GitError> {
+    let raw = run(directory, &["branch", "--format=%(refname:short)"])?;
+    Ok(raw
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Switch to an existing local branch. Refused while the worktree has changes:
+/// `git switch` would either carry them over silently or fail half-way, and
+/// neither should happen behind a button.
+pub fn switch_branch(directory: &Path, branch: &str) -> Result<(), GitError> {
+    if branch.starts_with('-') || !branches(directory)?.iter().any(|name| name == branch) {
+        return Err(GitError::Command("没有这个本地分支".into()));
+    }
+    if !status(directory)?.changes.is_empty() {
+        return Err(GitError::Command("有未提交的改动，先提交或放弃再切换分支".into()));
+    }
+    run(directory, &["switch", branch]).map(|_| ())
+}
+
 /// Commit the staged changes with the given message.
 ///
 /// Returns `"<short-hash> <subject>"` of the new commit — the one line the UI

@@ -126,6 +126,27 @@ pub fn git_status(
     Ok(Some(minds_git::status(&root)?))
 }
 
+/// Local branches of the repository behind a workspace.
+#[tauri::command]
+pub fn git_branches(
+    workspaces: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+) -> Result<Vec<String>, GitRpcError> {
+    let root = workspace_root(&workspaces, &workspace_id)?;
+    Ok(minds_git::branches(&root)?)
+}
+
+/// Switch to an existing local branch; refused with uncommitted changes.
+#[tauri::command]
+pub fn git_switch_branch(
+    workspaces: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    branch: String,
+) -> Result<(), GitRpcError> {
+    let root = workspace_root(&workspaces, &workspace_id)?;
+    minds_git::switch_branch(&root, &branch).map_err(GitRpcError::from)
+}
+
 /// Worktrees of the repository behind a workspace.
 #[tauri::command]
 pub fn git_worktrees(

@@ -41,11 +41,13 @@ export {
 export {
 	type GitFileChange,
 	type GitWorktree,
+	gitBranches,
 	gitCommit,
 	gitDiff,
 	gitDiscard,
 	gitStage,
 	gitStatus,
+	gitSwitchBranch,
 	gitUnstage,
 	gitWorktrees,
 	type RepositoryState,

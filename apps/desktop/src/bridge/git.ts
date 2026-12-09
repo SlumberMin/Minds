@@ -206,3 +206,25 @@ export async function gitDiscard(workspaceId: string, paths: string[]): Promise<
 		throw toError(error);
 	}
 }
+
+export async function gitBranches(workspaceId: string): Promise<string[]> {
+	let raw: unknown;
+	try {
+		raw = await invoke<unknown>("git_branches", { workspaceId });
+	} catch (error) {
+		throw toError(error);
+	}
+	if (!Array.isArray(raw) || !raw.every((name) => typeof name === "string")) {
+		throw new Error("git branches: expected a list of names");
+	}
+	return raw;
+}
+
+/** Switch to an existing local branch; the host refuses with uncommitted changes. */
+export async function gitSwitchBranch(workspaceId: string, branch: string): Promise<void> {
+	try {
+		await invoke("git_switch_branch", { workspaceId, branch });
+	} catch (error) {
+		throw toError(error);
+	}
+}

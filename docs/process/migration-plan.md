@@ -125,18 +125,18 @@ reference link、setext 标题；公式只作为等宽源码展示，不做排�
 
 ## 5. Phase 3 · 工作台
 
-| #    | 任务                                                                     | 来源                                              |
-| ---- | ------------------------------------------------------------------------ | ------------------------------------------------- |
-| 3.1  | ✅ 工作区注册表（无路径 read model）                                     | 借鉴 OMP Studio `workspace-registry.ts`           |
-| 3.2  | ✅ 文件树与文件查看                                                      | 新写                                              |
-| 3.3  | ✅ Monaco Editor（可编辑 + 保存；差异按 git 统一格式展示，见 diff-view） | 目标栈                                            |
-| 3.4  | ✅ 终端：xterm.js + Rust PTY                                             | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
-| 3.5  | ✅ Git 暂存/取消暂存/提交/放弃改动（先快照，可恢复；分支切换待做）       | OMP `omp worktree`；参考 OMP Studio `git-service` |
-| 3.6  | ✅ Tauri 窗口材质（Mica 实测）+ Glass 降级                               | 目标栈；对应风险 C3                               |
-| 3.7  | ✅ 文件级 checkpoint / undo                                              | [07](../research/07-mechanisms-to-adopt.md) D1    |
-| 3.8  | 人设与记忆分层（SOUL / IDENTITY / USER / MEMORY）                        | [07](../research/07-mechanisms-to-adopt.md) F4    |
-| 3.9  | 场景入口（按场景切换人设与工具集）                                       | [07](../research/07-mechanisms-to-adopt.md) F5    |
-| 3.10 | 工具共享宿主（JS/命令执行面 + 领域 bridge）                              | [07](../research/07-mechanisms-to-adopt.md) F2    |
+| #    | 任务                                                                            | 来源                                              |
+| ---- | ------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 3.1  | ✅ 工作区注册表（无路径 read model）                                            | 借鉴 OMP Studio `workspace-registry.ts`           |
+| 3.2  | ✅ 文件树与文件查看                                                             | 新写                                              |
+| 3.3  | ✅ Monaco Editor（可编辑 + 保存；差异按 git 统一格式展示，见 diff-view）        | 目标栈                                            |
+| 3.4  | ✅ 终端：xterm.js + Rust PTY                                                    | 目标栈；进程树收敛参考 `windows-job-object.ts`    |
+| 3.5  | ✅ Git 暂存/取消暂存/提交/放弃改动（先快照可恢复）/切换本地分支（有改动时拒绝） | OMP `omp worktree`；参考 OMP Studio `git-service` |
+| 3.6  | ✅ Tauri 窗口材质（Mica 实测）+ Glass 降级                                      | 目标栈；对应风险 C3                               |
+| 3.7  | ✅ 文件级 checkpoint / undo                                                     | [07](../research/07-mechanisms-to-adopt.md) D1    |
+| 3.8  | 人设与记忆分层（SOUL / IDENTITY / USER / MEMORY）                               | [07](../research/07-mechanisms-to-adopt.md) F4    |
+| 3.9  | 场景入口（按场景切换人设与工具集）                                              | [07](../research/07-mechanisms-to-adopt.md) F5    |
+| 3.10 | 工具共享宿主（JS/命令执行面 + 领域 bridge）                                     | [07](../research/07-mechanisms-to-adopt.md) F2    |
 
 ## 6. Phase 4 · 管理面
 

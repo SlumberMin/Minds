@@ -1696,3 +1696,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 测试：真实 git 录入测试 1 例（含 Windows `core.autocrlf` 换行容差）。
 - GitHub 工单 #1–#10 已全部关闭，真机验收项保留在各自「未验证」。
 - 门禁：`bun run check`（379 用例、design 0、arch 0）、`check:rust`、`live_write` 4 例通过。
+
+## 2026-12-09：计划 3.5 切换本地分支
+
+- 宿主：`minds_git::branches` / `switch_branch`；只接受已存在的本地分支名（拒绝以 `-` 开头的参数注入），工作区有任何改动时拒绝切换并说明原因。命令 `git_branches` / `git_switch_branch`。
+- 渲染层：新增 `branch-switcher.tsx`（少于两个分支时不显示），挂在 Git 面板分支行；宿主拒绝原因原样显示。3.5 至此完成。
+- 测试：真实 git 录入测试 1 例（脏树拒绝、清理后切换、拒绝 `--orphan`）。
+- 门禁：`bun run check`（379 用例、design 0、arch 0）、`check:rust`、`live_write` 5 例通过。
