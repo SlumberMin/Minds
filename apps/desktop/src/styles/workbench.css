@@ -330,9 +330,6 @@
 	background: color-mix(in oklab, var(--sidebar) var(--mat-liquid-opacity-nav), transparent);
 	backdrop-filter: saturate(var(--mat-liquid-saturation));
 }
-.has-window-material.has-window-material .workbench-toolbar {
-	background: color-mix(in oklab, var(--background) 88%, transparent);
-}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
 	.has-window-material .workbench-sidebar,
 	.has-window-material .workbench-toolbar {
@@ -403,6 +400,8 @@
    3. The start page arrives in a short stagger.
    All opt out under reduced transparency / motion. */
 .workbench-shell .workbench-toolbar {
+	/* One rule for the bar: frosted over content, a touch more opaque over
+	   Mica so the wallpaper tint never fights the title text. */
 	background: color-mix(in oklab, var(--background) 78%, transparent);
 	backdrop-filter: blur(20px) saturate(1.6);
 	border-bottom-color: color-mix(in oklab, var(--border) 70%, transparent);
