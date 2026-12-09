@@ -111,7 +111,8 @@ describe("UsagePanel rendering", () => {
 		expect(html).toContain("1.2M");
 		expect(html).toContain("成本");
 		expect(html).toContain("$0.84");
-		expect(html).toContain("text-sm");
+		// The anchors use the large stat style (liquid-glass.md §7).
+		expect(html).toContain("glass-stat");
 	});
 
 	it("warns about a full context window only when the runtime reported one", () => {
