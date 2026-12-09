@@ -1,5 +1,6 @@
 import type { ApprovalMode, DetectedRuntime, WizardState } from "../model/wizard-state";
 import { requiresExtraConfirmation } from "../model/wizard-state";
+import { InstallCommandBlock } from "./install-command-block";
 import { WizardButton, WizardFrame } from "./wizard-frame";
 
 const TOTAL_STEPS = 4;
@@ -11,6 +12,7 @@ interface WizardStepProps {
 	installCommandFor: (platform: "windows" | "unix") => string;
 	onRetryDetection: () => void;
 	onBeginDownload: () => void;
+	onAcceptInstalled: () => void;
 	onCopyCommand: (command: string) => void;
 	onProviderContinue: (configured: boolean) => void;
 	onChooseMode: (mode: ApprovalMode) => void;
@@ -75,18 +77,44 @@ function StepBody({ state, ...props }: WizardStepProps) {
 						</WizardButton>
 					</div>
 
-					<div className="mt-5 rounded-lg border border-border p-3">
-						<div className="text-2xs text-muted-foreground">或手动运行</div>
-						<pre className="mt-1.5 overflow-x-auto font-mono text-2xs">
-							{props.installCommandFor(props.platform)}
-						</pre>
-						<button
-							type="button"
-							className="mt-2 rounded-md border border-border px-2.5 py-1 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							onClick={() => props.onCopyCommand(props.installCommandFor(props.platform))}
-						>
-							复制命令
-						</button>
+					<InstallCommandBlock
+						command={props.installCommandFor(props.platform)}
+						onCopy={props.onCopyCommand}
+					/>
+				</WizardFrame>
+			);
+
+		case "version-mismatch":
+			return (
+				<WizardFrame
+					step={1}
+					total={TOTAL_STEPS}
+					title="AI 引擎版本不匹配"
+					description={`本机的 AI 引擎是 ${state.detected?.version ? `v${state.detected.version}` : "未知版本"}，这个版本的 Minds 需要 v${state.detected?.expected ?? "?"}。可以下载匹配的版本，它不会覆盖你自己安装的那份。`}
+					onBack={props.onBack}
+				>
+					{state.detected && <DetectedSummary runtime={state.detected} />}
+					<div className="mt-5 flex flex-wrap gap-2">
+						<WizardButton onClick={props.onBeginDownload}>下载匹配的版本</WizardButton>
+						<WizardButton variant="secondary" onClick={props.onRetryDetection}>
+							我已经换好了，重新检测
+						</WizardButton>
+					</div>
+				</WizardFrame>
+			);
+
+		case "installed":
+			return (
+				<WizardFrame
+					step={1}
+					total={TOTAL_STEPS}
+					title="AI 引擎已安装"
+					description="下载并校验通过，已经可以使用，不需要重启 Minds。"
+					onBack={props.onBack}
+				>
+					{state.detected && <DetectedSummary runtime={state.detected} />}
+					<div className="mt-6">
+						<WizardButton onClick={props.onAcceptInstalled}>继续</WizardButton>
 					</div>
 				</WizardFrame>
 			);
@@ -144,6 +172,15 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					onBack={props.onBack}
 				>
 					{state.detected && <DetectedSummary runtime={state.detected} />}
+					{state.detected && state.detected.models > 0 ? (
+						<p className="mt-4 text-sm leading-relaxed">
+							AI 引擎里已有 {state.detected.models} 个可用模型。
+						</p>
+					) : (
+						<p role="alert" className="mt-4 text-sm leading-relaxed text-destructive">
+							AI 引擎还没有连上任何模型，对话会失败。
+						</p>
+					)}
 					<p className="mt-4 text-sm leading-relaxed">
 						请在终端运行{" "}
 						<code className="rounded bg-code px-1.5 py-0.5 font-mono text-2xs">omp setup</code>{" "}
@@ -151,6 +188,9 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					</p>
 					<div className="mt-6 flex flex-wrap gap-2">
 						<WizardButton onClick={() => props.onProviderContinue(true)}>已经配置好了</WizardButton>
+						<WizardButton variant="secondary" onClick={props.onRetryDetection}>
+							重新检查模型
+						</WizardButton>
 						<WizardButton variant="secondary" onClick={() => props.onProviderContinue(false)}>
 							稍后在设置里配置
 						</WizardButton>

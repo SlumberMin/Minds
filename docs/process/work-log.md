@@ -1627,7 +1627,6 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 `bun run check:all` 全绿：vitest 44 文件 / 357 用例、design lint（0 violation、81/81 token、60 对对比度 0 失败）、arch 210 文件、Rust 72 + 4 + minds-desktop 26 用例、workspace 全量 clippy。
 
-
 ## 2026-12-09：工单 #1 首个会话停在「正在连接」
 
 ### 根因

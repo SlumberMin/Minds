@@ -101,8 +101,10 @@ pub struct RuntimeInfo {
 /// host asks at least three times on a cold start (status dot, runtime list,
 /// session factory), and without a cache that is most of the "connecting…" wait.
 /// An explicit override is still honoured on every call.
+///
+/// `invalidate` drops the cache, so a runtime installed while the app is
+/// running can be found without restarting it.
 pub fn locate() -> Option<RuntimeInfo> {
-    static CACHE: std::sync::OnceLock<Option<RuntimeInfo>> = std::sync::OnceLock::new();
     if let Some(explicit) = std::env::var_os(OVERRIDE_ENV_VAR) {
         let path = PathBuf::from(explicit);
         return if path.is_file() {
@@ -118,9 +120,45 @@ pub fn locate() -> Option<RuntimeInfo> {
     {
         return Some(info);
     }
-    CACHE
-        .get_or_init(|| locate_with(None, &candidate_paths()))
-        .clone()
+    cached()
+}
+
+/// Forget what discovery concluded, so the next `locate` scans again.
+///
+/// The answer is cached for speed, which is wrong the moment the machine
+/// changes underneath the app: a runtime installed by hand, or removed, must be
+/// visible to a re-detect without a restart.
+pub fn invalidate() {
+    if let Ok(mut memo) = CACHE.lock() {
+        memo.invalidate();
+    }
+}
+
+/// Discovery's memo, as a value so its behaviour can be tested without
+/// touching the process-wide environment.
+#[derive(Default)]
+struct Memo {
+    value: Option<Option<RuntimeInfo>>,
+}
+
+impl Memo {
+    fn get_or_scan(&mut self, scan: impl FnOnce() -> Option<RuntimeInfo>) -> Option<RuntimeInfo> {
+        if self.value.is_none() {
+            self.value = Some(scan());
+        }
+        self.value.clone().flatten()
+    }
+
+    fn invalidate(&mut self) {
+        self.value = None;
+    }
+}
+
+static CACHE: std::sync::Mutex<Memo> = std::sync::Mutex::new(Memo { value: None });
+
+fn cached() -> Option<RuntimeInfo> {
+    let mut memo = CACHE.lock().ok()?;
+    memo.get_or_scan(|| locate_with(None, &candidate_paths()))
 }
 
 /// Pure core of discovery over injected candidates (unit-testable).
@@ -379,5 +417,23 @@ mod tests {
             ),
         ];
         assert!(locate_with(None, &candidates).is_none());
+    }
+
+    #[test]
+    fn a_memo_answers_once_until_it_is_invalidated() {
+        let scans = std::cell::Cell::new(0);
+        let mut memo = Memo::default();
+        let scan = || {
+            scans.set(scans.get() + 1);
+            None
+        };
+
+        assert!(memo.get_or_scan(scan).is_none());
+        assert!(memo.get_or_scan(scan).is_none());
+        assert_eq!(scans.get(), 1, "a cached answer must not probe again");
+
+        memo.invalidate();
+        assert!(memo.get_or_scan(scan).is_none());
+        assert_eq!(scans.get(), 2, "a re-detect must scan the machine again");
     }
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	acceptInstalled,
 	beginObtaining,
 	beginVerifying,
 	canGoBack,
@@ -17,10 +18,17 @@ import {
 	retry,
 	stepOrdinal,
 	verificationPassed,
+	versionMismatch,
 	type WizardState,
 } from "./wizard-state";
 
-const RUNTIME = { version: "19.4.6", source: "system-path", path: "/usr/local/bin/omp" };
+const RUNTIME = {
+	version: "19.4.6",
+	source: "system-path",
+	path: "/usr/local/bin/omp",
+	models: 2,
+	expected: "19.4.6",
+};
 
 describe("wizard state machine", () => {
 	it("starts by detecting and asks for a detection effect", () => {
@@ -54,13 +62,30 @@ describe("wizard state machine", () => {
 		expect(reportProgress(detecting, 0.5)).toBe(detecting);
 	});
 
-	it("verifies a download then goes back to provider setup", () => {
+	it("verifies a download, says it installed, then goes on to provider setup", () => {
 		const verifying = beginVerifying(beginObtaining(detectionFailed(initialWizardState)));
 		expect(verifying.step).toBe("verifying");
 
 		const passed = verificationPassed(verifying, RUNTIME);
-		expect(passed.step).toBe("configuring");
+		expect(passed.step).toBe("installed");
 		expect(passed.detected).toEqual(RUNTIME);
+		expect(stepOrdinal(passed)).toBe(1);
+		expect(goBack(passed).step).toBe("detecting");
+
+		const accepted = acceptInstalled(passed);
+		expect(accepted.step).toBe("configuring");
+		expect(acceptInstalled(initialWizardState)).toBe(initialWizardState);
+	});
+
+	it("stops at version-mismatch for an engine outside the locked range", () => {
+		const old = { ...RUNTIME, version: "18.0.0" };
+		const state = versionMismatch(initialWizardState, old);
+		expect(state.step).toBe("version-mismatch");
+		expect(state.detected).toEqual(old);
+		expect(effectFor(state)).toBeNull();
+		expect(canGoBack(state)).toBe(true);
+		expect(goBack(state).step).toBe("detecting");
+		expect(beginObtaining(state).step).toBe("obtaining");
 	});
 
 	it("finishes the happy path at done", () => {

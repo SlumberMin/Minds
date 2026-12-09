@@ -23,6 +23,13 @@ export {
 	setApprovalPolicy,
 } from "./approval";
 export {
+	type EngineState,
+	type EngineStatus,
+	engineStatus,
+	parseEngineStatus,
+	redetectEngine,
+} from "./engine";
+export {
 	type GitFileChange,
 	type GitWorktree,
 	gitCommit,

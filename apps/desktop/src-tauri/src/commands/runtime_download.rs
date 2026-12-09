@@ -46,6 +46,10 @@ pub async fn download_runtime(app: AppHandle, version: String) -> Result<Downloa
     if existing.is_file() {
         match minds_runtime::download::sha256_file(&existing) {
             Ok(hash) if hash.eq_ignore_ascii_case(&manifest.sha256) => {
+                // Announced to discovery before the answer goes back: this
+                // window must see the runtime it just verified, without a
+                // restart and without waiting for the next launch to register it.
+                minds_runtime::set_downloaded_runtime(Some(existing.clone()));
                 return Ok(DownloadOutcome {
                     path: existing.display().to_string(),
                     version: manifest.version,
@@ -71,6 +75,11 @@ pub async fn download_runtime(app: AppHandle, version: String) -> Result<Downloa
         "minds://runtime-download/finished",
         serde_json::json!({ "version": manifest.version, "bytes": manifest.size }),
     );
+
+    // The bytes are verified, so discovery may use them from here on. The
+    // renderer still re-detects rather than trusting this: the download proved
+    // the file's hash, not that the runtime answers.
+    minds_runtime::set_downloaded_runtime(Some(path.clone()));
 
     Ok(DownloadOutcome {
         path: path.display().to_string(),

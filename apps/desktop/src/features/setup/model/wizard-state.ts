@@ -7,10 +7,13 @@
  * "retry returns to the step that failed" rule unit-testable without a runtime.
  *
  * Steps:
- *   detecting → (found | missing) → obtaining? → configuring → choosing-mode → done
+ *   detecting → (found | missing | version-mismatch) → obtaining? → verifying
+ *             → installed? → configuring → choosing-mode → done
  *
  * `found` short-circuits to `configuring`: a machine that already has OMP
- * installed is never asked to install it again.
+ * installed is never asked to install it again. A download this wizard performed
+ * stops at `installed` first, so "it installed" and "it was already there" are
+ * never confused for each other.
  */
 
 export type ApprovalMode = "read-only" | "ask-before-write" | "yolo";
@@ -18,8 +21,10 @@ export type ApprovalMode = "read-only" | "ask-before-write" | "yolo";
 export type WizardStep =
 	| "detecting"
 	| "missing"
+	| "version-mismatch"
 	| "obtaining"
 	| "verifying"
+	| "installed"
 	| "configuring"
 	| "choosing-mode"
 	| "done"
@@ -30,6 +35,10 @@ export interface DetectedRuntime {
 	/** Where it was found, as the discovery layer reports it. */
 	source: string;
 	path: string | null;
+	/** Models the engine itself reports; zero means nothing is connected yet. */
+	models: number;
+	/** The version range this build was tested against. */
+	expected: string;
 }
 
 export interface WizardState {
@@ -63,8 +72,6 @@ export const initialWizardState: WizardState = {
 export type WizardEffect =
 	| { kind: "detect" }
 	| { kind: "download-runtime" }
-	| { kind: "install-command"; command: string }
-	| { kind: "read-provider-config" }
 	| { kind: "write-approval-mode"; mode: ApprovalMode };
 
 /** The official one-liner, per platform. Shown, never executed by Minds. */
@@ -80,8 +87,6 @@ export function effectFor(state: WizardState): WizardEffect | null {
 			return { kind: "detect" };
 		case "obtaining":
 			return { kind: "download-runtime" };
-		case "configuring":
-			return { kind: "read-provider-config" };
 		case "done":
 			return { kind: "write-approval-mode", mode: state.approvalMode };
 		default:
@@ -105,6 +110,18 @@ export function detectionFailed(state: WizardState): WizardState {
 	return { ...state, step: "missing", detected: null, error: null, failedStep: null };
 }
 
+/** An engine exists, but not the one this build's RPC client was matched to. */
+export function versionMismatch(state: WizardState, runtime: DetectedRuntime): WizardState {
+	return {
+		...state,
+		step: "version-mismatch",
+		detected: runtime,
+		error: null,
+		failedStep: null,
+		progress: null,
+	};
+}
+
 /** User chose the managed download. */
 export function beginObtaining(state: WizardState): WizardState {
 	return { ...state, step: "obtaining", progress: 0, error: null, failedStep: null };
@@ -121,9 +138,20 @@ export function beginVerifying(state: WizardState): WizardState {
 	return { ...state, step: "verifying", progress: 1, error: null };
 }
 
-/** Verification passed (usually by re-running detection). */
+/**
+ * Verification passed: the engine this wizard downloaded runs and answers.
+ *
+ * It stops here rather than at `configuring` so the user is told the download
+ * worked, with the version and path that were just verified.
+ */
 export function verificationPassed(state: WizardState, runtime: DetectedRuntime): WizardState {
-	return { ...state, step: "configuring", detected: runtime, error: null, failedStep: null };
+	return { ...state, step: "installed", detected: runtime, error: null, failedStep: null };
+}
+
+/** The user has seen what was installed; on to models. */
+export function acceptInstalled(state: WizardState): WizardState {
+	if (state.step !== "installed") return state;
+	return { ...state, step: "configuring", progress: null };
 }
 
 /** The provider step: either it is configured, or the user must do it. */
@@ -164,8 +192,10 @@ export function goBack(state: WizardState): WizardState {
 		case "choosing-mode":
 			return { ...state, step: "configuring" };
 		case "missing":
+		case "version-mismatch":
 		case "obtaining":
 		case "verifying":
+		case "installed":
 			return { ...state, step: "detecting" };
 		default:
 			return state;
@@ -174,7 +204,15 @@ export function goBack(state: WizardState): WizardState {
 
 /** Can the user go back from here? */
 export function canGoBack(state: WizardState): boolean {
-	return ["missing", "obtaining", "verifying", "configuring", "choosing-mode"].includes(state.step);
+	return [
+		"missing",
+		"version-mismatch",
+		"obtaining",
+		"verifying",
+		"installed",
+		"configuring",
+		"choosing-mode",
+	].includes(state.step);
 }
 
 /** Progress indicator: 1-based step number out of the four user-visible steps. */
@@ -182,8 +220,10 @@ export function stepOrdinal(state: WizardState): number {
 	switch (state.step) {
 		case "detecting":
 		case "missing":
+		case "version-mismatch":
 		case "obtaining":
 		case "verifying":
+		case "installed":
 			return 1;
 		case "configuring":
 			return 2;

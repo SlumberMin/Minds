@@ -26,7 +26,7 @@ pub mod supervisor;
 pub use adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
 pub use backoff::{Backoff, BackoffPolicy, RestartDecision};
 pub use discovery::{
-    DiscoverySource, RuntimeInfo, RuntimeVersion, locate, parse_version, probe,
+    DiscoverySource, RuntimeInfo, RuntimeVersion, invalidate, locate, parse_version, probe,
     set_downloaded_runtime,
 };
 pub use generation::GenerationCounter;

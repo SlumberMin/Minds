@@ -8,6 +8,7 @@ import { getDemoRuntimeId, getRuntimePort } from "../features/conversation/model
 import { newSessionId } from "../features/conversation/model/session-id";
 import { ConversationView } from "../features/conversation/ui/conversation-view";
 import { RequestModalHost } from "../features/conversation/ui/request-modal";
+import { useEngineStore } from "../features/engine/model/engine-store";
 import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
 import { CommandPalette } from "../features/palette/ui/command-palette";
 import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
@@ -62,10 +63,14 @@ const NEW_SESSION = { sessionId: newSessionId(), cwd: null, title: null } as con
  *
  * In the desktop shell a real OMP install wins: `list_runtimes` reports it
  * first. The browser preview only has the synthetic runtime, so it keeps using
- * the bundled script. The choice is made once and stored with the session.
+ * the bundled script. The choice is stored with the session, and it is made
+ * again whenever the engine store has a new answer: an engine downloaded or
+ * re-detected in this window must be picked up without a restart.
  */
 function useRuntimeId(): string | null {
 	const [runtimeId, setRuntimeId] = useState<string | null>(null);
+	const revision = useEngineStore((state) => state.revision);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: revision is the trigger — the body asks the host afresh rather than reading it
 	useEffect(() => {
 		let cancelled = false;
 		void (async () => {
@@ -85,7 +90,7 @@ function useRuntimeId(): string | null {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [revision]);
 	return runtimeId;
 }
 
@@ -353,6 +358,7 @@ function SetupShell() {
 			installCommandFor={installCommand}
 			onRetryDetection={() => void runDetection()}
 			onBeginDownload={state.beginDownload}
+			onAcceptInstalled={state.acceptInstalled}
 			onCopyCommand={state.copyInstallCommand}
 			onProviderContinue={state.resolveProvider}
 			onChooseMode={state.setApprovalMode}

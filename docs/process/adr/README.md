@@ -17,6 +17,7 @@
 | [0011](0011-native-liquid-glass-surface.md)     | 原生 Liquid Glass 表面（Windows D3D11 上游接入） | 提议   | 2026-12-08 |
 | [0012](0012-host-side-approval-review.md)       | 审批裁决由宿主复核                               | 已采纳 | 2026-12-09 |
 | [0013](0013-session-state-query-and-replay.md)  | 会话状态可查询，并按会话重放批次                 | 已采纳 | 2026-12-09 |
+| [0014](0014-unified-engine-status.md)           | 引擎状态由宿主统一回答，渲染层只有一处读取       | 已采纳 | 2026-12-09 |
 
 ## 模板
 

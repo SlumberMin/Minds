@@ -1,16 +1,17 @@
 /**
  * Setup wizard store: drives the pure state machine and performs its effects.
  *
- * A9 is a skeleton: detection is real in the desktop shell (it reuses the
- * Phase 0 discovery command), while the managed download (release checklist R2)
- * is not implemented yet and reports that plainly instead of pretending to
- * work. The provider and approval-mode steps are UI-only until the OMP adapter
- * lands in line B, where `omp config` writes become possible.
+ * Detection is not this store's own question: the engine store asks the host
+ * once and the wizard reads the verdict, so the wizard, the header dot and the
+ * session cannot hold different opinions about whether an engine is usable.
  */
 import { create } from "zustand";
+import type { EngineStatus } from "../../../bridge";
+import { useEngineStore } from "../../engine/model/engine-store";
 import { useApprovalPolicyStore } from "../../settings/model/approval-policy-store";
 import {
 	type ApprovalMode,
+	acceptInstalled,
 	beginObtaining,
 	beginVerifying,
 	chooseApprovalMode,
@@ -23,9 +24,9 @@ import {
 	goBack as goBackState,
 	initialWizardState,
 	providerResolved,
-	reportProgress,
 	retry as retryState,
 	verificationPassed,
+	versionMismatch,
 	type WizardState,
 } from "./wizard-state";
 
@@ -62,13 +63,19 @@ function markCompleted(): void {
 	}
 }
 
-/** Invalidate the marker, e.g. when the runtime is later uninstalled. */
+/**
+ * Invalidate the marker, e.g. when the engine is later uninstalled.
+ *
+ * The wizard's own state goes back to the start as well: re-entering it on a
+ * finished step would show "设置完成" to someone whose engine just vanished.
+ */
 export function resetSetup(): void {
 	try {
 		localStorage.removeItem(COMPLETION_KEY);
 	} catch {
 		// ignore
 	}
+	useWizardStore.setState({ ...initialWizardState, platform: detectPlatform() });
 }
 
 export function detectPlatform(): "windows" | "unix" {
@@ -76,11 +83,38 @@ export function detectPlatform(): "windows" | "unix" {
 	return /win/i.test(navigator.platform) ? "windows" : "unix";
 }
 
+/** The browser preview stands in for an install so the later steps are reachable. */
+const SYNTHETIC: DetectedRuntime = {
+	version: "0.1.0 (synthetic)",
+	source: "synthetic",
+	path: null,
+	models: 1,
+	expected: "",
+};
+
+function toDetected(status: EngineStatus | null): DetectedRuntime | null {
+	if (!status) return null;
+	return {
+		version: status.version,
+		source: status.source ?? "未知来源",
+		path: status.path,
+		models: status.modelCount,
+		expected: status.expected,
+	};
+}
+
+/** Browser preview only: `?runtime=missing` walks the uninstalled path. */
+function previewMissing(): boolean {
+	if (typeof window === "undefined") return false;
+	return new URLSearchParams(window.location.search).get("runtime") === "missing";
+}
+
 interface WizardStore extends WizardState {
 	/** Convenience: the platform the wizard should offer an install command for. */
 	platform: "windows" | "unix";
 	runDetection: () => Promise<void>;
 	beginDownload: () => void;
+	acceptInstalled: () => void;
 	resolveProvider: (configured: boolean) => void;
 	setApprovalMode: (mode: ApprovalMode) => void;
 	finish: () => void;
@@ -89,25 +123,21 @@ interface WizardStore extends WizardState {
 	copyInstallCommand: (command: string) => void;
 }
 
-async function performDetection(): Promise<DetectedRuntime | null> {
-	const { detectRuntime, isTauriHost } = await import("../../../bridge");
-	if (!isTauriHost) {
-		// Browser preview: the synthetic runtime stands in for a real install so
-		// the later steps are reachable during UI work. `?runtime=missing` walks
-		// the uninstalled path (required to demo it before line B exists).
-		if (typeof window !== "undefined") {
-			const forced = new URLSearchParams(window.location.search).get("runtime");
-			if (forced === "missing") return null;
-		}
-		return { version: "0.1.0 (synthetic)", source: "synthetic", path: null };
+/** Read the engine verdict and turn it into the step that verdict deserves. */
+function stepForDetection(state: WizardState): WizardState {
+	const { verdict, status, message } = useEngineStore.getState();
+	if (verdict === "preview") {
+		return previewMissing() ? detectionFailed(state) : detectionSucceeded(state, SYNTHETIC);
 	}
-	const info = await detectRuntime();
-	if (!info.available) return null;
-	return {
-		version: info.version,
-		source: info.source ?? "system",
-		path: info.path,
-	};
+	if (verdict === "missing") return detectionFailed(state);
+	if (verdict === "unavailable") {
+		return fail({ ...state, failedStep: "detecting" }, message ?? "无法读取引擎状态。");
+	}
+	const runtime = toDetected(status);
+	if (!runtime) return fail({ ...state, failedStep: "detecting" }, "引擎状态不完整。");
+	return verdict === "version-mismatch"
+		? versionMismatch(state, runtime)
+		: detectionSucceeded(state, runtime);
 }
 
 export const useWizardStore = create<WizardStore>()((set, get) => ({
@@ -117,8 +147,10 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 	runDetection: async () => {
 		set({ step: "detecting", error: null, failedStep: null });
 		try {
-			const runtime = await performDetection();
-			set((state) => (runtime ? detectionSucceeded(state, runtime) : detectionFailed(state)));
+			// Always a fresh look: "重新检测" has to see an engine installed a
+			// moment ago, which the host's discovery cache would otherwise hide.
+			await useEngineStore.getState().redetect();
+			set(stepForDetection);
 		} catch (error) {
 			set((state) => fail(state, error instanceof Error ? error.message : String(error)));
 		}
@@ -134,10 +166,12 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 				// range and the service's latest has already moved past it.
 				const version = await pinnedRuntimeVersion();
 				await downloadRuntime(version);
+				set((state) => beginVerifying(state));
 				// Detection re-runs so the wizard shows the runtime it just got,
 				// rather than trusting the download's word for it: the download
 				// verified the bytes, not that they run.
-				await get().runDetection();
+				await useEngineStore.getState().redetect();
+				set((state) => stepForVerification(state));
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				set((current) => fail(current, message));
@@ -146,6 +180,10 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 				set((current) => ({ ...current, failedStep: "missing" }));
 			}
 		})();
+	},
+
+	acceptInstalled: () => {
+		set((state) => acceptInstalled(state));
 	},
 
 	resolveProvider: (configured) => {
@@ -180,8 +218,26 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 	},
 }));
 
-/** Re-exported so views can render progress without importing the machine. */
-export { beginVerifying, reportProgress, verificationPassed };
+/**
+ * What a verified download turned out to be.
+ *
+ * A download that ends in "still nothing found" is a failure of this step, and
+ * retrying it means looking at the machine again — not downloading twice.
+ */
+function stepForVerification(state: WizardState): WizardState {
+	const { verdict, status, message } = useEngineStore.getState();
+	if (verdict === "missing" || verdict === "unavailable" || verdict === "preview") {
+		return fail(
+			{ ...state, failedStep: "detecting" },
+			message ?? "下载完成，但没有检测到可用的引擎。",
+		);
+	}
+	const runtime = toDetected(status);
+	if (!runtime) return fail({ ...state, failedStep: "detecting" }, "引擎状态不完整。");
+	return verdict === "version-mismatch"
+		? versionMismatch(state, runtime)
+		: verificationPassed(state, runtime);
+}
 
 /**
  * The runtime version Minds pins.

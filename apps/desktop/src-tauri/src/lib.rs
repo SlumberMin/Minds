@@ -214,6 +214,8 @@ pub fn run() {
             commands::runtime_download::download_runtime,
             commands::runtime_download::downloaded_runtime_path,
             commands::runtime_download::pinned_runtime_version,
+            commands::engine::engine_status,
+            commands::engine::redetect_engine,
             commands::glass::open_glass_overlay,
             commands::glass::glass_overlay_available,
             commands::glass::dismiss_glass_overlay,
