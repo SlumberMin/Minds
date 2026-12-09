@@ -18,6 +18,7 @@
 | [0012](0012-host-side-approval-review.md)       | 审批裁决由宿主复核                               | 已采纳 | 2026-12-09 |
 | [0013](0013-session-state-query-and-replay.md)  | 会话状态可查询，并按会话重放批次                 | 已采纳 | 2026-12-09 |
 | [0014](0014-unified-engine-status.md)           | 引擎状态由宿主统一回答，渲染层只有一处读取       | 已采纳 | 2026-12-09 |
+| [0015](0015-apple-tint-and-vibrant-chrome.md)   | 引入一个系统强调色，外壳改为可透的材质           | 已采纳 | 2026-12-09 |
 
 ## 模板
 

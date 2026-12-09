@@ -1724,3 +1724,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 影响：`CopyButton` 是对话正文、工具输出和 Diff 共用的组件，三处同时生效。
 - 其余 ui-moments 条目按 motion.md §5 排除清单筛：Like Burst、Paper Plane 等属于演示类，不进工作台；Code Shake 留给真实的校验失败挂载点。
 - 门禁见提交。
+
+## 2026-12-09：视觉升级——系统强调色与可透外壳（ADR-0015）
+
+- 用户要求更像苹果设计，并保留液态玻璃与 ui-moments 细节。修订设计规则：单色改为「中性灰阶 + 一个系统强调色」，外壳在有原生材质时半透。见 ADR-0015，总纲 §4 / §7.1 已同步。
+- token：新增 `--tint` / `--tint-foreground` / `--tint-soft`（Light 蓝 `oklch(0.55 0.2 258)`，Dark `oklch(0.7 0.16 250)`）；`--primary`、`--ring`、`--selection`、侧栏同类 token 改为派生自 tint。已登记 `design-system/minds.md`。对比度门禁 60 对、4 种模式全部通过。
+- 外壳：当前导航项用 tint 浅底 + tint 文字；「新建任务」主按钮加顶部亮边与细投影（配合已有掠光）；窗口有 Mica 时侧栏与顶栏半透；减少透明度或高对比时退回实色。
+- 未验证：真机 Mica 下侧栏文字对比度、浅色 / 深色下强调色观感。

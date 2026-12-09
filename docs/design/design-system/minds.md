@@ -14,50 +14,53 @@ Design-system file for `scripts/design-lint/design-lint.mjs`. It reads the four 
 
 ## Colors
 
-| Token                          | Value                       | Use                     |
-| ------------------------------ | --------------------------- | ----------------------- |
-| `--background`                 | `oklch(0.985 0 0)`          | 应用底色                |
-| `--foreground`                 | `oklch(0.185 0 0)`          | 主文字                  |
-| `--card`                       | `oklch(1 0 0)`              | 卡片表面                |
-| `--card-foreground`            | `oklch(0.185 0 0)`          | 卡片文字                |
-| `--popover`                    | `oklch(1 0 0)`              | 浮层表面                |
-| `--popover-foreground`         | `oklch(0.185 0 0)`          | 浮层文字                |
-| `--primary`                    | `oklch(0.235 0 0)`          | 主操作（近黑）          |
-| `--primary-foreground`         | `oklch(0.985 0 0)`          | 主操作文字              |
-| `--secondary`                  | `oklch(0.955 0 0)`          | 次要表面                |
-| `--secondary-foreground`       | `oklch(0.235 0 0)`          | 次要文字                |
-| `--muted`                      | `oklch(0.955 0 0)`          | 弱化表面                |
-| `--muted-foreground`           | `oklch(0.48 0 0)`           | 弱化文字（不低于 AA）   |
-| `--accent`                     | `oklch(0.94 0 0)`           | 悬停/选中表面           |
-| `--accent-foreground`          | `oklch(0.235 0 0)`          | 悬停/选中文字           |
-| `--destructive`                | `oklch(0.577 0.245 27.325)` | 危险操作                |
-| `--destructive-foreground`     | `oklch(0.985 0 0)`          | 危险操作文字            |
-| `--border`                     | `oklch(0.9 0 0)`            | 描边                    |
-| `--input`                      | `oklch(0.62 0 0)`           | 输入框描边（≥3:1）      |
-| `--ring`                       | `oklch(0.55 0 0)`           | 焦点环                  |
-| `--selection`                  | `oklch(0.235 0 0 / 0.12)`   | 文本选中                |
-| `--code-bg`                    | `oklch(0.955 0 0)`          | 代码块底色              |
-| `--surface-nav`                | `oklch(0.985 0 0)`          | 玻璃-导航层（实色兜底） |
-| `--surface-float`              | `oklch(1 0 0)`              | 玻璃-浮层（实色兜底）   |
-| `--surface-modal`              | `oklch(0.985 0 0)`          | 玻璃-模态（实色兜底）   |
-| `--glass-edge`                 | `oklch(0% 0 0 / 0.08)`      | 玻璃边缘高光            |
-| `--glass-edge-bright`          | `oklch(100% 0 0 / 0.6)`     | 玻璃顶边高光            |
-| `--glass-edge-dark`            | `oklch(0% 0 0 / 0.07)`      | 玻璃底边阴影            |
-| `--glass-specular`             | `oklch(100% 0 0 / 0.06)`    | 玻璃顶部镜面渐变        |
-| `--glass-shadow`               | `oklch(20% 0 0 / 0.1)`      | 玻璃投影                |
-| `--sidebar`                    | `oklch(0.975 0 0)`          | 侧栏表面                |
-| `--sidebar-foreground`         | `oklch(0.185 0 0)`          | 侧栏文字                |
-| `--sidebar-primary`            | `oklch(0.235 0 0)`          | 侧栏主操作              |
-| `--sidebar-primary-foreground` | `oklch(0.985 0 0)`          | 侧栏主操作文字          |
-| `--sidebar-accent`             | `oklch(0.94 0 0)`           | 侧栏悬停/选中表面       |
-| `--sidebar-accent-foreground`  | `oklch(0.235 0 0)`          | 侧栏悬停/选中文字       |
-| `--sidebar-border`             | `oklch(0.9 0 0)`            | 侧栏描边                |
-| `--sidebar-ring`               | `oklch(0.55 0 0)`           | 侧栏焦点环              |
-| `--chart-1`                    | `oklch(0.32 0 0)`           | 图表序列 1（最重）      |
-| `--chart-2`                    | `oklch(0.45 0 0)`           | 图表序列 2              |
-| `--chart-3`                    | `oklch(0.58 0 0)`           | 图表序列 3              |
-| `--chart-4`                    | `oklch(0.71 0 0)`           | 图表序列 4              |
-| `--chart-5`                    | `oklch(0.84 0 0)`           | 图表序列 5（最轻）      |
+| Token                          | Value                        | Use                        |
+| ------------------------------ | ---------------------------- | -------------------------- |
+| `--background`                 | `oklch(0.985 0 0)`           | 应用底色                   |
+| `--foreground`                 | `oklch(0.185 0 0)`           | 主文字                     |
+| `--card`                       | `oklch(1 0 0)`               | 卡片表面                   |
+| `--card-foreground`            | `oklch(0.185 0 0)`           | 卡片文字                   |
+| `--popover`                    | `oklch(1 0 0)`               | 浮层表面                   |
+| `--popover-foreground`         | `oklch(0.185 0 0)`           | 浮层文字                   |
+| `--tint`                       | `oklch(0.55 0.2 258)`        | 系统强调色（ADR-0015）     |
+| `--tint-foreground`            | `oklch(0.99 0 0)`            | 强调色上的文字             |
+| `--tint-soft`                  | `oklch(0.55 0.2 258 / 0.12)` | 强调色浅底（当前项、选中） |
+| `--primary`                    | `var(--tint)`                | 主操作（强调色）           |
+| `--primary-foreground`         | `var(--tint-foreground)`     | 主操作文字                 |
+| `--secondary`                  | `oklch(0.955 0 0)`           | 次要表面                   |
+| `--secondary-foreground`       | `oklch(0.235 0 0)`           | 次要文字                   |
+| `--muted`                      | `oklch(0.955 0 0)`           | 弱化表面                   |
+| `--muted-foreground`           | `oklch(0.48 0 0)`            | 弱化文字（不低于 AA）      |
+| `--accent`                     | `oklch(0.94 0 0)`            | 悬停/选中表面              |
+| `--accent-foreground`          | `oklch(0.235 0 0)`           | 悬停/选中文字              |
+| `--destructive`                | `oklch(0.577 0.245 27.325)`  | 危险操作                   |
+| `--destructive-foreground`     | `oklch(0.985 0 0)`           | 危险操作文字               |
+| `--border`                     | `oklch(0.9 0 0)`             | 描边                       |
+| `--input`                      | `oklch(0.62 0 0)`            | 输入框描边（≥3:1）         |
+| `--ring`                       | `var(--tint)`                | 焦点环                     |
+| `--selection`                  | `var(--tint-soft)`           | 文本选中                   |
+| `--code-bg`                    | `oklch(0.955 0 0)`           | 代码块底色                 |
+| `--surface-nav`                | `oklch(0.985 0 0)`           | 玻璃-导航层（实色兜底）    |
+| `--surface-float`              | `oklch(1 0 0)`               | 玻璃-浮层（实色兜底）      |
+| `--surface-modal`              | `oklch(0.985 0 0)`           | 玻璃-模态（实色兜底）      |
+| `--glass-edge`                 | `oklch(0% 0 0 / 0.08)`       | 玻璃边缘高光               |
+| `--glass-edge-bright`          | `oklch(100% 0 0 / 0.6)`      | 玻璃顶边高光               |
+| `--glass-edge-dark`            | `oklch(0% 0 0 / 0.07)`       | 玻璃底边阴影               |
+| `--glass-specular`             | `oklch(100% 0 0 / 0.06)`     | 玻璃顶部镜面渐变           |
+| `--glass-shadow`               | `oklch(20% 0 0 / 0.1)`       | 玻璃投影                   |
+| `--sidebar`                    | `oklch(0.975 0 0)`           | 侧栏表面                   |
+| `--sidebar-foreground`         | `oklch(0.185 0 0)`           | 侧栏文字                   |
+| `--sidebar-primary`            | `var(--tint)`                | 侧栏主操作                 |
+| `--sidebar-primary-foreground` | `var(--tint-foreground)`     | 侧栏主操作文字             |
+| `--sidebar-accent`             | `oklch(0.94 0 0)`            | 侧栏悬停/选中表面          |
+| `--sidebar-accent-foreground`  | `oklch(0.235 0 0)`           | 侧栏悬停/选中文字          |
+| `--sidebar-border`             | `oklch(0.9 0 0)`             | 侧栏描边                   |
+| `--sidebar-ring`               | `var(--tint)`                | 侧栏焦点环                 |
+| `--chart-1`                    | `oklch(0.32 0 0)`            | 图表序列 1（最重）         |
+| `--chart-2`                    | `oklch(0.45 0 0)`            | 图表序列 2                 |
+| `--chart-3`                    | `oklch(0.58 0 0)`            | 图表序列 3                 |
+| `--chart-4`                    | `oklch(0.71 0 0)`            | 图表序列 4                 |
+| `--chart-5`                    | `oklch(0.84 0 0)`            | 图表序列 5（最轻）         |
 
 ## Motion
 
@@ -132,7 +135,7 @@ Token 定义与用法见 [motion.md](../motion.md) §2；值在两套主题中�
 | `--radius-md`    | `6px`  | 按钮/输入                                              |
 | `--radius-lg`    | `8px`  | 面板                                                   |
 | `--radius-xl`    | `12px` | 卡片                                                   |
-| `--radius-2xl`   | `16px` | 浮层                                                   |
+| `--radius-2xl`   | `14px` | 浮层                                                   |
 | `--radius-3xl`   | `20px` | 大容器                                                 |
 | `--radius-panel` | `24px` | 玻璃面板（L1，参考图实测 ≈24px；原生玻璃面按同值圆角） |
 | `--radius-card`  | `14px` | 玻璃上的内容卡（L2，参考图实测 14–16px）               |
