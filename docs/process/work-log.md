@@ -1665,3 +1665,11 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 测试：`task-workspace-store` 3 例。
 - 未验证：真机从项目入口新建任务后首条消息的工具路径。
 - 门禁：`bun run check`（375 用例、design lint 0、arch 0）。
+
+## 2026-12-09：工单 #8 用项目对象菜单替换 WebView 默认右键
+
+- 现状：`App.tsx` 的 `shellContextMenu` 已在工作台内屏蔽网页菜单（输入框、可编辑区、Monaco、终端除外，保留它们自己的复制粘贴菜单），但会话和文件右键什么都没有。
+- 落地：新增 `components/context-menu.tsx`（`useContextMenu` + `clampMenu`），`role="menu"`，方向键 / Home / End / Enter / Escape / Tab 可用，键盘唤起（ContextMenu 键、Shift+F10）时锚定到元素，关闭后焦点回到触发元素，靠近边缘时收回视口。会话行：打开 / 重命名 / 查看分支；文件树：打开或展开折叠 / 复制相对路径。
+- 测试：`clampMenu` 2 例。
+- 未验证：Windows MSI 正式包实机右键、读屏朗读菜单。
+- 门禁：`bun run check`（377 用例、design lint 0、arch 0）。

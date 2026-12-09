@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, File, FileCode, FileText, Folder } from "lucide-react";
 import { useEffect } from "react";
 import type { DirEntryDto } from "../../../bridge";
+import { useContextMenu } from "../../../components/context-menu";
 import { entrySizeLabel, fileKindHint, useTreeStore, visibleRows } from "../model/tree-store";
 
 interface FileTreeProps {
@@ -41,6 +42,7 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }
 	const load = useTreeStore((state) => state.load);
 	const toggle = useTreeStore((state) => state.toggle);
 	const reset = useTreeStore((state) => state.reset);
+	const menu = useContextMenu();
 
 	// A different workspace starts from a clean tree.
 	useEffect(() => {
@@ -86,6 +88,7 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }
 
 	return (
 		<ul aria-label="文件树" className="py-1">
+			{menu.element}
 			{rows.map(({ entry, depth }) => {
 				const isExpanded = expanded.has(entry.path);
 				const isDirectory = entry.kind === "directory";
@@ -108,6 +111,20 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }
 								if (isDirectory) void toggle(workspaceId, entry.path);
 								else onOpenFile(entry.path);
 							}}
+							onContextMenu={(event) =>
+								menu.openAt(event, [
+									isDirectory
+										? {
+												label: isExpanded ? "折叠" : "展开",
+												run: () => void toggle(workspaceId, entry.path),
+											}
+										: { label: "打开", run: () => onOpenFile(entry.path) },
+									{
+										label: "复制相对路径",
+										run: () => void navigator.clipboard?.writeText(entry.path),
+									},
+								])
+							}
 						>
 							{isDirectory ? (
 								isExpanded ? (

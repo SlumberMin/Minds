@@ -1,6 +1,7 @@
 import { GitBranch, Pencil } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { renameSession, type SessionSummaryDto } from "../../../bridge";
+import { useContextMenu } from "../../../components/context-menu";
 import { cwdLabel, formatSessionTime } from "../model/session-list-store";
 
 interface SessionRowProps {
@@ -42,6 +43,12 @@ export function SessionRow({
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const inputRef = useRef<HTMLInputElement | null>(null);
+	const menu = useContextMenu();
+	const startRename = (): void => {
+		setDraft(session.title);
+		setError(null);
+		setEditing(true);
+	};
 
 	useEffect(() => {
 		if (editing) inputRef.current?.select();
@@ -112,6 +119,7 @@ export function SessionRow({
 
 	return (
 		<li className="minds-enter group relative" style={staggerStyle(staggerIndex)}>
+			{menu.element}
 			<button
 				type="button"
 				aria-current={active ? "true" : undefined}
@@ -121,6 +129,13 @@ export function SessionRow({
 						: "minds-pressable w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
 				}
 				onClick={onOpen}
+				onContextMenu={(event) =>
+					menu.openAt(event, [
+						{ label: "打开", run: onOpen },
+						{ label: "重命名", run: startRename },
+						{ label: "查看分支", run: onShowBranches },
+					])
+				}
 			>
 				<span className="flex items-baseline gap-1.5 pr-12">
 					<span className="truncate text-xs">{session.title}</span>
@@ -149,11 +164,7 @@ export function SessionRow({
 					aria-label={`重命名「${session.title}」`}
 					title="重命名"
 					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-					onClick={() => {
-						setDraft(session.title);
-						setError(null);
-						setEditing(true);
-					}}
+					onClick={startRename}
 				>
 					<Pencil size={13} strokeWidth={1.5} aria-hidden="true" />
 				</button>
