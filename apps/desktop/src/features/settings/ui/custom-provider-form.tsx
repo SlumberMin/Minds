@@ -5,7 +5,7 @@ import { addCustomProvider } from "../../../bridge/settings";
 
 /**
  * Add an OpenAI / Anthropic compatible provider. The host inserts it into
- * OMP's models.yml without touching anything else, and refuses a name that
+ * the engine's model config without touching anything else, and refuses a name that
  * already exists.
  */
 const APIS = [
