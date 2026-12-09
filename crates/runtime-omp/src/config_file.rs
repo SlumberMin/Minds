@@ -25,6 +25,9 @@ use std::path::{Path, PathBuf};
 pub enum YamlValue {
     Scalar(String),
     Mapping(Vec<(String, YamlValue)>),
+    /// A block sequence, the shape OMP writes for list settings such as
+    /// `skills.ignoredSkills` and `task.disabledAgents`.
+    Sequence(Vec<YamlValue>),
 }
 
 impl YamlValue {
@@ -38,6 +41,9 @@ impl YamlValue {
                     map.insert(key.clone(), value.to_json());
                 }
                 serde_json::Value::Object(map)
+            }
+            Self::Sequence(items) => {
+                serde_json::Value::Array(items.iter().map(YamlValue::to_json).collect())
             }
         }
     }
@@ -142,6 +148,16 @@ fn strip_comment(raw: &str) -> &str {
 
 /// Parse one block starting at `start` whose entries sit at `indent`.
 fn parse_block(lines: &[Line], start: usize, indent: usize) -> Option<(YamlValue, usize)> {
+    // A block at this indent may be a sequence (`- item`) rather than a
+    // mapping. OMP writes list settings this way, so refusing it here would
+    // make the whole config unreadable and every list look empty.
+    if lines
+        .get(start)
+        .is_some_and(|line| line.text.starts_with('-'))
+    {
+        return parse_sequence(lines, start, indent);
+    }
+
     let mut entries: Vec<(String, YamlValue)> = Vec::new();
     let mut index = start;
 
@@ -155,7 +171,7 @@ fn parse_block(lines: &[Line], start: usize, indent: usize) -> Option<(YamlValue
             return None;
         }
         // Flow collections and block scalars are outside this parser's subset.
-        if line.text.starts_with('-') || line.text.starts_with('|') || line.text.starts_with('>') {
+        if line.text.starts_with('|') || line.text.starts_with('>') {
             return None;
         }
         let (key, rest) = line.text.split_once(':')?;
@@ -180,6 +196,35 @@ fn parse_block(lines: &[Line], start: usize, indent: usize) -> Option<(YamlValue
     }
 
     Some((YamlValue::Mapping(entries), index))
+}
+
+/// Parse a block sequence at `indent`: consecutive `- value` lines.
+///
+/// Only scalar items are in scope — that is the shape OMP writes for its
+/// string-list settings. A nested block under an item is refused rather than
+/// guessed, so the caller can fall back to the CLI.
+fn parse_sequence(lines: &[Line], start: usize, indent: usize) -> Option<(YamlValue, usize)> {
+    let mut items = Vec::new();
+    let mut index = start;
+    while index < lines.len() {
+        let line = &lines[index];
+        if line.indent < indent {
+            break;
+        }
+        if line.indent > indent {
+            return None;
+        }
+        let item = line.text.strip_prefix('-')?;
+        let item = non_empty(item)?;
+        // `- key: value` is a mapping item, not a scalar list entry. Refuse it
+        // rather than flattening it into the misleading string "key: value".
+        if item.contains(": ") || item.ends_with(':') {
+            return None;
+        }
+        items.push(YamlValue::Scalar(item.to_string()));
+        index += 1;
+    }
+    Some((YamlValue::Sequence(items), index))
 }
 
 fn non_empty(text: &str) -> Option<&str> {
@@ -213,6 +258,13 @@ fn flatten_into(value: &YamlValue, prefix: &str, out: &mut Vec<(String, serde_js
                     format!("{prefix}.{key}")
                 };
                 flatten_into(child, &joined, out);
+            }
+        }
+        YamlValue::Sequence(_) => {
+            // A list is a leaf setting here: emit it as one JSON array rather
+            // than descending into indices the config schema never uses.
+            if !prefix.is_empty() {
+                out.push((prefix.to_string(), value.to_json()));
             }
         }
     }
@@ -294,12 +346,60 @@ mod tests {
         assert!(flatten(&parsed).is_empty());
     }
 
+    /// A block sequence is the shape OMP writes for list settings. Reading it
+    /// used to fail the whole file, so a configured ignore list looked empty
+    /// and the next toggle wrote back a one-item list, losing the rest.
+    #[test]
+    fn parses_block_sequences_as_json_arrays() {
+        let parsed = parse("skills:\n  ignoredSkills:\n    - pdf\n    - xlsx\n").expect("parses");
+        assert_eq!(
+            flatten(&parsed),
+            vec![(
+                "skills.ignoredSkills".to_string(),
+                serde_json::json!(["pdf", "xlsx"])
+            )]
+        );
+    }
+
+    /// This is the exact shape that used to read back as an empty list.
+    #[test]
+    fn a_standalone_list_setting_is_not_lost() {
+        let text = "theme:\n  light: light\ntask:\n  disabledAgents:\n    - reviewer\n";
+        let parsed = parse(text).expect("parses");
+        let flat = flatten(&parsed);
+        assert_eq!(
+            flat,
+            vec![
+                ("theme.light".to_string(), serde_json::json!("light")),
+                (
+                    "task.disabledAgents".to_string(),
+                    serde_json::json!(["reviewer"])
+                ),
+            ]
+        );
+    }
+
     /// Shapes this parser does not handle are reported, so the caller can ask
     /// the CLI instead of showing a wrong value.
     #[test]
     fn refuses_shapes_it_cannot_represent() {
-        assert!(parse("list:\n  - a\n  - b\n").is_none());
         assert!(parse("block: |\n  text\n").is_none());
+        // A nested mapping under a list item is not a string-list setting.
+        assert!(parse("list:\n  - key: value\n").is_none());
+    }
+
+    /// The exact read path the Skills/Agents pages use: the configured list
+    /// must survive from `config.yml` text to the domain's name vector.
+    #[test]
+    fn configured_list_settings_reach_the_domain_reader() {
+        let text = "skills:\n  ignoredSkills:\n    - pdf\n    - xlsx\n";
+        let values = flatten(&parse(text).expect("parses"));
+        let ignored = crate::skills::ignored_from(&values);
+        assert_eq!(ignored, vec!["pdf", "xlsx"]);
+        let disabled = crate::agents::disabled_from(&values);
+        // No agents list in this config; the important part is that reading
+        // the file no longer fails wholesale and drops the skills list.
+        assert!(disabled.is_empty());
     }
 
     #[test]
