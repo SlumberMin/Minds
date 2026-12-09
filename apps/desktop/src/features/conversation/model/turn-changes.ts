@@ -13,6 +13,29 @@ export function isWriteTool(tool: string): boolean {
 	return WRITE_TOOLS.has(tool.toLowerCase());
 }
 
+/** The user's own words that started the turn: the goal the card is checked against. */
+export function turnGoal(items: readonly TimelineItem[]): string | null {
+	for (const item of items) {
+		if (item.kind === "message" && item.message.role === "user") {
+			const text = item.message.text.trim();
+			return text.length > 0 ? text : null;
+		}
+	}
+	return null;
+}
+
+/**
+ * Whether an absolute path lies outside the task's directory. Relative paths
+ * are the runtime resolving against that directory, so they are inside.
+ */
+export function outsideScope(path: string, cwd: string | null): boolean {
+	if (cwd === null || !/^([a-zA-Z]:[\\/]|\/)/.test(path)) return false;
+	const norm = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+	const root = norm(cwd);
+	const target = norm(path);
+	return target !== root && !target.startsWith(`${root}/`);
+}
+
 /**
  * The files a turn changed, in first-touched order, without duplicates.
  *

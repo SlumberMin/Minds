@@ -1,7 +1,8 @@
 import { Check, ChevronRight } from "lucide-react";
+import { useConversationStore } from "../model/conversation-store";
 import type { TimelineItem, TimelineTurn } from "../model/timeline";
 import { formatDuration, toolDuration } from "../model/tool-target";
-import { turnChangedFiles } from "../model/turn-changes";
+import { turnChangedFiles, turnGoal } from "../model/turn-changes";
 import { MessageItem } from "./message-item";
 import { type OpenPathHandler, ToolCallItem } from "./tool-call-item";
 import { TurnResultCard } from "./turn-result-card";
@@ -25,6 +26,7 @@ interface TurnBlockProps {
  * zero that would read as "instant".
  */
 export function TurnBlock({ block, live, onOpenPath }: TurnBlockProps) {
+	const cwd = useConversationStore((state) => state.cwd);
 	return (
 		<section
 			aria-label={block.turn ? `第 ${block.number} 回合` : undefined}
@@ -35,7 +37,12 @@ export function TurnBlock({ block, live, onOpenPath }: TurnBlockProps) {
 				<TimelineRow key={rowKey(item)} item={item} onOpenPath={onOpenPath} />
 			))}
 			{block.turn?.status && (
-				<TurnResultCard files={turnChangedFiles(block.items)} onOpenPath={onOpenPath} />
+				<TurnResultCard
+					files={turnChangedFiles(block.items)}
+					goal={turnGoal(block.items)}
+					cwd={cwd}
+					onOpenPath={onOpenPath}
+				/>
 			)}
 		</section>
 	);

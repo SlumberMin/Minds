@@ -10,7 +10,7 @@ import { create } from "zustand";
 import { isTauriHost, locatePath } from "../../../bridge";
 
 /** Which tab of the workspace's artefact pane the file should open in. */
-export type OpenKind = "file" | "diff";
+export type OpenKind = "file" | "diff" | "checks";
 
 export interface OpenTarget {
 	workspaceId: string;

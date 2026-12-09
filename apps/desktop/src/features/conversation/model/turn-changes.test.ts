@@ -36,3 +36,16 @@ describe("turn changed files", () => {
 		expect(turnChangedFiles(items)).toEqual(["b.ts", "d.ts"]);
 	});
 });
+
+import { outsideScope } from "./turn-changes";
+
+describe("task scope", () => {
+	it("flags absolute paths outside the task directory only", () => {
+		expect(outsideScope("src/a.ts", "D:/repo")).toBe(false);
+		expect(outsideScope("D:/repo/src/a.ts", "D:/repo")).toBe(false);
+		expect(outsideScope("d:/Repo/b.ts", "D:/repo/")).toBe(false);
+		expect(outsideScope("D:/repo-other/a.ts", "D:/repo")).toBe(true);
+		expect(outsideScope("/etc/hosts", "/home/me/repo")).toBe(true);
+		expect(outsideScope("/etc/hosts", null)).toBe(false);
+	});
+});

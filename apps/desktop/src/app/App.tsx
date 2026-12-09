@@ -220,7 +220,7 @@ export function App() {
 
 	/** A path in a tool call opens where the user can see it: the workspace. */
 	const handleOpenPath = useCallback(
-		(path: string, kind: "file" | "diff") => {
+		(path: string, kind: "file" | "diff" | "checks") => {
 			void openTarget(path, kind);
 			setView("workspace");
 		},

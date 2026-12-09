@@ -8,7 +8,7 @@ import { CopyButton } from "./copy-button";
 import { ToolCallError, ToolCallRow } from "./tool-call-row";
 
 /** Where a path should open; supplied by the shell, never resolved here. */
-export type OpenPathHandler = (path: string, kind: "file" | "diff") => void;
+export type OpenPathHandler = (path: string, kind: "file" | "diff" | "checks") => void;
 
 interface ToolCallItemProps {
 	call: ToolCallEntry;

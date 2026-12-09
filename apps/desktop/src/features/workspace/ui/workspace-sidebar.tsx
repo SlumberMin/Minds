@@ -10,6 +10,7 @@ import {
 	type WorkspaceDto,
 } from "../../../bridge";
 import { useGitStatusStore } from "../model/git-status-store";
+import { useOpenTargetStore } from "../model/open-target-store";
 import { ChecksPanel } from "./checks-panel";
 import { FileTree } from "./file-tree";
 import { changeLabel, GitPanel } from "./git-panel";
@@ -34,6 +35,11 @@ export function WorkspaceSidebar({
 	onPickFolder,
 }: WorkspaceSidebarProps) {
 	const [tab, setTab] = useState<"files" | "git" | "checks">("files");
+	// A task card's 「运行检查」 lands on the checks tab of the same workspace.
+	const requested = useOpenTargetStore((state) => state.target);
+	useEffect(() => {
+		if (requested?.kind === "checks" && requested.workspaceId === workspace.id) setTab("checks");
+	}, [requested, workspace.id]);
 	const load = useGitStatusStore((state) => state.load);
 	const changes = useGitStatusStore((state) => state.repository?.changes ?? null);
 

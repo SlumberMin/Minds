@@ -57,7 +57,7 @@ export function WorkspaceView() {
 		if (!target) return;
 		setActive(target.workspaceId);
 		setOpen({ workspaceId: target.workspaceId, path: target.path });
-		setKind(target.kind === "diff" ? "diff" : "file");
+		if (target.kind !== "checks") setKind(target.kind === "diff" ? "diff" : "file");
 	}, [target, setActive]);
 
 	const active = workspaces.find((workspace) => workspace.id === activeId) ?? null;
