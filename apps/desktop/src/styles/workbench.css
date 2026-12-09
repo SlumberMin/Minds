@@ -317,20 +317,20 @@
 /* ADR-0015: Apple-style chrome. The current nav item carries the tint, the
    sidebar lets the native window material through, and the primary action is
    a tinted capsule with a soft lit edge. */
-.workbench-nav-item.is-current {
+.workbench-shell .workbench-nav-item.is-current {
 	background: var(--tint-soft);
 	color: var(--tint);
 }
-.workbench-new {
+.workbench-shell .workbench-new {
 	box-shadow:
 		inset 0 1px 0 oklch(100% 0 0 / 0.22),
 		0 1px 2px var(--glass-shadow);
 }
-.has-window-material .workbench-sidebar {
+.has-window-material.has-window-material .workbench-sidebar {
 	background: color-mix(in oklab, var(--sidebar) var(--mat-liquid-opacity-nav), transparent);
 	backdrop-filter: saturate(var(--mat-liquid-saturation));
 }
-.has-window-material .workbench-toolbar {
+.has-window-material.has-window-material .workbench-toolbar {
 	background: color-mix(in oklab, var(--background) 88%, transparent);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -342,38 +342,39 @@
 }
 
 /* ui-moments pill language on the shell's own buttons (motion.md §8). */
-.workbench-new,
-.workbench-retry,
-.workbench-starters button {
+.workbench-shell .workbench-new,
+.workbench-shell .workbench-retry,
+.workbench-shell .workbench-starters button {
 	border-radius: 999px;
 	transition:
 		scale var(--motion-normal) var(--ease-spring),
 		opacity var(--motion-instant) var(--ease-standard),
 		background-color var(--motion-fast) var(--ease-standard);
 }
-.workbench-retry,
-.workbench-starters button {
+.workbench-shell .workbench-retry,
+.workbench-shell .workbench-starters button {
 	box-shadow:
 		inset 0 1px 0 var(--glass-edge-bright),
 		0 1px 2px var(--glass-shadow);
 }
-:is(.workbench-new, .workbench-retry, .workbench-starters button):active {
+.workbench-shell :is(.workbench-new, .workbench-retry, .workbench-starters button):active {
 	scale: 0.95;
 	opacity: 0.82;
 }
 /* Leaf-tab style: the current nav item is a raised capsule. */
-.workbench-nav-item {
+.workbench-shell .workbench-nav-item {
 	border-radius: 999px;
 	transition:
 		background-color var(--motion-fast) var(--ease-standard),
 		color var(--motion-fast) var(--ease-standard),
 		scale var(--motion-normal) var(--ease-spring);
 }
-.workbench-nav-item:active {
+.workbench-shell .workbench-nav-item:active {
 	scale: 0.97;
 }
 @media (prefers-reduced-motion: reduce) {
-	:is(.workbench-new, .workbench-retry, .workbench-starters button, .workbench-nav-item) {
+	.workbench-shell
+		:is(.workbench-new, .workbench-retry, .workbench-starters button, .workbench-nav-item) {
 		transition: none;
 	}
 }

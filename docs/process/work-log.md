@@ -1777,3 +1777,4 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - 门禁：`check:rust`、`minds-desktop` 测试、`bun run check` 见提交。
 - 仍待：§25.8 的工作台状态化主动作、服务商行内「测试连接 / 重新认证」、消息与 Diff 对象菜单、工作区 Monaco 按需加载、7 条 CSS 优先级警告、检查结果按版本过期、发布工作流 tag 对齐、主窗口与命令面板接原生玻璃。
+\n## 2026-12-09：清理 7 条 CSS 优先级警告\n\n- workbench.css 末尾追加的外壳规则统一加 `.workbench-shell` 作用域（Mica 规则用双类提升），消除 noDescendingSpecificity，样式结果不变。
