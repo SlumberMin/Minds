@@ -16,6 +16,11 @@ on:
 permissions:
   contents: write
 
+# One ref for everything: a pushed tag, or the tag typed into a manual run.
+# Checkout, the draft's tag and the asset names all use it (audit 2026-12-09).
+env:
+  RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
 jobs:
   bundle:
     name: ${{ matrix.os }}
@@ -32,6 +37,8 @@ jobs:
             target: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
@@ -62,6 +69,13 @@ jobs:
             \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) \
             -exec cp {} artifacts/ \;
           ls -la artifacts
+          # Record what was built, so a downloaded file can be traced back.
+          {
+            echo "ref=${RELEASE_REF}"
+            echo "sha=$(git rev-parse HEAD)"
+            echo "target=${{ matrix.target }}"
+            (cd artifacts && sha256sum * 2>/dev/null || shasum -a 256 *)
+          } > "artifacts/manifest-${{ matrix.target }}.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: minds-${{ matrix.target }}
@@ -74,6 +88,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_REF }}
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -85,6 +101,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
+          tag_name: ${{ env.RELEASE_REF }}
+          target_commitish: ${{ github.sha }}
           files: artifacts/*
           body: |
             ## 安装
