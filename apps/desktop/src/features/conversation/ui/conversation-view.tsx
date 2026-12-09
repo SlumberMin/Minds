@@ -190,6 +190,15 @@ export function ConversationView({
 								onOpenPath={onOpenPath}
 							/>
 						))}
+						{phase === "streaming" &&
+							!messages.some((m) => m.status === "streaming" && m.text.length > 0) && (
+								<div className="minds-thinking px-1" role="status" aria-live="polite">
+									<i />
+									<i />
+									<i />
+									<span>正在思考…</span>
+								</div>
+							)}
 					</>
 				)}
 			</FollowScroll>

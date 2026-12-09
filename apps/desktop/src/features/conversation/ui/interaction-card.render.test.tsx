@@ -153,9 +153,9 @@ describe("approval card", () => {
 		};
 		const container = await render(threeOptions);
 		expect(buttons(container).map((button) => button.textContent)).toEqual([
-			"Approve",
-			"Approve write for this session",
-			"Deny",
+			"批准",
+			"本会话内总是允许 write",
+			"拒绝",
 		]);
 		expect(buttons(container)[0]?.disabled).toBe(true);
 		expect(buttons(container)[1]?.disabled).toBe(true);

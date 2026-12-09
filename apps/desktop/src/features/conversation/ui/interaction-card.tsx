@@ -74,7 +74,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 			className="minds-enter rounded-xl border border-border bg-card p-3.5"
 		>
 			<h3 className="text-sm font-medium">
-				{request.kind === "open-url" ? "需要你在浏览器里完成" : request.title}
+				{request.kind === "open-url" ? "需要你在浏览器里完成" : zhTitle(request.title)}
 			</h3>
 
 			{request.kind === "approval" && (
@@ -274,7 +274,7 @@ function ApprovalBody({
 							})
 						}
 					>
-						{choice.label}
+						{zhChoice(choice.label)}
 					</button>
 				))}
 				{/* No separate "skip": the runtime's own choices already include a
@@ -343,4 +343,20 @@ function OpenUrlBody({
 			</div>
 		</div>
 	);
+}
+
+/** Chinese wording for the runtime's approval labels; unknown text passes through. */
+function zhChoice(label: string): string {
+	if (label === "Approve") return "批准";
+	if (label === "Deny") return "拒绝";
+	const session = /^Approve (.+) for this session$/.exec(label);
+	if (session) return `本会话内总是允许 ${session[1]}`;
+	return label;
+}
+
+function zhTitle(title: string): string {
+	const match = /^Allow tool: (\S+)\s*(?:Command:\s*)?([\s\S]*)$/.exec(title);
+	if (!match) return title;
+	const [, tool, rest] = match;
+	return rest ? `允许工具 ${tool} 执行：${rest}` : `允许使用工具 ${tool}？`;
 }

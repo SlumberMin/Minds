@@ -1,3 +1,4 @@
+import { ArrowDown } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	type FollowState,
@@ -88,7 +89,9 @@ export function FollowScroll({ children, revision, className }: FollowScrollProp
 			<div
 				ref={containerRef}
 				onScroll={onScroll}
-				className={className ?? "min-h-0 flex-1 space-y-5 overflow-y-auto px-1 pb-4"}
+				className={
+					className ?? "min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 pb-16"
+				}
 			>
 				{children}
 			</div>
@@ -96,12 +99,11 @@ export function FollowScroll({ children, revision, className }: FollowScrollProp
 				<button
 					type="button"
 					onClick={jump}
-					className="glass-float absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-border px-3 py-1.5 text-2xs shadow-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					aria-label="回到最新"
+					title="回到最新"
+					className="minds-pill minds-jump absolute bottom-3 left-1/2 z-10 inline-flex size-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-card text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 				>
-					回到最新
-					<span aria-hidden="true" className="ml-1 text-muted-foreground">
-						↓
-					</span>
+					<ArrowDown size={16} strokeWidth={2} aria-hidden="true" />
 				</button>
 			)}
 		</div>

@@ -178,3 +178,25 @@
 		grid-template-columns: 176px minmax(0, 1fr);
 	}
 }
+
+/* Long skill / agent / MCP descriptions must wrap inside the column, never
+   widen the page (grid and flex children default to min-width: auto). */
+.settings-content,
+.settings-stack,
+.settings-stack > *,
+.settings-content section,
+.settings-content li {
+	min-width: 0;
+	max-width: 100%;
+}
+.settings-content {
+	overflow-x: hidden;
+	overflow-wrap: anywhere;
+}
+.settings-content li p,
+.settings-content li .text-muted-foreground {
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}

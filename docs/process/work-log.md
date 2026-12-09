@@ -1918,3 +1918,12 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 顶栏权限徽标改为下拉菜单（只读 / 写操作需审批 / 完全访问），对话中随时切换；宿主按新策略复核下一次审批，「完全访问」的不询问在新会话生效。
 - 斜杠中文说明补充 switch / fast / ultrafast / slow / skillful / extended-context / security 等 30 余条。
 - 上下文 2%：未发消息时系统提示词、工具定义和项目说明已占用窗口，这是真实数字；悬停说明已加。
+
+## 2026-12-10：滚动遮挡、回到最新、等待提示、审批中文
+
+- 遮挡与滚不到底：「回到最新」带了 `.glass-float`，其 `position: relative` 覆盖了 Tailwind 的 `absolute`，按钮落进文档流撑满宽度、占住底部。改为圆形图标按钮（向下箭头、胶囊阴影、z-10），列表底部留白加大并 `overscroll-contain`。
+- 卡顿与残影：顶栏的 `backdrop-filter` 在每帧滚动时重算模糊，WebView2 下掉帧并留下未重绘的残影；改为不透明实色。
+- 主页面整体可滚：html / body / #root 设为 overflow hidden，只允许对话、列表、面板内部滚动。
+- 等待回复：运行中且还没有流式文字时，对话末尾显示三点呼吸「正在思考…」。
+- 审批中文：Approve → 批准，Deny → 拒绝，Approve X for this session → 本会话内总是允许 X；标题 Allow tool: → 允许工具 … 执行。只改显示，答复仍发送引擎原始选项 id。
+- 设置页（技能等）长描述撑出横向滚动：容器与列表项加 `min-width: 0`、换行，描述最多两行。审批按钮测试改为中文文案。
