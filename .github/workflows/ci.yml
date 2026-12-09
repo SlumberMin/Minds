@@ -99,6 +99,11 @@ jobs:
       - run: bun run build
       # `custom-protocol` is what makes the app serve the bundled frontend
       # instead of the dev server; every real build has it.
+      # tauri.windows.conf.json bundles the glass broker; its build script
+      # checks the resource exists, so build it first on Windows.
+      - name: Build glass broker
+        if: matrix.os == 'windows-latest'
+        run: cargo build --release -p minds-glass-broker
       - run: cargo check -p minds-desktop --features custom-protocol
 
   # R6: a Tauri build on all three desktop OSes, weekly and on demand.

@@ -1871,3 +1871,5 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 门禁：`bun run check`（383 用例、arch 0）通过。
 
 - 修正：broker 的二进制名是 `glass-broker.exe`（包名 minds-glass-broker），资源与工作流改用实际文件名。本机 `bun run package:win` 成功产出 MSI（7.74 MiB）与 NSIS（5.88 MiB）。
+
+- CI：Windows 的 app crate 检查前先构建 broker（tauri 构建脚本会校验资源存在）。
