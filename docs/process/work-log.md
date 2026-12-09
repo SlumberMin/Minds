@@ -1798,3 +1798,8 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 运行中切换工作区，旧请求回来后不再回填到新工作区。
 - 测试：指纹 1 例（与顺序无关、改动即变化）。
 - 门禁：`bun run check`（380 用例）。
+
+## 2026-12-09：会话索引列出目录内全部会话（审计增量）
+
+- `session_index.rs` 原 `find_session_file` 每个 cwd 目录只取最新一份，旧会话与搜索结果漏列。改为 `session_files` 枚举目录内全部 `.jsonl`（含旧版 `session.jsonl`），每份按 size/mtime 缓存独立判断。新增 1 例测试。
+- 门禁：session_index 15 例、`check:rust`、`bun run check` 通过。

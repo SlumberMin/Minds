@@ -136,25 +136,27 @@ impl SessionIndex {
 
         let mut live: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
 
+        // Real layout: one directory per cwd, one `<timestamp>_<uuid>.jsonl`
+        // per session inside it -- every one of them is a session, not only the
+        // newest (audit 2026-12-09). A legacy `<dir>/session.jsonl` is just
+        // another file in that list, and a top-level `.jsonl` is accepted too.
+        let mut candidates: Vec<PathBuf> = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
-            // Real layout: one directory per cwd, one `<timestamp>_<uuid>.jsonl`
-            // per session inside it. A legacy `<dir>/session.jsonl` is accepted
-            // too, so an older tree still lists.
-            let session_file = if path.is_dir() {
-                match find_session_file(&path) {
-                    Some(found) => found,
-                    None => {
-                        report.skipped += 1;
-                        continue;
-                    }
+            if path.is_dir() {
+                let found = session_files(&path);
+                if found.is_empty() {
+                    report.skipped += 1;
                 }
+                candidates.extend(found);
             } else if path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
-                path
+                candidates.push(path);
             } else {
                 report.skipped += 1;
-                continue;
-            };
+            }
+        }
+
+        for session_file in candidates {
             if !session_file.is_file() {
                 report.skipped += 1;
                 continue;
@@ -321,30 +323,23 @@ fn first_user_message(value: &serde_json::Value) -> Option<String> {
     Some(trimmed[..end].to_string())
 }
 
-/// The session file inside one cwd directory.
+/// Every session file inside one cwd directory, oldest first.
 ///
-/// Real sessions are `<timestamp>_<uuid>.jsonl`; a legacy tree uses
-/// `session.jsonl`. When a directory holds several, the newest wins.
-fn find_session_file(dir: &Path) -> Option<PathBuf> {
-    let legacy = dir.join("session.jsonl");
-    if legacy.is_file() {
-        return Some(legacy);
-    }
-    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
-    for entry in fs::read_dir(dir).ok()?.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("jsonl") {
-            continue;
-        }
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
-        if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
-            newest = Some((modified, path));
-        }
-    }
-    newest.map(|(_, path)| path)
+/// A directory holds one `.jsonl` per session that ran there; picking only the
+/// newest hid every older conversation from the list and from search.
+fn session_files(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("jsonl")
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 /// The default session root: `~/.omp/agent/sessions`.
@@ -576,5 +571,20 @@ mod tests {
     fn a_header_missing_required_fields_is_rejected() {
         assert!(parse_header(r#"{"type":"session","id":"x"}"#).is_none());
         assert!(parse_header(HEADER).is_some());
+    }
+
+    #[test]
+    fn every_session_file_in_a_directory_is_listed() {
+        let root = temp_root("many-per-dir");
+        let dir = root.join("cwd");
+        fs::create_dir_all(&dir).expect("dir");
+        for name in ["1_a.jsonl", "2_b.jsonl", "session.jsonl", "notes.txt"] {
+            fs::write(dir.join(name), "").expect("write");
+        }
+        let names: Vec<String> = session_files(&dir)
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
+            .collect();
+        assert_eq!(names, vec!["1_a.jsonl", "2_b.jsonl", "session.jsonl"]);
     }
 }
