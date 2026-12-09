@@ -15,6 +15,68 @@ use minds_workspace::WorkspaceRegistry;
 use serde::Serialize;
 use tauri::State;
 
+const REVIEW_ID: &str = "review:changes";
+
+/// Lines that should never reach a commit.
+const REVIEW_MARKERS: &[(&str, &str)] = &[
+    ("<<<<<<< ", "冲突标记"),
+    (">>>>>>> ", "冲突标记"),
+    ("console.log(", "调试输出"),
+    ("debugger;", "调试断点"),
+    ("dbg!(", "调试输出"),
+];
+
+/// Scan the changed files inside the workspace; each finding is `path:line`.
+pub fn review_changes(root: &Path) -> CheckResult {
+    let started = Instant::now();
+    let changes = match minds_git::status(root) {
+        Ok(state) => state.changes,
+        Err(error) => {
+            return CheckResult {
+                id: REVIEW_ID.into(),
+                status: "not-started".into(),
+                exit_code: None,
+                duration_ms: 0,
+                output: error.to_string(),
+            };
+        }
+    };
+    let mut findings = Vec::new();
+    for change in changes.iter().filter(|change| !change.outside_workspace) {
+        let Ok(text) = std::fs::read_to_string(root.join(&change.path)) else {
+            continue;
+        };
+        for (number, line) in text.lines().enumerate() {
+            for (marker, kind) in REVIEW_MARKERS {
+                if line.trim_start().starts_with(marker)
+                    || (marker.ends_with('(') && line.contains(marker))
+                {
+                    findings.push(format!("{}:{} {kind}", change.path, number + 1));
+                }
+            }
+        }
+    }
+    CheckResult {
+        id: REVIEW_ID.into(),
+        status: if findings.is_empty() {
+            "passed"
+        } else {
+            "failed"
+        }
+        .into(),
+        exit_code: Some(i32::from(!findings.is_empty())),
+        duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        output: if findings.is_empty() {
+            format!("已检查 {} 个改动文件，未发现问题。", changes.len())
+        } else {
+            findings.join(
+                "
+",
+            )
+        },
+    }
+}
+
 /// Output kept per run; the tail is what explains a failure.
 const MAX_OUTPUT: usize = 16 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(600);
@@ -61,6 +123,15 @@ pub fn presets_for(root: &Path) -> Vec<CheckPreset> {
                 }
             }
         }
+    }
+    // reviewGate (07 §后续提交中的机制增量): a built-in, deterministic review of
+    // the changed files — no command line, nothing from the renderer.
+    if minds_git::is_repository(root) {
+        presets.push(CheckPreset {
+            id: REVIEW_ID.into(),
+            label: "审查改动（冲突标记 / 调试残留）".into(),
+            command: String::new(),
+        });
     }
     if root.join("Cargo.toml").exists() {
         presets.push(CheckPreset {
@@ -196,9 +267,15 @@ pub async fn run_project_check(
         .into_iter()
         .find(|preset| preset.id == check_id)
         .ok_or_else(|| "这个项目没有声明这项检查".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || run_preset(&root, &preset, TIMEOUT))
-        .await
-        .map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        if preset.id == REVIEW_ID {
+            review_changes(&root)
+        } else {
+            run_preset(&root, &preset, TIMEOUT)
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -240,5 +317,38 @@ mod tests {
         let bad = run_preset(&dir, &preset("exit 3"), Duration::from_secs(30));
         assert_eq!(bad.status, "failed");
         assert_eq!(bad.exit_code, Some(3));
+    }
+
+    #[test]
+    fn review_flags_conflict_markers_and_debug_leftovers_in_changed_files() {
+        let dir = temp("review");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .output()
+                .expect("git");
+        };
+        git(&["init", "-b", "main"]);
+        std::fs::write(
+            dir.join("clean.ts"),
+            "const a = 1;
+",
+        )
+        .expect("w");
+        assert_eq!(review_changes(&dir).status, "passed");
+        std::fs::write(
+            dir.join("bad.ts"),
+            "ok
+<<<<<<< HEAD
+console.log(x)
+",
+        )
+        .expect("w");
+        let result = review_changes(&dir);
+        assert_eq!(result.status, "failed");
+        assert!(result.output.contains("bad.ts:2 冲突标记"));
+        assert!(result.output.contains("bad.ts:3 调试输出"));
     }
 }
