@@ -1,8 +1,10 @@
 import { Check, ChevronRight } from "lucide-react";
 import type { TimelineItem, TimelineTurn } from "../model/timeline";
 import { formatDuration, toolDuration } from "../model/tool-target";
+import { turnChangedFiles } from "../model/turn-changes";
 import { MessageItem } from "./message-item";
 import { type OpenPathHandler, ToolCallItem } from "./tool-call-item";
+import { TurnResultCard } from "./turn-result-card";
 import { formatTokens } from "./usage-panel";
 
 export type { OpenPathHandler };
@@ -32,6 +34,9 @@ export function TurnBlock({ block, live, onOpenPath }: TurnBlockProps) {
 			{block.items.map((item) => (
 				<TimelineRow key={rowKey(item)} item={item} onOpenPath={onOpenPath} />
 			))}
+			{block.turn?.status && (
+				<TurnResultCard files={turnChangedFiles(block.items)} onOpenPath={onOpenPath} />
+			)}
 		</section>
 	);
 }
