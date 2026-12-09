@@ -31,4 +31,4 @@ bun install
 bun run package:win
 ```
 
-安装包在 `target/release/bundle/`，会带上原生玻璃所需的 `glass-broker.exe`。
+安装包在 `target/release/bundle/`（当前版本 v0.1.0），会带上原生玻璃所需的 `glass-broker.exe`。
