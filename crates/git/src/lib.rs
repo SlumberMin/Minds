@@ -26,6 +26,11 @@ pub struct FileChange {
     pub worktree: char,
     pub staged: bool,
     pub untracked: bool,
+    /// True when the path lies outside the opened workspace but inside the
+    /// same repository. Such a file is still part of the index, so a commit
+    /// from this panel includes it — hiding it would make the count a lie.
+    #[serde(default)]
+    pub outside_workspace: bool,
     /// Present only for a rename or copy.
     pub original_path: Option<String>,
 }
@@ -162,7 +167,7 @@ pub fn status(directory: &Path) -> Result<RepositoryState, GitError> {
         state.changes = state
             .changes
             .into_iter()
-            .filter_map(|change| rebase(change, &prefix))
+            .map(|change| rebase(change, &prefix))
             .collect();
     }
     Ok(state)
@@ -177,21 +182,35 @@ fn workspace_prefix(directory: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Express a repository-relative change as workspace-relative.
+/// Express a repository-relative change as workspace-relative when it is under
+/// `prefix`; otherwise mark it and keep the repository-relative path.
 ///
-/// `None` when the change is outside the workspace: those files are not part of
-/// what the user opened, so showing them would offer edits they cannot make.
-fn rebase(change: FileChange, prefix: &str) -> Option<FileChange> {
-    let path = change.path.strip_prefix(prefix)?;
-    let original_path = match change.original_path {
-        Some(path) => Some(path.strip_prefix(prefix)?.to_string()),
-        None => None,
-    };
-    Some(FileChange {
-        path: path.to_string(),
-        original_path,
-        ..change
-    })
+/// Dropping out-of-workspace changes made the panel's staged count smaller than
+/// the commit's actual scope: `git commit` uses the whole repository index, so
+/// a file another client staged outside the opened folder would still be
+/// committed while invisible here. Keeping it marked lets the panel show the
+/// full list the commit will use.
+fn rebase(change: FileChange, prefix: &str) -> FileChange {
+    let inside = change.path.strip_prefix(prefix);
+    match inside {
+        Some(path) => {
+            let original_path = change.original_path.as_ref().and_then(|original| {
+                original
+                    .strip_prefix(prefix)
+                    .map(|relative| relative.to_string())
+                    .or_else(|| Some(original.to_string()))
+            });
+            FileChange {
+                path: path.to_string(),
+                original_path,
+                ..change
+            }
+        }
+        None => FileChange {
+            outside_workspace: true,
+            ..change
+        },
+    }
 }
 
 /// Parse `status --porcelain=v2 -z` output.
@@ -287,6 +306,7 @@ fn parse_change<'a>(
                 worktree,
                 staged: index != '.',
                 untracked: false,
+                outside_workspace: false,
                 original_path: original_path.map(|path| normalise(&path)),
             })
         }
@@ -304,6 +324,7 @@ fn parse_change<'a>(
                 worktree,
                 staged: index != '.',
                 untracked: false,
+                outside_workspace: false,
                 original_path: None,
             })
         }
@@ -313,6 +334,7 @@ fn parse_change<'a>(
             worktree: '?',
             staged: false,
             untracked: true,
+            outside_workspace: false,
             original_path: None,
         }),
         _ => None,
@@ -623,25 +645,33 @@ mod tests {
             worktree: '.',
             staged: true,
             untracked: false,
+            outside_workspace: false,
             original_path: Some("packages/pkg/old.rs".into()),
         };
-        let rebased = rebase(change, "packages/pkg/").expect("inside the workspace");
+        let rebased = rebase(change, "packages/pkg/");
         assert_eq!(rebased.path, "src/a.rs");
         assert_eq!(rebased.original_path.as_deref(), Some("old.rs"));
+        assert!(!rebased.outside_workspace);
     }
 
-    /// Changes outside the opened folder are not the user's to act on.
+    /// A change outside the opened folder is still in the index, so a commit
+    /// from this panel will include it. It must stay visible, marked, rather
+    /// than being dropped and making the staged count a lie.
     #[test]
-    fn a_change_outside_the_workspace_is_dropped() {
+    fn a_change_outside_the_workspace_is_kept_and_marked() {
         let change = FileChange {
             path: "other/file.rs".into(),
             index: 'M',
             worktree: '.',
             staged: true,
             untracked: false,
+            outside_workspace: false,
             original_path: None,
         };
-        assert!(rebase(change, "packages/pkg/").is_none());
+        let rebased = rebase(change, "packages/pkg/");
+        assert_eq!(rebased.path, "other/file.rs", "repo-relative path is kept");
+        assert!(rebased.staged);
+        assert!(rebased.outside_workspace, "the panel must flag it");
     }
 
     #[test]

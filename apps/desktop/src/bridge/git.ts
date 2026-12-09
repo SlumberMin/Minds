@@ -16,6 +16,8 @@ export interface GitFileChange {
 	worktree: string;
 	staged: boolean;
 	untracked: boolean;
+	/** In the index but outside the opened workspace; a commit still includes it. */
+	outsideWorkspace: boolean;
 	originalPath: string | null;
 }
 
@@ -77,6 +79,7 @@ function parseChange(value: unknown, path: string): GitFileChange {
 		worktree: asString(record, "worktree", path),
 		staged: record.staged === true,
 		untracked: record.untracked === true,
+		outsideWorkspace: record.outsideWorkspace === true,
 		originalPath: optionalString(record, "originalPath"),
 	};
 }

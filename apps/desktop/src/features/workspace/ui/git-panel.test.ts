@@ -9,6 +9,7 @@ function change(overrides: Partial<GitFileChange> = {}): GitFileChange {
 		worktree: "M",
 		staged: false,
 		untracked: false,
+		outsideWorkspace: false,
 		originalPath: null,
 		...overrides,
 	};
@@ -49,6 +50,23 @@ describe("git panel model", () => {
 		const { staged, unstaged } = groupChanges(changes);
 		expect(staged.map((entry) => entry.path)).toEqual(["a"]);
 		expect(unstaged.map((entry) => entry.path)).toEqual(["b"]);
+	});
+
+	// A file staged outside the opened folder is still in the index, so the
+	// commit button's count must include it to match what git actually commits.
+	it("counts a staged file outside the workspace toward the commit", () => {
+		const changes = [
+			change({ path: "module/part.txt", index: "M", worktree: ".", staged: true }),
+			change({
+				path: "outside.txt",
+				index: "M",
+				worktree: ".",
+				staged: true,
+				outsideWorkspace: true,
+			}),
+		];
+		const { staged } = groupChanges(changes);
+		expect(staged.map((entry) => entry.path)).toEqual(["module/part.txt", "outside.txt"]);
 	});
 
 	// Every file lands in exactly one group; a file shown twice is worse than

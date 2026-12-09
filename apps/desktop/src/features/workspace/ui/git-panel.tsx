@@ -279,15 +279,30 @@ function ChangeGroup({
 						<div className="flex items-center gap-2 px-3 py-1 hover:bg-accent">
 							<button
 								type="button"
-								className="min-w-0 flex-1 truncate text-left font-mono text-2xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+								disabled={change.outsideWorkspace || !onOpenFile}
+								title={
+									change.outsideWorkspace
+										? "仓库内、当前工作区外的文件，无法从工作区打开"
+										: undefined
+								}
+								className="min-w-0 flex-1 truncate text-left font-mono text-2xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-70"
 								onClick={() => onOpenFile?.(change.path)}
 							>
 								{change.originalPath ? `${change.originalPath} → ${change.path}` : change.path}
 							</button>
+							{change.outsideWorkspace && (
+								<span className="shrink-0 text-2xs text-muted-foreground" title="提交会包含此文件">
+									工作区外
+								</span>
+							)}
 							{rowAction && rowActionLabel && (
 								<button
 									type="button"
-									className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+									disabled={change.outsideWorkspace}
+									title={
+										change.outsideWorkspace ? "工作区外的文件请在其他 Git 客户端操作" : undefined
+									}
+									className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
 									onClick={() => rowAction(change)}
 								>
 									{rowActionLabel}
