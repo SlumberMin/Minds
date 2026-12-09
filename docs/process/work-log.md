@@ -1873,3 +1873,7 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 修正：broker 的二进制名是 `glass-broker.exe`（包名 minds-glass-broker），资源与工作流改用实际文件名。本机 `bun run package:win` 成功产出 MSI（7.74 MiB）与 NSIS（5.88 MiB）。
 
 - CI：Windows 的 app crate 检查前先构建 broker（tauri 构建脚本会校验资源存在）。
+
+## 2026-12-09：发布 v0.1.0
+
+- 版本统一升到 0.1.0，CI 三平台全绿后打 tag。macOS 任务因 runner 未分配被取消，单独重跑后通过。草稿里混入两个 linuxdeploy 构建工具 AppImage，已删除，收集步骤改为只收 `Minds*.AppImage`。安装包未签名（用户决定）。

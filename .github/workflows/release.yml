@@ -72,7 +72,7 @@ jobs:
         run: |
           mkdir -p artifacts
           find target -path '*/bundle/*' -type f \
-            \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) \
+            \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name 'Minds*.AppImage' \) \
             -exec cp {} artifacts/ \;
           ls -la artifacts
           # Record what was built, so a downloaded file can be traced back.
