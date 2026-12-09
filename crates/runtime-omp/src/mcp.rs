@@ -195,25 +195,67 @@ pub fn snapshot() -> Result<McpSnapshot, McpError> {
     snapshot_at(&path)
 }
 
-/// Add or replace one server, leaving every other key and field untouched.
+/// Add or update one server, merging only the fields the caller supplies.
+///
+/// The settings form knows a server's name, transport and target, but not its
+/// arguments, environment, headers or fields added by a newer OMP. Replacing
+/// the whole entry would silently erase those on every edit — and could flip
+/// an entry's own `enabled: false` back on. So only keys present in `patch`
+/// are overwritten; an empty array or object in the patch is a deliberate
+/// clear. Switching transport drops the old transport's exclusive fields.
 pub fn upsert_at(
     path: &Path,
     name: String,
-    mut server: Map<String, Value>,
+    patch: Map<String, Value>,
 ) -> Result<McpSnapshot, McpError> {
     if !valid_name(&name) {
         return Err(McpError::InvalidName(name));
     }
-    let kind = server
+
+    let (mut document, _) = read_document(path)?;
+    let servers = document
+        .entry("mcpServers")
+        .or_insert_with(|| Value::Object(Map::new()));
+    let map = servers
+        .as_object_mut()
+        .ok_or_else(|| McpError::Malformed("mcpServers 不是对象".to_string()))?;
+
+    let mut merged = map
+        .get(&name)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let old_kind = merged
         .get("type")
         .and_then(Value::as_str)
-        .unwrap_or("stdio");
-    let usable = match kind {
-        "stdio" => server
+        .unwrap_or("stdio")
+        .to_string();
+    let kind = patch
+        .get("type")
+        .and_then(Value::as_str)
+        .unwrap_or(&old_kind)
+        .to_string();
+
+    if old_kind != kind {
+        if kind == "stdio" {
+            merged.remove("url");
+            merged.remove("headers");
+        } else {
+            merged.remove("command");
+            merged.remove("args");
+            merged.remove("env");
+        }
+    }
+    for (key, value) in patch {
+        merged.insert(key, value);
+    }
+
+    let usable = match kind.as_str() {
+        "stdio" => merged
             .get("command")
             .and_then(Value::as_str)
             .is_some_and(|command| !command.is_empty()),
-        "http" | "sse" => server
+        "http" | "sse" => merged
             .get("url")
             .and_then(Value::as_str)
             .is_some_and(|url| !url.is_empty()),
@@ -224,21 +266,15 @@ pub fn upsert_at(
             "{kind} 缺少 command 或 url"
         )));
     }
-    // A stdio server omits `type` in the canonical OMP shape; an explicit
-    // `stdio` is valid too but needless. Enabled state lives in the two lists.
-    server.remove("enabled");
-    if server.get("type").and_then(Value::as_str) == Some("stdio") {
-        server.remove("type");
+
+    // OMP's canonical stdio shape omits `type`. An entry's own `enabled` flag
+    // belongs to another tool (or an older OMP); the form never sends one, so
+    // merging leaves it exactly as it found it.
+    if kind == "stdio" {
+        merged.remove("type");
     }
 
-    let (mut document, _) = read_document(path)?;
-    let servers = document
-        .entry("mcpServers")
-        .or_insert_with(|| Value::Object(Map::new()));
-    let map = servers
-        .as_object_mut()
-        .ok_or_else(|| McpError::Malformed("mcpServers 不是对象".to_string()))?;
-    map.insert(name, Value::Object(server));
+    map.insert(name, Value::Object(merged));
     write_document(path, &document)?;
     snapshot_at(path)
 }
@@ -397,6 +433,135 @@ mod tests {
             original["mcpServers"]["keep"]["futureField"]
         );
         assert_eq!(after["mcpServers"]["added"]["command"], "added-cmd");
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn editing_a_stdio_server_keeps_unsubmitted_fields() {
+        let path = temp_path("edit-stdio");
+        write_json(
+            &path,
+            serde_json::json!({
+                "mcpServers": {
+                    "s": {
+                        "command": "old-cmd",
+                        "args": ["-y", "srv"],
+                        "env": { "TOKEN": "secret" },
+                        "enabled": false,
+                        "futureField": { "nested": true }
+                    }
+                },
+                "futureTopLevel": 7
+            }),
+        );
+
+        // A form that only edits the command must not erase args, env, the
+        // entry's own enabled flag, or fields this version does not know.
+        let mut patch = Map::new();
+        patch.insert("type".to_string(), Value::String("stdio".to_string()));
+        patch.insert("command".to_string(), Value::String("new-cmd".to_string()));
+        upsert_at(&path, "s".to_string(), patch).expect("upserts");
+
+        let after = read_json(&path);
+        let entry = &after["mcpServers"]["s"];
+        assert_eq!(entry["command"], "new-cmd");
+        assert_eq!(entry["args"], serde_json::json!(["-y", "srv"]));
+        assert_eq!(entry["env"]["TOKEN"], "secret");
+        assert_eq!(entry["enabled"], false);
+        assert_eq!(entry["futureField"]["nested"], true);
+        assert_eq!(after["futureTopLevel"], 7);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn editing_an_http_server_keeps_headers_and_unknown_fields() {
+        let path = temp_path("edit-http");
+        write_json(
+            &path,
+            serde_json::json!({
+                "mcpServers": {
+                    "remote": {
+                        "type": "http",
+                        "url": "https://old.test/mcp",
+                        "headers": { "Authorization": "Bearer secret" },
+                        "timeout": 30000.0,
+                        "futureField": 1
+                    }
+                }
+            }),
+        );
+
+        let mut patch = Map::new();
+        patch.insert("type".to_string(), Value::String("http".to_string()));
+        patch.insert(
+            "url".to_string(),
+            Value::String("https://new.test/mcp".to_string()),
+        );
+        // No headers in the patch: the credential stays in the host file.
+        upsert_at(&path, "remote".to_string(), patch).expect("upserts");
+
+        let after = read_json(&path);
+        let entry = &after["mcpServers"]["remote"];
+        assert_eq!(entry["url"], "https://new.test/mcp");
+        assert_eq!(entry["headers"]["Authorization"], "Bearer secret");
+        assert_eq!(entry["timeout"], 30000.0);
+        assert_eq!(entry["futureField"], 1);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn an_empty_field_in_the_patch_explicitly_clears_it() {
+        let path = temp_path("clear-field");
+        write_json(
+            &path,
+            serde_json::json!({
+                "mcpServers": {
+                    "s": { "command": "cmd", "args": ["-y", "srv"], "env": { "A": "1" } }
+                }
+            }),
+        );
+
+        let mut patch = Map::new();
+        patch.insert("type".to_string(), Value::String("stdio".to_string()));
+        patch.insert("command".to_string(), Value::String("cmd".to_string()));
+        patch.insert("args".to_string(), Value::Array(Vec::new()));
+        patch.insert("env".to_string(), Value::Object(Map::new()));
+        upsert_at(&path, "s".to_string(), patch).expect("upserts");
+
+        let after = read_json(&path);
+        let entry = &after["mcpServers"]["s"];
+        assert_eq!(entry["args"], serde_json::json!([]));
+        assert_eq!(entry["env"], serde_json::json!({}));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn switching_transport_drops_fields_of_the_old_one() {
+        let path = temp_path("switch-transport");
+        write_json(
+            &path,
+            serde_json::json!({
+                "mcpServers": {
+                    "s": { "command": "cmd", "args": ["-y"], "env": { "A": "1" } }
+                }
+            }),
+        );
+
+        let mut patch = Map::new();
+        patch.insert("type".to_string(), Value::String("http".to_string()));
+        patch.insert(
+            "url".to_string(),
+            Value::String("https://new.test/mcp".to_string()),
+        );
+        upsert_at(&path, "s".to_string(), patch).expect("upserts");
+
+        let after = read_json(&path);
+        let entry = &after["mcpServers"]["s"];
+        assert_eq!(entry["type"], "http");
+        assert_eq!(entry["url"], "https://new.test/mcp");
+        assert!(entry.get("command").is_none());
+        assert!(entry.get("args").is_none());
+        assert!(entry.get("env").is_none());
         let _ = std::fs::remove_file(path);
     }
 

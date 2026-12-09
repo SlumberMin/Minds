@@ -64,6 +64,9 @@ fn into_document(input: McpServerInput) -> Map<String, Value> {
             }
         }
         _ => {
+            // The transport is sent explicitly so the shell can tell a stdio
+            // edit apart from an http one and drop the old transport's fields.
+            server.insert("type".to_string(), Value::String("stdio".to_string()));
             server.insert("command".to_string(), Value::String(input.target));
             if !input.args.is_empty() {
                 server.insert(
@@ -131,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn stdio_server_omits_type_and_keeps_args() {
+    fn stdio_server_declares_transport_and_keeps_args() {
         let mut value = input("stdio", "npx");
         value.args = vec!["-y".to_string(), "srv".to_string()];
         let document = into_document(value);
@@ -139,8 +142,22 @@ mod tests {
             document.get("command"),
             Some(&Value::String("npx".to_string()))
         );
-        assert!(document.get("type").is_none());
+        // Explicit transport lets the shell detect a stdio↔http switch. The
+        // store still writes the canonical shape (without `type`) for stdio.
+        assert_eq!(document["type"], Value::String("stdio".to_string()));
         assert_eq!(document["args"].as_array().expect("array").len(), 2);
+    }
+
+    #[test]
+    fn editing_without_optional_fields_sends_no_overwrite() {
+        // The form only knows name/transport/target. Empty optional fields
+        // must be absent from the patch so the host preserves the stored ones,
+        // not an instruction to clear them.
+        let document = into_document(input("stdio", "npx"));
+        assert!(document.get("args").is_none());
+        assert!(document.get("env").is_none());
+        assert!(document.get("timeout").is_none());
+        assert!(document.get("headers").is_none());
     }
 
     #[test]
