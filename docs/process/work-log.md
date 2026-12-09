@@ -1882,3 +1882,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - README 改为面向用户：居中标题与徽章（版本、CI、MIT、平台、无遥测）、「为什么是 Minds」七点、下载表与未签名说明、三分钟上手与快捷键、隐私要点、设计原则、开发命令、致谢；许可证由「待定」改为实际的 MIT。
 - docs/README 加快速上手入口。截图尚无（需真机截取），未放占位图。
+
+## 2026-12-09：目录整理与文档命名
+
+- 根目录受版本控制的文件都是各工具要求放在根部的配置（Cargo、Bun、Biome、Vitest、Tauri、Git），保持不动。删除已忽略的临时目录 `.tmp`、`.probe`。
+- 文档：`docs/quick-start.md` 移到 `docs/guide/quick-start.md`，`docs/` 根下只留索引；`design/ATTRIBUTION.md` 改为小写 `attribution.md`，与其余文档的短横线小写命名一致。README 与 docs 索引链接已同步。
+- 桌面新增快捷方式「Minds 项目」，指向本地仓库目录。

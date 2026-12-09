@@ -14,7 +14,7 @@
 ![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-supported-lightgrey)
 ![Telemetry](https://img.shields.io/badge/telemetry-none-2ea043)
 
-[下载](#下载) · [快速上手](docs/quick-start.md) · [功能](#为什么是-minds) · [隐私](#隐私与数据边界) · [参与开发](#参与开发)
+[下载](#下载) · [快速上手](docs/guide/quick-start.md) · [功能](#为什么是-minds) · [隐私](#隐私与数据边界) · [参与开发](#参与开发)
 
 </div>
 
@@ -62,7 +62,7 @@
 | `Ctrl` `1` / `2` / `3` | 工作台 / 工作区 / 设置 |
 | `Shift` `F10`          | 当前对象的右键菜单     |
 
-完整说明与排错见 [快速上手](docs/quick-start.md)。
+完整说明与排错见 [快速上手](docs/guide/quick-start.md)。
 
 ## 隐私与数据边界
 

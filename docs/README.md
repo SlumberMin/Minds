@@ -7,7 +7,7 @@
 | 你想…                          | 去哪                                  |
 | ------------------------------ | ------------------------------------- |
 | 了解项目是什么、怎么跑起来     | [根 README](../README.md)             |
-| 下载安装、第一次使用、排错     | [快速上手](quick-start.md)            |
+| 下载安装、第一次使用、排错     | [快速上手](guide/quick-start.md)      |
 | 看三个参考项目的研究结论       | [`research/`](research/)              |
 | 理解系统如何组织、目录怎么分类 | [`architecture/`](architecture/)      |
 | 看设计语言与 token             | [`design/`](design/)                  |
@@ -67,7 +67,7 @@
 | [设计语言总纲](design/README.md)              | 原则、单色强调手段、排版、Glass 分层与降级、动效、主题、token、布局与导航 |
 | [工艺规则](design/craft/anti-ai-slop.md)      | AI 味反模式、五种必做状态、动效纪律、无障碍基线等（第三方，Apache-2.0）   |
 | [设计系统清单](design/design-system/minds.md) | token 平铺清单，供 design-lint 比对                                       |
-| [第三方声明](design/ATTRIBUTION.md)           | 设计工具与 craft 规则的来源与许可                                         |
+| [第三方声明](design/attribution.md)           | 设计工具与 craft 规则的来源与许可                                         |
 
 ### `process/` 过程记录
 
