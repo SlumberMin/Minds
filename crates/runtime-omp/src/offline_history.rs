@@ -5,14 +5,17 @@
 //! the same messages already, in the same order, so switching sessions can show
 //! the conversation immediately and let the runtime attach in the background.
 //!
-//! Only `type: "message"` records are read. Tool calls, model changes and
-//! activation records are skipped: they carry run state, not the transcript, and
-//! inventing events from them would show things the user never saw.
+//! Only `type: "message"` records are read, including the tool calls an
+//! assistant message announces and the `toolResult` messages that answer them.
+//! Model changes and activation records are skipped: they carry run state.
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
-use minds_runtime::domain::{MessagePatch, MessageRole, MessageStatus, RuntimeEvent, UsageReport};
+use minds_runtime::domain::{
+    MessagePatch, MessageRole, MessageStatus, RuntimeEvent, ToolCallEvent, ToolCallPhase,
+    UsageReport,
+};
 
 use crate::translate::usage_report;
 
@@ -57,6 +60,12 @@ fn read_lines(lines: impl Iterator<Item = std::io::Result<String>>) -> OfflineHi
         let Some(message) = value.get("message") else {
             continue;
         };
+        // A tool result closes the call it answers, the same pairing the
+        // live history uses, so tool rows survive a repaint from disk.
+        if let Some(event) = tool_result_event(message) {
+            history.events.push(event);
+            continue;
+        }
         let Some(role) = role_of(message) else {
             continue;
         };
@@ -68,6 +77,9 @@ fn read_lines(lines: impl Iterator<Item = std::io::Result<String>>) -> OfflineHi
                 patch,
             });
             index += 1;
+        }
+        if role == MessageRole::Assistant {
+            history.events.extend(tool_call_events(message));
         }
         if role == MessageRole::Assistant
             && let Some(usage) = message.get("usage").and_then(usage_of)
@@ -91,6 +103,68 @@ fn role_of(message: &serde_json::Value) -> Option<MessageRole> {
         // reconstruct; showing them as messages would be wrong.
         _ => None,
     }
+}
+
+/// Every `toolCall` block of an assistant message, as a started call.
+fn tool_call_events(message: &serde_json::Value) -> Vec<RuntimeEvent> {
+    let Some(content) = message.get("content").and_then(serde_json::Value::as_array) else {
+        return Vec::new();
+    };
+    content
+        .iter()
+        .filter(|block| block.get("type").and_then(serde_json::Value::as_str) == Some("toolCall"))
+        .filter_map(|block| {
+            let call_id = block.get("id")?.as_str()?.to_string();
+            let tool = block.get("name")?.as_str()?.to_string();
+            Some(RuntimeEvent::ToolCall {
+                event: ToolCallEvent {
+                    call_id,
+                    phase: ToolCallPhase::Started,
+                    tool,
+                    input: block.get("arguments").cloned(),
+                    output: None,
+                    exit_code: None,
+                    error: None,
+                },
+            })
+        })
+        .collect()
+}
+
+/// A `toolResult` message as the finish of its call.
+fn tool_result_event(message: &serde_json::Value) -> Option<RuntimeEvent> {
+    if message.get("role").and_then(serde_json::Value::as_str) != Some("toolResult") {
+        return None;
+    }
+    let call_id = message.get("toolCallId")?.as_str()?.to_string();
+    let tool = message
+        .get("toolName")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let output = message
+        .get("content")
+        .and_then(serde_json::Value::as_array)
+        .map(|blocks| {
+            blocks
+                .iter()
+                .filter_map(|block| block.get("text").and_then(serde_json::Value::as_str))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    let failed = message.get("isError").and_then(serde_json::Value::as_bool) == Some(true);
+    Some(RuntimeEvent::ToolCall {
+        event: ToolCallEvent {
+            call_id,
+            phase: ToolCallPhase::Finished,
+            tool,
+            input: None,
+            error: failed.then(|| output.clone()),
+            output: Some(output),
+            exit_code: None,
+        },
+    })
 }
 
 /// One patch carrying the whole message body.
@@ -193,9 +267,18 @@ mod tests {
     }
 
     #[test]
-    fn tool_results_are_not_shown_as_messages() {
-        let tool = r#"{"type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"out"}]}}"#;
-        assert!(lines(&[tool]).events.is_empty());
+    fn tool_calls_are_paired_with_their_results() {
+        let call = r#"{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"ls"}}]}}"#;
+        let result = r#"{"type":"message","message":{"role":"toolResult","toolCallId":"c1","toolName":"bash","content":[{"type":"text","text":"out"}]}}"#;
+        let events = lines(&[call, result]).events;
+        assert_eq!(events.len(), 2, "start and finish, no message");
+        match &events[1] {
+            RuntimeEvent::ToolCall { event } => {
+                assert_eq!(event.phase, ToolCallPhase::Finished);
+                assert_eq!(event.output.as_deref(), Some("out"));
+            }
+            other => panic!("expected a tool call, got {other:?}"),
+        }
     }
 
     #[test]

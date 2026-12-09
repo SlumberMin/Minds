@@ -228,12 +228,16 @@ export function App() {
 		[openTarget],
 	);
 
+	// Choosing a folder from the header never jumps views. In the workspace it
+	// switches the folder shown; in a conversation a session cannot move, so it
+	// starts a new task in that folder — the header then names the folder the
+	// new task really runs in.
 	const handleOpenWorkspace = useCallback(
 		(id: string) => {
 			setActiveWorkspace(id);
-			setView("workspace");
+			if (view !== "workspace") startTask(id);
 		},
-		[setActiveWorkspace],
+		[setActiveWorkspace, startTask, view],
 	);
 
 	return (

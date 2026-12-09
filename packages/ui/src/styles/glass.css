@@ -9,11 +9,17 @@
  * machine that cannot render it.
  */
 
+/* Position is left to the element: popovers are absolute, menus fixed. A
+   blanket `position: relative` here overrode those utilities and pulled
+   popovers into the header's flow, where they were clipped. */
 .glass-nav,
 .glass-float,
 .glass-modal {
-	position: relative;
 	isolation: isolate;
+}
+
+.glass-nav {
+	position: relative;
 }
 
 /* Specular sheen: a top-down sheen that reads as a lit glass surface.
