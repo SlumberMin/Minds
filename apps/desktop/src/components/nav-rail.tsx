@@ -43,7 +43,7 @@ export function NavRail({
 					<div className="workbench-sidebar-top">
 						<button
 							type="button"
-							className="workbench-new minds-pressable"
+							className="workbench-new minds-pressable minds-glare"
 							aria-label="新建任务"
 							title="新建任务（Ctrl/Cmd+N）"
 							onClick={onNewTask}

@@ -76,7 +76,7 @@ export function WorkspaceSelector({ cwd, onOpenWorkspace }: WorkspaceSelectorPro
 					<div
 						role="dialog"
 						aria-label="选择工作区"
-						className="minds-modal-in glass-modal absolute top-full left-0 z-50 mt-1 w-72 rounded-xl border border-border p-2 shadow-lg"
+						className="minds-popover-in glass-modal absolute top-full left-0 z-50 mt-1 w-72 rounded-xl border border-border p-2 shadow-lg"
 					>
 						{outside && (
 							<p className="px-1 py-1 text-2xs text-muted-foreground">

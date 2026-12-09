@@ -113,7 +113,7 @@ function ContextMenu({ menu, onClose }: { menu: OpenMenu; onClose: () => void })
 				ref={ref}
 				role="menu"
 				tabIndex={-1}
-				className="glass-modal fixed z-50 min-w-40 rounded-lg border border-border p-1 shadow-lg"
+				className="glass-modal minds-popover-in fixed z-50 min-w-40 rounded-lg border border-border p-1 shadow-lg"
 				style={{ left: position.x, top: position.y }}
 				onKeyDown={move}
 			>

@@ -1710,3 +1710,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 落地：`App.tsx` 在第一次进入工作区后保持其挂载，其他视图下用 `hidden` 隐藏；`artifact-pane.tsx` 编辑器常驻，终端首次打开后常驻，Diff 仍按需渲染。交接文档补 §25.7。
 - 未验证：真机上切换后终端会话与未保存缓冲是否完好、隐藏状态下 xterm 重新显示时的尺寸适配。
 - 门禁：`bun run check`（379 用例、design 0、arch 0）。
+
+## 2026-12-09：液态玻璃与微动效续做（motion M3 / M5）
+
+- M3 浮层：新增 `minds-popover-in`（`--motion-rise` 位移 + 淡入，`--motion-fast`，无过冲，减少动态效果时关闭）。右键菜单、模型选择器、工作区选择器这类锚定下拉从 Modal 动画改为它，符合 motion.md §3.2「Popover 从锚点位移、Context Menu 要快」；命令面板与审批弹窗仍用 Modal 规范。
+- M5 玻璃：CSS 档掠光 `minds-glare` 此前没有挂载点，现接到侧栏「新建任务」（导航玻璃层的主入口）。原生 liquid-glass 层的掠光与边缘高光联调需真机，未做。
+- M4 剩余：错误抖动、对话加载三点尚无对应真实状态的挂载点，未硬塞。
+- 门禁见提交。

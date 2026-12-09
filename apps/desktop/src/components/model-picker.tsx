@@ -89,7 +89,7 @@ export function ModelPicker({
 						role="dialog"
 						aria-modal="true"
 						aria-label="选择模型"
-						className="minds-modal-in glass-modal absolute top-full right-0 z-50 mt-1 w-80 rounded-xl border border-border p-2 shadow-lg"
+						className="minds-popover-in glass-modal absolute top-full right-0 z-50 mt-1 w-80 rounded-xl border border-border p-2 shadow-lg"
 					>
 						<input
 							ref={searchRef}
