@@ -1673,3 +1673,11 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 测试：`clampMenu` 2 例。
 - 未验证：Windows MSI 正式包实机右键、读屏朗读菜单。
 - 门禁：`bun run check`（377 用例、design lint 0、arch 0）。
+
+## 2026-12-09：工单 #10 在任务内提供 Diff、检查结果与恢复入口
+
+- 现状：工具调用里的路径已可打开 Diff（`onOpenPath(path, "diff")`），文件历史恢复已按工作区校验归属（`4772b27`）；缺「运行项目预设检查」。
+- 落地：宿主新增 `commands/checks.rs`：`list_project_checks` 只从工作区根目录的 `package.json`（check / test / lint 脚本，按锁文件选 bun 或 npm）和 `Cargo.toml` 推出检查；`run_project_check` 只接受检查 id，不接受命令行，在工作区根目录运行，按真实退出码给出 passed / failed / timed-out / not-started，保留输出尾部 16 KB，超时 600 秒。渲染层新增 `bridge/checks.ts`（严格解析）与工作区侧栏「检查」页：运行、重新运行、失败显示输出与退出码。
+- 测试：Rust 2 例（只认声明的脚本、真实退出码决定结果），bridge 2 例。
+- 未验证：小仓库真机走一遍「任务 → Diff → 检查 → 恢复」完整路径。
+- 门禁：`bun run check`（379 用例、design lint 0、arch 0）、`check:rust` 通过。

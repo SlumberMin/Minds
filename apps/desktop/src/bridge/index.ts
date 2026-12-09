@@ -23,6 +23,15 @@ export {
 	setApprovalPolicy,
 } from "./approval";
 export {
+	type CheckPreset,
+	type CheckResult,
+	type CheckStatus,
+	listProjectChecks,
+	parseCheckPresets,
+	parseCheckResult,
+	runProjectCheck,
+} from "./checks";
+export {
 	type EngineState,
 	type EngineStatus,
 	engineStatus,

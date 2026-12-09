@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { gitCommit, gitStage, gitUnstage, isTauriHost, type WorkspaceDto } from "../../../bridge";
 import { useGitStatusStore } from "../model/git-status-store";
+import { ChecksPanel } from "./checks-panel";
 import { FileTree } from "./file-tree";
 import { changeLabel, GitPanel } from "./git-panel";
 
@@ -23,7 +24,7 @@ export function WorkspaceSidebar({
 	onOpenFile,
 	onPickFolder,
 }: WorkspaceSidebarProps) {
-	const [tab, setTab] = useState<"files" | "git">("files");
+	const [tab, setTab] = useState<"files" | "git" | "checks">("files");
 	const load = useGitStatusStore((state) => state.load);
 	const changes = useGitStatusStore((state) => state.repository?.changes ?? null);
 
@@ -64,10 +65,13 @@ export function WorkspaceSidebar({
 					badge={changes && changes.length > 0 ? changes.length : null}
 					onClick={() => setTab("git")}
 				/>
+				<Tab active={tab === "checks"} label="检查" onClick={() => setTab("checks")} />
 			</div>
 
 			<div className="min-h-0 flex-1 overflow-y-auto">
-				{tab === "git" ? (
+				{tab === "checks" ? (
+					<ChecksPanel workspaceId={workspace.id} />
+				) : tab === "git" ? (
 					<GitPanel
 						workspaceId={workspace.id}
 						load={load}
