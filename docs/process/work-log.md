@@ -1824,3 +1824,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - `runtime-port.ts` 的补发原先忽略宿主返回的 `complete`，日志已淘汰时把残缺的补发当作完整。现在 `complete: false` 时先插入一条 seq 0 的宿主提示（`replay.incomplete`，警告级），说明有实时事件超出补发范围、以重新打开后的记录为准，再给出能补到的批次。
 - 未做：自动从磁盘记录重建（需要 store 侧合并策略，单独处理）。
 - 门禁：`bun run check`（380 用例）通过。
+
+## 2026-12-09：补发不全时从磁盘重建对话（审计增量）
+
+- 接上一条：`consumeBatches` 遇到 `replay.incomplete` 提示时调用 `onGap`，store 用 `repaintFromDisk` 重新读取会话文件覆盖转录，保留当前 phase；期间已切换会话则不覆盖，之后的实时事件继续叠加。新增 `isReplayGap` 1 例测试。`conversation-store.ts` 守住 400 行上限。
+- 未验证：真机断线超窗后的实际效果。
+- 门禁：`bun run check`（381 用例、arch 0）通过。

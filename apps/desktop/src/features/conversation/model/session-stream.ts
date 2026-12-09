@@ -24,12 +24,15 @@ export async function consumeBatches(
 	isCurrent: () => boolean,
 	apply: (event: RuntimeEvent) => void,
 	onEnded: () => void,
+	onGap?: () => void,
 ): Promise<void> {
 	try {
 		for await (const batch of handle.events(controller.signal)) {
 			if (!isCurrent() || controller.signal.aborted) return;
 			for (const event of batch.events) {
 				apply(event);
+				// The host could not fill a gap: the file on disk is the authority.
+				if (isReplayGap(event)) onGap?.();
 			}
 			await handle.ack(batch.seq);
 		}
@@ -40,6 +43,25 @@ export async function consumeBatches(
 	} finally {
 		onEnded();
 	}
+}
+
+/**
+ * Missed events the host can no longer replay: repaint the transcript from the
+ * file, keeping the live phase. Later events keep folding on top. A session
+ * switched away from in the meantime is left alone.
+ */
+export async function repaintFromDisk(
+	currentId: () => string | null,
+	set: (patch: Partial<ConversationState>) => void,
+): Promise<void> {
+	const id = currentId();
+	const transcript = id ? await readOfflineTranscript(id) : null;
+	if (transcript && currentId() === id) set(transcript);
+}
+
+/** The notice the bridge inserts when the host's log no longer covers a gap. */
+export function isReplayGap(event: RuntimeEvent): boolean {
+	return event.type === "notice" && event.notice.code === "replay.incomplete";
 }
 
 /**

@@ -1,14 +1,11 @@
 /**
  * Conversation store: owns one open session and applies batches to the pure
- * reducer. The UI only reads from here.
- *
- * Session lifecycle notes:
+ * reducer. The UI only reads from here. Session lifecycle notes:
  * - `open()` is idempotent and safe under React StrictMode double-invocation;
  * - when the runtime ends its event stream (script finished, process exited),
  *   the store keeps the transcript and transparently reopens on the next send,
  *   so the demo never turns into a dead input box.
  */
-
 import type {
 	HostCommand,
 	ImageRef,
@@ -27,7 +24,9 @@ import {
 	removeRequest,
 } from "./conversation-state";
 import { getRuntimePort } from "./runtime-port";
-import { consumeBatches, readOfflineTranscript, resolveOpenSession } from "./session-stream";
+import * as stream from "./session-stream";
+
+const { consumeBatches, readOfflineTranscript, repaintFromDisk, resolveOpenSession } = stream;
 
 interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
@@ -100,6 +99,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				activeController = null;
 				onEnded();
 			},
+			() => void repaintFromDisk(() => useConversationStore.getState().sessionId, set),
 		).catch((error: unknown) => {
 			set({
 				phase: "failed",
