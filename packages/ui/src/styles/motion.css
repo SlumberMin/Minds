@@ -307,3 +307,41 @@
 		animation: none;
 	}
 }
+
+/* --- Copy confirmation (M4), adapted from UI Moments "Copy Button" (MIT) --- */
+.minds-copy-icon {
+	display: inline-grid;
+}
+.minds-copy-icon svg {
+	grid-area: 1 / 1;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	transition:
+		scale var(--motion-normal) var(--ease-spring),
+		opacity var(--motion-fast) var(--ease-standard);
+}
+.minds-copy-check {
+	stroke-width: 2.2;
+	stroke-dasharray: 16;
+	stroke-dashoffset: 16;
+	transition: stroke-dashoffset var(--motion-normal) var(--ease-decelerate) 100ms;
+}
+.minds-copy[data-done] {
+	color: var(--foreground);
+}
+.minds-copy[data-done] .minds-copy-clip {
+	scale: 0.4;
+	opacity: 0;
+}
+.minds-copy[data-done] .minds-copy-check {
+	stroke-dashoffset: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+	.minds-copy-icon svg,
+	.minds-copy-check {
+		transition: none;
+	}
+}

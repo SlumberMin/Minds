@@ -1717,3 +1717,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - M5 玻璃：CSS 档掠光 `minds-glare` 此前没有挂载点，现接到侧栏「新建任务」（导航玻璃层的主入口）。原生 liquid-glass 层的掠光与边缘高光联调需真机，未做。
 - M4 剩余：错误抖动、对话加载三点尚无对应真实状态的挂载点，未硬塞。
 - 门禁见提交。
+
+## 2026-12-09：按 ui-moments 落地复制确认动效（M4）
+
+- 来源：[guanmo-ai/ui-moments](https://github.com/guanmo-ai/ui-moments)（MIT）「Action feedback / Copy Button」。按它的结构改写：剪贴板图标缩小淡出（spring），对勾沿笔画描边（`stroke-dashoffset`，延迟 100ms），文字换成「已复制」，1.5s 后复原；另加 `aria-live` 给读屏。时长与缓动换成 Minds 的 motion token，颜色用主题 token，减少动态效果时瞬时切换。已登记 `THIRD-PARTY-NOTICES.md`。
+- 影响：`CopyButton` 是对话正文、工具输出和 Diff 共用的组件，三处同时生效。
+- 其余 ui-moments 条目按 motion.md §5 排除清单筛：Like Burst、Paper Plane 等属于演示类，不进工作台；Code Shake 留给真实的校验失败挂载点。
+- 门禁见提交。

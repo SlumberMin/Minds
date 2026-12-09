@@ -9,6 +9,7 @@ upstream source, its license, and the commit or version it was taken from.
 | Open Design (via ZCode `design-plugin`) | Apache-2.0 | `skills/design/scripts/*` (0.8.0)  | `scripts/design-lint/*` — token lint tooling, unmodified                |
 | Oh My Pi (`omp-rpc`)                    | MIT        | `sdk/rust/omp-rpc` @ `ade4d525`    | `crates/vendor/omp-rpc/` — official Rust RPC client                     |
 | alphamerics `liquid-glass`              | MIT        | GitHub @ `50ee08e5`                | Cargo git dependency (Windows-only) — native D3D11 glass surface        |
+| guanmo-ai `ui-moments`                  | MIT        | GitHub `main` (2026-12-09)         | `CopyButton` 动效思路与参数改写（未复制源码文件）                       |
 | Hyph-M `tauri-plugin-snap-layout`       | MIT        | crates.io 1.0.9                    | Cargo dependency (Windows-only) — Win11 Snap Layout on custom title bar |
 
 Rules (see `CONTRIBUTING.md`):
