@@ -61,7 +61,7 @@ export function WorkbenchStart({
 	}
 
 	return (
-		<>
+		<div className="workbench-reveal contents">
 			<header className="workbench-intro">
 				<div className="workbench-location">
 					{workspaceName ? <FolderOpen size={16} aria-hidden="true" /> : null}
@@ -148,6 +148,6 @@ export function WorkbenchStart({
 					打开模型与连接
 				</Button>
 			)}
-		</>
+		</div>
 	);
 }

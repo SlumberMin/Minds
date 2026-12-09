@@ -45,11 +45,12 @@ pub fn requested() -> bool {
     if !cfg!(target_os = "windows") {
         return false;
     }
-    // On by default since 2026-12-09 (reference-grade material); set
-    // MINDS_NATIVE_GLASS=0 to fall back to the CSS glass.
+    // Off by default again (2026-12-09): the palette only opens while Minds
+    // has focus, so the glass refracts Minds itself, not the wallpaper.
+    // Kept as an opt-in backup: MINDS_NATIVE_GLASS=1.
     match std::env::var("MINDS_NATIVE_GLASS") {
-        Ok(value) => value != "0",
-        Err(_) => true,
+        Ok(value) => !value.is_empty() && value != "0",
+        Err(_) => false,
     }
 }
 
