@@ -157,10 +157,15 @@ pub fn write_workspace_file(
             .ok()
     };
     if let (Some(previous), Ok(directory)) = (previous, app.path().app_data_dir()) {
-        let store =
-            minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
-        // A failed snapshot must not stop the save the user asked for.
-        let _ = store.record(&path, previous.as_bytes());
+        // The registry's `ws-N` id is reassigned on every restart; the canonical
+        // root is the stable key that keeps a project's history to itself.
+        let registry = registry.lock().expect("workspace registry lock");
+        if let Ok(root) = registry.root(&workspace_id) {
+            let store =
+                minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+            // A failed snapshot must not stop the save the user asked for.
+            let _ = store.record(&root.to_string_lossy(), &path, previous.as_bytes());
+        }
     }
 
     let registry = registry.lock().expect("workspace registry lock");
@@ -171,13 +176,19 @@ pub fn write_workspace_file(
 #[tauri::command]
 pub fn list_checkpoints(
     app: tauri::AppHandle,
+    registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
     path: String,
 ) -> Vec<minds_workspace::checkpoints::Checkpoint> {
     let Ok(directory) = app.path().app_data_dir() else {
         return Vec::new();
     };
+    let registry = registry.lock().expect("workspace registry lock");
+    let Ok(root) = registry.root(&workspace_id) else {
+        return Vec::new();
+    };
     minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"))
-        .for_path(&path)
+        .for_path(&root.to_string_lossy(), &path)
 }
 
 /// Restore one checkpoint, snapshotting the current contents first.
@@ -200,11 +211,23 @@ pub fn restore_checkpoint(
             message: error.to_string(),
         })?;
     let store = minds_workspace::checkpoints::CheckpointStore::new(&directory.join("checkpoints"));
+    let key = {
+        let registry = registry.lock().expect("workspace registry lock");
+        registry
+            .root(&workspace_id)
+            .map(|root| root.to_string_lossy().into_owned())
+    }
+    .map_err(|_| WorkspaceRpcError {
+        code: "unknown-workspace".into(),
+        message: "no such workspace".into(),
+    })?;
+    // Ownership is part of the lookup: an id from another project, or a legacy
+    // record with no owner, must not write its bytes into this workspace.
     let contents = store
-        .contents(checkpoint_id)
+        .contents_for(checkpoint_id, &key, &path)
         .ok_or_else(|| WorkspaceRpcError {
             code: "unknown-checkpoint".into(),
-            message: "no such checkpoint".into(),
+            message: "no such checkpoint for this workspace and file".into(),
         })?;
     let text = String::from_utf8(contents).map_err(|_| WorkspaceRpcError {
         code: "invalid-checkpoint".into(),
@@ -215,7 +238,7 @@ pub fn restore_checkpoint(
     {
         let registry = registry.lock().expect("workspace registry lock");
         if let Ok(current) = registry.read_file(&workspace_id, &path, 2 * 1024 * 1024) {
-            let _ = store.record(&path, current.as_bytes());
+            let _ = store.record(&key, &path, current.as_bytes());
         }
     }
 

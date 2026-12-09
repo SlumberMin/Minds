@@ -174,19 +174,22 @@ function parseListing(value: unknown, path: string): DirListingDto {
 /** Mirror of `Checkpoint` in crates/workspace/src/checkpoints.rs. */
 export interface CheckpointDto {
 	id: number;
+	/** Canonical workspace root that owns the snapshot. */
+	workspace: string;
 	path: string;
 	takenAt: number;
 	bytes: number;
 }
 
-/** Snapshots recorded for one file, newest first. */
-export async function listCheckpoints(path: string): Promise<CheckpointDto[]> {
-	const raw = await call<unknown>("list_checkpoints", { path });
+/** Snapshots recorded for one workspace file, newest first. */
+export async function listCheckpoints(workspaceId: string, path: string): Promise<CheckpointDto[]> {
+	const raw = await call<unknown>("list_checkpoints", { workspaceId, path });
 	if (!Array.isArray(raw)) throw new Error("checkpoints: expected an array");
 	return raw.map((entry, index) => {
 		const record = asObject(entry, `checkpoints[${index}]`);
 		return {
 			id: asNumber(record, "id", `checkpoints[${index}]`),
+			workspace: asString(record, "workspace", `checkpoints[${index}]`),
 			path: asString(record, "path", `checkpoints[${index}]`),
 			takenAt: asNumber(record, "takenAt", `checkpoints[${index}]`),
 			bytes: asNumber(record, "bytes", `checkpoints[${index}]`),

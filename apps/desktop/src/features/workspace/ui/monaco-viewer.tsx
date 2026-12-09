@@ -83,7 +83,7 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 		if (!path) return;
 		setShowHistory((current) => !current);
 		try {
-			setHistory(await listCheckpoints(path));
+			setHistory(await listCheckpoints(workspaceId, path));
 		} catch {
 			// A missing history is not an error worth a banner.
 			setHistory([]);
@@ -98,7 +98,7 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 			const text = await readWorkspaceFile(workspaceId, path);
 			setState({ phase: "ready", text });
 			setSave({ draft: text, saved: text, phase: "idle", error: null });
-			setHistory(await listCheckpoints(path));
+			setHistory(await listCheckpoints(workspaceId, path));
 		} catch (error) {
 			setSave((current) => failed(current, error instanceof Error ? error.message : String(error)));
 		}

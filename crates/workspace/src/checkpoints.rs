@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::normalise_relative;
+
 /// How many checkpoints to keep per path before the oldest is dropped.
 const MAX_PER_PATH: usize = 20;
 
@@ -24,7 +26,14 @@ const MAX_PER_PATH: usize = 20;
 pub struct Checkpoint {
     /// Monotonic id, used to address the snapshot on disk.
     pub id: u64,
-    /// The file's path, relative to the workspace.
+    /// Stable identity of the workspace that owns this snapshot: its canonical
+    /// root path, which survives restarts (unlike the registry's `ws-N` id).
+    /// Old records have no owner and keep the empty string: they are still
+    /// shown so the user can recognise them, but are never restored into a
+    /// workspace they cannot be proven to belong to.
+    #[serde(default)]
+    pub workspace: String,
+    /// The file's normalised path, relative to the workspace.
     pub path: String,
     /// Unix seconds, for display and ordering.
     pub taken_at: u64,
@@ -84,11 +93,14 @@ impl CheckpointStore {
         std::fs::rename(temp, self.index_path())
     }
 
-    /// Snapshot `contents` as the state before a save of `path`.
+    /// Snapshot `contents` as the state before a save of `path` in `workspace`.
     ///
-    /// Returns the checkpoint, or `None` when writing it failed — a failed
-    /// checkpoint must never stop the save the user asked for.
-    pub fn record(&self, path: &str, contents: &[u8]) -> Option<Checkpoint> {
+    /// `workspace` is the canonical root path, stable across restarts. The path
+    /// is normalised so `./a.ts` and `a.ts` share one history. Returns the
+    /// checkpoint, or `None` when writing it failed — a failed checkpoint must
+    /// never stop the save the user asked for.
+    pub fn record(&self, workspace: &str, path: &str, contents: &[u8]) -> Option<Checkpoint> {
+        let path = normalise_relative(path).ok()?;
         let mut index = self.index();
         index.next_id += 1;
         let id = index.next_id;
@@ -97,23 +109,24 @@ impl CheckpointStore {
 
         let checkpoint = Checkpoint {
             id,
-            path: path.to_string(),
+            workspace: workspace.to_string(),
+            path: path.clone(),
             taken_at: unix_now(),
             bytes: contents.len() as u64,
         };
         index.checkpoints.push(checkpoint.clone());
-        self.prune(&mut index, path);
+        self.prune(&mut index, workspace, &path);
         self.write_index(&index).ok()?;
         Some(checkpoint)
     }
 
-    /// Drop the oldest entries for `path` beyond the retention limit.
-    fn prune(&self, index: &mut CheckpointIndex, path: &str) {
+    /// Drop the oldest entries for one workspace path beyond the retention limit.
+    fn prune(&self, index: &mut CheckpointIndex, workspace: &str, path: &str) {
         let matching: Vec<usize> = index
             .checkpoints
             .iter()
             .enumerate()
-            .filter(|(_, entry)| entry.path == path)
+            .filter(|(_, entry)| entry.workspace == workspace && entry.path == path)
             .map(|(position, _)| position)
             .collect();
         if matching.len() <= MAX_PER_PATH {
@@ -133,29 +146,47 @@ impl CheckpointStore {
         }
     }
 
-    /// Checkpoints for one path, newest first.
-    pub fn for_path(&self, path: &str) -> Vec<Checkpoint> {
+    /// Checkpoints for one workspace path, newest first.
+    pub fn for_path(&self, workspace: &str, path: &str) -> Vec<Checkpoint> {
+        let Ok(path) = normalise_relative(path) else {
+            return Vec::new();
+        };
         let mut found: Vec<Checkpoint> = self
             .index()
             .checkpoints
             .into_iter()
-            .filter(|entry| entry.path == path)
+            .filter(|entry| entry.workspace == workspace && entry.path == path)
             .collect();
         found.reverse();
         found
     }
 
-    /// Every path that has at least one checkpoint, with its newest one.
-    pub fn latest_by_path(&self) -> BTreeMap<String, Checkpoint> {
+    /// Every path in one workspace that has a checkpoint, with its newest one.
+    pub fn latest_by_path(&self, workspace: &str) -> BTreeMap<String, Checkpoint> {
         let mut latest = BTreeMap::new();
         for entry in self.index().checkpoints {
-            latest.insert(entry.path.clone(), entry);
+            if entry.workspace == workspace {
+                latest.insert(entry.path.clone(), entry);
+            }
         }
         latest
     }
 
-    /// The contents of one snapshot.
-    pub fn contents(&self, id: u64) -> Option<Vec<u8>> {
+    /// The contents of one snapshot, only if its index entry belongs to the
+    /// given workspace and path. Restoring by id alone would let a user copy a
+    /// checkpoint id from one project and write its content into another.
+    pub fn contents_for(&self, id: u64, workspace: &str, path: &str) -> Option<Vec<u8>> {
+        let Ok(path) = normalise_relative(path) else {
+            return None;
+        };
+        let owned = self
+            .index()
+            .checkpoints
+            .into_iter()
+            .any(|entry| entry.id == id && entry.workspace == workspace && entry.path == path);
+        if !owned {
+            return None;
+        }
         std::fs::read(self.directory.join(format!("{id}.snapshot"))).ok()
     }
 
@@ -190,16 +221,19 @@ mod tests {
         (directory.clone(), CheckpointStore::new(&directory))
     }
 
+    const WS: &str = "C:/projects/alpha";
+
     #[test]
     fn records_a_snapshot_and_reads_it_back() {
         let (directory, store) = temp_store("round-trip");
-        let checkpoint = store.record("src/a.ts", b"original").expect("recorded");
+        let checkpoint = store.record(WS, "src/a.ts", b"original").expect("recorded");
         assert_eq!(checkpoint.path, "src/a.ts");
+        assert_eq!(checkpoint.workspace, WS);
         assert_eq!(
-            store.contents(checkpoint.id).as_deref(),
+            store.contents_for(checkpoint.id, WS, "src/a.ts").as_deref(),
             Some(b"original".as_slice())
         );
-        let found = store.for_path("src/a.ts");
+        let found = store.for_path(WS, "src/a.ts");
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].id, checkpoint.id);
         let _ = std::fs::remove_dir_all(&directory);
@@ -208,13 +242,54 @@ mod tests {
     #[test]
     fn newest_checkpoint_comes_first() {
         let (directory, store) = temp_store("order");
-        store.record("a.ts", b"one");
-        store.record("a.ts", b"two");
-        let found = store.for_path("a.ts");
+        store.record(WS, "a.ts", b"one");
+        store.record(WS, "a.ts", b"two");
+        let found = store.for_path(WS, "a.ts");
         assert_eq!(
-            store.contents(found[0].id).as_deref(),
+            store.contents_for(found[0].id, WS, "a.ts").as_deref(),
             Some(b"two".as_slice())
         );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// Two projects with the same relative path must not share a history, and
+    /// a checkpoint id from one must not be restorable into the other.
+    #[test]
+    fn workspaces_with_the_same_path_are_isolated() {
+        let (directory, store) = temp_store("isolation");
+        let other = "C:/projects/beta";
+        let alpha = store
+            .record(WS, "README.md", b"alpha content")
+            .expect("alpha");
+        let beta = store
+            .record(other, "README.md", b"beta content")
+            .expect("beta");
+
+        assert_eq!(store.for_path(WS, "README.md").len(), 1);
+        assert_eq!(store.for_path(other, "README.md").len(), 1);
+        assert_eq!(store.for_path(WS, "README.md")[0].id, alpha.id);
+        assert_eq!(store.for_path(other, "README.md")[0].id, beta.id);
+
+        // The id is global, but ownership is checked before contents are read.
+        assert_eq!(
+            store.contents_for(alpha.id, WS, "README.md").as_deref(),
+            Some(b"alpha content".as_slice())
+        );
+        assert!(store.contents_for(alpha.id, other, "README.md").is_none());
+        assert!(store.contents_for(beta.id, WS, "README.md").is_none());
+        // A different path in the same workspace cannot reach it either.
+        assert!(store.contents_for(alpha.id, WS, "OTHER.md").is_none());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn paths_are_normalised_before_comparison() {
+        let (directory, store) = temp_store("normalise");
+        store.record(WS, "./src/a.ts", b"one");
+        store.record(WS, "src/a.ts", b"two");
+        // One history, not two entries for the same file.
+        assert_eq!(store.for_path(WS, "src/a.ts").len(), 2);
+        assert_eq!(store.for_path(WS, "./src/a.ts").len(), 2);
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -223,13 +298,13 @@ mod tests {
     fn keeps_only_the_most_recent_checkpoints() {
         let (directory, store) = temp_store("prune");
         for index in 0..(MAX_PER_PATH + 5) {
-            store.record("a.ts", format!("v{index}").as_bytes());
+            store.record(WS, "a.ts", format!("v{index}").as_bytes());
         }
-        let found = store.for_path("a.ts");
+        let found = store.for_path(WS, "a.ts");
         assert_eq!(found.len(), MAX_PER_PATH);
         // The newest survived, the oldest did not.
         assert_eq!(
-            store.contents(found[0].id).as_deref(),
+            store.contents_for(found[0].id, WS, "a.ts").as_deref(),
             Some(format!("v{}", MAX_PER_PATH + 4).as_bytes())
         );
         let _ = std::fs::remove_dir_all(&directory);
@@ -239,23 +314,23 @@ mod tests {
     fn pruning_one_path_does_not_touch_another() {
         let (directory, store) = temp_store("prune-scope");
         for index in 0..(MAX_PER_PATH + 3) {
-            store.record("a.ts", format!("a{index}").as_bytes());
+            store.record(WS, "a.ts", format!("a{index}").as_bytes());
         }
-        store.record("b.ts", b"b");
-        assert_eq!(store.for_path("b.ts").len(), 1);
+        store.record(WS, "b.ts", b"b");
+        assert_eq!(store.for_path(WS, "b.ts").len(), 1);
         let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]
     fn latest_by_path_reports_one_entry_per_file() {
         let (directory, store) = temp_store("latest");
-        store.record("a.ts", b"one");
-        store.record("a.ts", b"two");
-        store.record("b.ts", b"b");
-        let latest = store.latest_by_path();
+        store.record(WS, "a.ts", b"one");
+        store.record(WS, "a.ts", b"two");
+        store.record(WS, "b.ts", b"b");
+        let latest = store.latest_by_path(WS);
         assert_eq!(latest.len(), 2);
         assert_eq!(
-            store.contents(latest["a.ts"].id).as_deref(),
+            store.contents_for(latest["a.ts"].id, WS, "a.ts").as_deref(),
             Some(b"two".as_slice())
         );
         let _ = std::fs::remove_dir_all(&directory);
@@ -264,10 +339,10 @@ mod tests {
     #[test]
     fn forgetting_a_checkpoint_removes_its_snapshot() {
         let (directory, store) = temp_store("forget");
-        let checkpoint = store.record("a.ts", b"x").expect("recorded");
+        let checkpoint = store.record(WS, "a.ts", b"x").expect("recorded");
         assert!(store.forget(checkpoint.id));
-        assert!(store.contents(checkpoint.id).is_none());
-        assert!(store.for_path("a.ts").is_empty());
+        assert!(store.contents_for(checkpoint.id, WS, "a.ts").is_none());
+        assert!(store.for_path(WS, "a.ts").is_empty());
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -278,7 +353,26 @@ mod tests {
         std::fs::create_dir_all(&directory).expect("mkdir");
         std::fs::write(directory.join("checkpoints.json"), "{ not json").expect("write");
         assert!(store.index().checkpoints.is_empty());
-        assert!(store.record("a.ts", b"x").is_some());
+        assert!(store.record(WS, "a.ts", b"x").is_some());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// Old snapshots have no `workspace` key. They must still deserialize so
+    /// their content is not silently dropped, but cannot be restored into a
+    /// workspace that cannot be proven to own them.
+    #[test]
+    fn legacy_records_without_owner_are_kept_but_not_restorable() {
+        let (directory, store) = temp_store("legacy");
+        std::fs::create_dir_all(&directory).expect("mkdir");
+        std::fs::write(directory.join("1.snapshot"), b"old content").expect("snapshot");
+        std::fs::write(
+            directory.join("checkpoints.json"),
+            r#"{"nextId":1,"checkpoints":[{"id":1,"path":"a.ts","takenAt":1,"bytes":11}]}"#,
+        )
+        .expect("index");
+        assert_eq!(store.index().checkpoints.len(), 1);
+        assert!(store.index().checkpoints[0].workspace.is_empty());
+        assert!(store.contents_for(1, WS, "a.ts").is_none());
         let _ = std::fs::remove_dir_all(&directory);
     }
 }
