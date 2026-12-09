@@ -60,6 +60,12 @@ jobs:
           workspaces: "."
       # The gates run here too: a tag that fails them should not become a release.
       - run: bun run check
+      # Native glass needs its broker next to the app (upstream looks in the
+      # executable's directory first); tauri.windows.conf.json bundles it.
+      - name: Build glass broker
+        if: matrix.os == 'windows-latest'
+        run: cargo build --release -p minds-glass-broker --target ${{ matrix.target }} && mkdir -p target/release && cp target/${{ matrix.target }}/release/minds-glass-broker.exe target/release/
+        shell: bash
       - run: bun run tauri build --target ${{ matrix.target }}
       - name: Collect installers
         shell: bash

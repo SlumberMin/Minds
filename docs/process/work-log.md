@@ -1862,3 +1862,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 测试：范围判断 1 例。
 - 未做：验收条件的结构化记录与「已验证」状态（需目标与检查结果关联到受检版本）。
 - 门禁：`bun run check`（383 用例、arch 0）通过。
+
+## 2026-12-09：新手教程、上手文档与可下载即用的打包
+
+- 新增 `features/onboarding/ui/welcome-tour.tsx`：首次启动在设置向导前显示四页教程（是什么 / 准备引擎和模型 / 打开项目开始任务 / 审批、改动卡与验证），可跳过，看过后记在 `minds.onboarding.seen`；教程期间不跑引擎检测。
+- 打包：native glass 默认开启，但 broker 此前不进安装包。新增 `tauri.windows.conf.json`（Tauri 仅在 Windows 合并）把 `minds-glass-broker.exe` 作为资源放到 exe 同目录（上游首个查找位置）；release 工作流在 Windows 先构建 broker；本地新增 `bun run package:win`。
+- 新增 `docs/quick-start.md`：安装、首次打开四步、一条任务、排错、自行打包。
+- 门禁：`bun run check`（383 用例、arch 0）通过。

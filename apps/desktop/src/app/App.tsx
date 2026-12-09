@@ -10,6 +10,7 @@ import { ConversationView } from "../features/conversation/ui/conversation-view"
 import { RequestModalHost } from "../features/conversation/ui/request-modal";
 import { useEngineStore } from "../features/engine/model/engine-store";
 import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
+import { tourSeen, WelcomeTour } from "../features/onboarding/ui/welcome-tour";
 import { CommandPalette } from "../features/palette/ui/command-palette";
 import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
 import { useSettingsFocusStore } from "../features/settings/model/settings-focus";
@@ -357,13 +358,16 @@ function shellContextMenu(event: MouseEvent): void {
 function SetupShell() {
 	const state = useWizardStore();
 	const runDetection = useWizardStore((store) => store.runDetection);
-	const detecting = state.step === "detecting";
+	// First run: the tutorial comes before detection starts.
+	const [touring, setTouring] = useState(() => !tourSeen());
+	const detecting = state.step === "detecting" && !touring;
 
 	useEffect(() => {
 		if (!detecting) return;
 		void runDetection();
 	}, [detecting, runDetection]);
 
+	if (touring) return <WelcomeTour onDone={() => setTouring(false)} />;
 	return (
 		<SetupWizard
 			state={state}

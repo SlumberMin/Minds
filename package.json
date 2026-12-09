@@ -14,6 +14,7 @@
 		"dev:web": "bun run --filter @minds/desktop dev:web",
 		"build": "bun run --filter @minds/desktop build",
 		"build:glass-broker": "cargo build --release -p minds-glass-broker",
+		"package:win": "bun run build:glass-broker && bun run tauri build",
 		"build:glass-broker:dev": "cargo build -p minds-glass-broker",
 		"tauri": "bun run --filter @minds/desktop tauri",
 		"typecheck": "bun run --workspaces --if-present typecheck",
