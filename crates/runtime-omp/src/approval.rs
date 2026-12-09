@@ -16,8 +16,30 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 use minds_runtime::domain::{
-    ApprovalChoice, Confidence, PathAccess, PathAccessKind, ToolCallId, UiRequest, UiRequestId,
+    ApprovalChoice, ApprovalIntent, Confidence, PathAccess, PathAccessKind, ToolCallId, UiRequest,
+    UiRequestId,
 };
+
+/// Classify an approval option by what granting it would allow.
+///
+/// The wire carries labels only, so this is a text contract — the same kind the
+/// `Allow tool: ` prefix already relies on. Deliberately conservative: only a
+/// label that clearly says deny is treated as a refusal. Everything else stays
+/// `Unknown`, which the UI treats like an approve (disabled when the user's own
+/// rules block the write). It is always safe to refuse; the reverse is not.
+pub fn classify_intent(label: &str) -> ApprovalIntent {
+    let word = label
+        .trim()
+        .split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match word.as_str() {
+        "deny" | "reject" | "refuse" | "decline" | "no" | "cancel" => ApprovalIntent::Deny,
+        "approve" | "allow" | "accept" | "yes" | "always" | "permit" => ApprovalIntent::Approve,
+        _ => ApprovalIntent::Unknown,
+    }
+}
 
 /// The exact prefix OMP uses for a tool permission prompt.
 pub const APPROVAL_PREFIX: &str = "Allow tool: ";
@@ -129,6 +151,7 @@ pub fn classify_select(frame: &SelectFrame, pending: &[PendingToolCall]) -> Clas
             // The wire answer is the option's exact label, not an index.
             id: label.clone(),
             label: label.clone(),
+            intent: classify_intent(label),
         })
         .collect::<Vec<_>>();
 
@@ -284,6 +307,52 @@ mod tests {
         assert_eq!(choices[0].id, "Allow once");
         assert_eq!(paths.len(), 1);
         assert_eq!(paths[0].path, "/repo");
+    }
+
+    /// The real write-approval frame has two approves and one deny. Position
+    /// carries no meaning — the user's rules must disable both approves and
+    /// leave every deny live, whatever order the runtime sends them in.
+    #[test]
+    fn classifies_the_real_three_option_approval_by_intent() {
+        let frame = select(
+            "Allow tool: write\nPath: c.txt",
+            &["Approve", "Approve write for this session", "Deny"],
+        );
+        let classified = classify_select(&frame, &[]);
+        let UiRequest::Approval { choices, .. } = &classified.request else {
+            panic!("expected an approval");
+        };
+        let intents: Vec<ApprovalIntent> = choices.iter().map(|choice| choice.intent).collect();
+        assert_eq!(
+            intents,
+            vec![
+                ApprovalIntent::Approve,
+                ApprovalIntent::Approve,
+                ApprovalIntent::Deny
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reordered_deny_is_still_recognised() {
+        let reordered = select("Allow tool: shell", &["Deny", "Allow once"]);
+        let classified = classify_select(&reordered, &[]);
+        let UiRequest::Approval { choices, .. } = &classified.request else {
+            panic!("expected an approval");
+        };
+        assert_eq!(choices[0].intent, ApprovalIntent::Deny);
+        assert_eq!(choices[1].intent, ApprovalIntent::Approve);
+    }
+
+    #[test]
+    fn an_unknown_label_is_not_guessed_as_a_deny() {
+        let frame = select("Allow tool: shell", &["Proceed anyway", "Deny"]);
+        let classified = classify_select(&frame, &[]);
+        let UiRequest::Approval { choices, .. } = &classified.request else {
+            panic!("expected an approval");
+        };
+        assert_eq!(choices[0].intent, ApprovalIntent::Unknown);
+        assert_eq!(choices[1].intent, ApprovalIntent::Deny);
     }
 
     #[test]

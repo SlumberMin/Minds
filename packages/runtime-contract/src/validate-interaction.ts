@@ -96,6 +96,12 @@ function parseApprovalChoice(value: unknown, path: string): ApprovalChoice {
 	return {
 		id: asString(required(object, "id", path), `${path}.id`),
 		label: asString(required(object, "label", path), `${path}.label`),
+		// Older payloads predate intent; treating them as unknown keeps the
+		// conservative "disable when the user's rules deny" behaviour.
+		intent:
+			object.intent === undefined
+				? "unknown"
+				: asEnum(object.intent, `${path}.intent`, ["unknown", "approve", "deny"]),
 	};
 }
 

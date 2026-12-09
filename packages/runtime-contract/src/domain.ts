@@ -84,10 +84,15 @@ export interface PathAccess {
 	access: "read" | "write";
 }
 
+/** What granting an approval option would allow. */
+export type ApprovalIntent = "unknown" | "approve" | "deny";
+
 export interface ApprovalChoice {
 	/** Opaque id the runtime expects back. */
 	id: string;
 	label: string;
+	/** Classified by the adapter; absent in older payloads means unknown. */
+	intent?: ApprovalIntent;
 }
 
 export interface AskQuestion {

@@ -19,8 +19,8 @@ const approval = (paths: Approval["paths"]): Approval => ({
 	tool: "write",
 	callId: null,
 	choices: [
-		{ id: "allow", label: "允许" },
-		{ id: "deny", label: "拒绝" },
+		{ id: "allow", label: "允许", intent: "approve" },
+		{ id: "deny", label: "拒绝", intent: "deny" },
 	],
 	paths,
 	confidence: "exact",
@@ -102,6 +102,52 @@ describe("approval card path annotation", () => {
 		expect(buttons.map((button) => button.textContent)).toEqual(["允许", "拒绝"]);
 		expect(buttons[0]?.disabled).toBe(true);
 		expect(buttons[1]?.disabled).toBe(false);
+	});
+
+	// The real write-approval frame has two approves and one deny. Disabling
+	// only the first button left a second approve clickable after the user's
+	// own rule had refused the write.
+	it("disables every approve option, whatever order the runtime sends", async () => {
+		usePathRulesStore.setState({ set: denying("~/.aws/"), matchOptions: { home: "/home/u" } });
+		const threeOptions: Approval = {
+			...approval([{ path: "/home/u/.aws/credentials", access: "write" }]),
+			choices: [
+				{ id: "approve", label: "Approve", intent: "approve" },
+				{ id: "session", label: "Approve write for this session", intent: "approve" },
+				{ id: "deny", label: "Deny", intent: "deny" },
+			],
+		};
+		const container = await render(threeOptions);
+		await act(async () => {
+			await Promise.resolve();
+		});
+		const buttons = [...container.querySelectorAll("button")];
+		expect(buttons.map((button) => button.textContent)).toEqual([
+			"Approve",
+			"Approve write for this session",
+			"Deny",
+		]);
+		expect(buttons[0]?.disabled).toBe(true);
+		expect(buttons[1]?.disabled).toBe(true);
+		expect(buttons[2]?.disabled).toBe(false);
+	});
+
+	it("keeps a deny live even when the runtime puts it first", async () => {
+		usePathRulesStore.setState({ set: denying("~/.aws/"), matchOptions: { home: "/home/u" } });
+		const reordered: Approval = {
+			...approval([{ path: "/home/u/.aws/credentials", access: "write" }]),
+			choices: [
+				{ id: "deny", label: "Deny", intent: "deny" },
+				{ id: "approve", label: "Approve", intent: "approve" },
+			],
+		};
+		const container = await render(reordered);
+		await act(async () => {
+			await Promise.resolve();
+		});
+		const buttons = [...container.querySelectorAll("button")];
+		expect(buttons[0]?.disabled).toBe(false);
+		expect(buttons[1]?.disabled).toBe(true);
 	});
 
 	it("keeps a rule's own deny even when the mode would loosen an ask", async () => {

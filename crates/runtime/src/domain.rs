@@ -143,12 +143,39 @@ pub enum PathAccessKind {
     Write,
 }
 
+/// What granting this choice would do.
+///
+/// The runtime sends only option labels, so the adapter classifies them once
+/// and the UI disables by meaning rather than by position: a deny moved to the
+/// front must stay live, and a second approve must not remain clickable after
+/// the user's own rules blocked the write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ApprovalIntent {
+    /// The label did not match a known approve/deny wording.
+    #[default]
+    Unknown,
+    Approve,
+    Deny,
+}
+
+impl ApprovalIntent {
+    pub fn is_unknown(&self) -> bool {
+        matches!(self, Self::Unknown)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApprovalChoice {
     /// Opaque id the runtime expects back.
     pub id: String,
     pub label: String,
+    /// Authorization meaning of the option, classified by the adapter.
+    /// `Unknown` is omitted so payloads that predate intent round-trip byte for
+    /// byte; readers default a missing value back to `Unknown`.
+    #[serde(default, skip_serializing_if = "ApprovalIntent::is_unknown")]
+    pub intent: ApprovalIntent,
 }
 
 /// One structured question from an `ask` request.

@@ -279,29 +279,37 @@ function ApprovalBody({
 				</p>
 			)}
 			<div className="mt-3 flex flex-wrap items-center gap-2">
-				{request.choices.map((choice, index) => (
-					<button
-						key={choice.id}
-						type="button"
-						disabled={busy || checking || (denied && index === 0)}
-						// The runtime's first choice is the primary affordance, so that is
-						// the one a deny disables; refusal choices stay live.
-						className={
-							index === 0
-								? "rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-								: "rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-						}
-						onClick={() =>
-							void onAnswer({
-								kind: "choice",
-								requestId: request.requestId,
-								value: choice.id,
-							})
-						}
-					>
-						{choice.label}
-					</button>
-				))}
+				{request.choices.map((choice, index) => {
+					// Disable by meaning, not by position. The real write-approval
+					// frame has two approves and one deny; a deny moved to the front
+					// must stay live, and an unknown label must not be treated as a
+					// safe refusal. Anything that is not an explicit deny is blocked
+					// once the user's own rules forbid the operation.
+					const blocked = denied && choice.intent !== "deny";
+					return (
+						<button
+							key={choice.id}
+							type="button"
+							disabled={busy || checking || blocked}
+							// Visual emphasis follows the runtime's first choice; which
+							// buttons are enabled is decided by intent above, not here.
+							className={
+								index === 0
+									? "rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+									: "rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+							}
+							onClick={() =>
+								void onAnswer({
+									kind: "choice",
+									requestId: request.requestId,
+									value: choice.id,
+								})
+							}
+						>
+							{choice.label}
+						</button>
+					);
+				})}
 				{/* No separate "skip": the runtime's own choices already include a
 				    denial for approvals, and a second way to refuse with a different
 				    answer shape would be ambiguous. */}
