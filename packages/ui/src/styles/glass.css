@@ -150,9 +150,7 @@
 	z-index: -1;
 	border-radius: inherit;
 	pointer-events: none;
-	background:
-		radial-gradient(120% 60% at 50% 110%, var(--tint-soft), transparent 70%),
-		linear-gradient(to top, oklch(100% 0 0 / 0.05), transparent 35%);
+	background: linear-gradient(to top, oklch(100% 0 0 / 0.05), transparent 35%);
 	box-shadow:
 		inset 0 1px 0 var(--glass-edge-bright),
 		inset 0 0 0 1px var(--glass-edge),
