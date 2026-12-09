@@ -32,12 +32,9 @@ export function AppearanceSection() {
 		document.documentElement.dataset.glassStrength = next.strength;
 	};
 
-	const buttonClass = (selected: boolean) =>
-		`rounded-md border px-2 py-0.5 text-2xs disabled:opacity-40 ${
-			selected
-				? "border-border bg-primary text-primary-foreground"
-				: "border-border text-muted-foreground hover:bg-accent"
-		}`;
+	// Leaf-tab segments (motion.md §8): selection is carried by aria-pressed.
+	const buttonClass = (_selected: boolean) =>
+		"minds-segment px-2.5 py-0.5 text-2xs hover:text-foreground disabled:opacity-40";
 
 	return (
 		<section className="border-b border-border px-4 py-4" aria-label="外观">
@@ -51,7 +48,7 @@ export function AppearanceSection() {
 				</div>
 				<fieldset className="flex items-center gap-2">
 					<legend className="w-16 shrink-0 text-2xs text-muted-foreground">材质</legend>
-					<div className="flex gap-1">
+					<div className="minds-segmented flex gap-0.5 p-0.5">
 						{(
 							[
 								{ value: "liquid", label: "液态玻璃" },
@@ -72,7 +69,7 @@ export function AppearanceSection() {
 				</fieldset>
 				<fieldset className="flex items-center gap-2">
 					<legend className="w-16 shrink-0 text-2xs text-muted-foreground">玻璃程度</legend>
-					<div className="flex gap-1">
+					<div className="minds-segmented flex gap-0.5 p-0.5">
 						{STRENGTHS.map((option) => (
 							<button
 								key={option.value}

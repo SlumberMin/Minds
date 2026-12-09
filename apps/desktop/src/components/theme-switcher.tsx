@@ -14,7 +14,7 @@ export function ThemeSwitcher() {
 	return (
 		<fieldset
 			aria-label="主题"
-			className="m-0 flex min-w-0 items-center gap-0.5 rounded-lg border border-border bg-card p-0.5"
+			className="minds-segmented m-0 flex min-w-0 items-center gap-0.5 p-0.5"
 		>
 			{MODES.map(({ value, icon: Icon, label }) => (
 				<button
@@ -25,11 +25,7 @@ export function ThemeSwitcher() {
 					onClick={() => {
 						setMode(value);
 					}}
-					className={`rounded-md p-1.5 transition-colors ${
-						mode === value
-							? "bg-secondary text-secondary-foreground"
-							: "text-muted-foreground hover:text-foreground"
-					}`}
+					className="minds-segment p-1.5 hover:text-foreground"
 				>
 					<Icon size={14} strokeWidth={1.5} />
 				</button>
