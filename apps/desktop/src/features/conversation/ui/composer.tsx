@@ -362,7 +362,7 @@ export function Composer({
 				{context && (
 					<span
 						className="font-mono text-2xs text-muted-foreground"
-						title={`上下文窗口已用 ${context.tokens} / ${context.contextWindow}`}
+						title={`上下文窗口已用 ${context.tokens} / ${context.contextWindow}。未发消息时也有占用：系统提示词、工具定义和项目说明会先占一部分。`}
 					>
 						上下文 {Math.round(context.percent)}%
 						{context.percent >= 80 && <span className="ml-1 text-foreground">接近上限</span>}
