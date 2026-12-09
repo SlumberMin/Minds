@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauriHost, locatePath, type WorkspaceDto } from "../../../bridge";
+import { useConversationStore } from "../../conversation/model/conversation-store";
+import { taskWorkspaceFor, useTaskWorkspaceStore } from "./task-workspace-store";
 import { useWorkspaceStore } from "./workspace-store";
 
 export interface SessionWorkspace {
@@ -44,6 +46,11 @@ export function useSessionWorkspace(cwd: string | null): SessionWorkspace {
 		};
 	}, [cwd]);
 
-	const workspace = locatedId ? (workspaces.find((entry) => entry.id === locatedId) ?? null) : null;
+	// Before the host reports a directory, a task started inside a project is
+	// still in that project: the host resolves the same id to the same root.
+	const sessionId = useConversationStore((state) => state.sessionId);
+	const started = useTaskWorkspaceStore((state) => taskWorkspaceFor(state, sessionId));
+	const id = locatedId ?? (cwd ? null : started);
+	const workspace = id ? (workspaces.find((entry) => entry.id === id) ?? null) : null;
 	return { workspace, resolving };
 }

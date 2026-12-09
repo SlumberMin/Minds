@@ -25,6 +25,7 @@ import { SessionSidebar, type SidebarMode } from "../features/shell/ui/session-s
 import { WorkbenchStart } from "../features/shell/ui/workbench-start";
 import { workspaceName } from "../features/shell/ui/workspace-selector";
 import { useOpenTargetStore } from "../features/workspace/model/open-target-store";
+import { useTaskWorkspaceStore } from "../features/workspace/model/task-workspace-store";
 import { useSessionWorkspace } from "../features/workspace/model/use-session-workspace";
 import { useWorkspaceStore } from "../features/workspace/model/workspace-store";
 import { useShellCommands } from "./use-shell-commands";
@@ -164,7 +165,9 @@ export function App() {
 			if (!runtimeId || !completed) return;
 			setView("conversation");
 			if (workspaceId) setActiveWorkspace(workspaceId);
-			void switchTo({ sessionId: newSessionId(), cwd: null, title: null, workspaceId }, runtimeId);
+			const sessionId = newSessionId();
+			useTaskWorkspaceStore.getState().bind(sessionId, workspaceId ?? null);
+			void switchTo({ sessionId, cwd: null, title: null, workspaceId }, runtimeId);
 		},
 		[completed, runtimeId, setActiveWorkspace, switchTo],
 	);

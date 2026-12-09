@@ -1656,3 +1656,12 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 ### 门禁
 
 `bun run check` 全绿：vitest 44 文件 / 367 用例、design lint（0 violation、81/81 token、0 drift、60 对对比度 0 失败）、runtime-lock、arch 216 文件 0 违规；`check:rust`（fmt + clippy `-D warnings`）与 `test:rust` 全绿。
+
+## 2026-12-09：工单 #3 从项目入口新建任务时绑定工作目录
+
+- 现状核对：宿主 `open_session` 已按 `workspaceId` 从注册表解析根目录，作为 OMP 启动 cwd，并写回 `bound` 事件；带工作区的任务不复用预热进程，工具执行范围与该目录一致。
+- 缺口：会话绑定前渲染层没有 `cwd`，顶栏与空白页显示「未选择工作区」，用户发送前无法确认任务在哪个项目运行。
+- 落地：新增 `features/workspace/model/task-workspace-store.ts`，按会话 id 记住新任务的工作区；`useSessionWorkspace` 在宿主报告目录前用它回答，报告后以宿主为准；不会泄漏给其他会话。
+- 测试：`task-workspace-store` 3 例。
+- 未验证：真机从项目入口新建任务后首条消息的工具路径。
+- 门禁：`bun run check`（375 用例、design lint 0、arch 0）。
