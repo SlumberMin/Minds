@@ -4,13 +4,16 @@ import { type ApprovalPreview, reviewApproval } from "../../../bridge";
 import { DECISION_LABEL } from "../../settings/model/path-rules";
 import { useConversationStore } from "../model/conversation-store";
 import {
+	type ApprovalOutcome,
 	beginSubmission,
+	completedOutcome,
 	completeSubmission,
 	failSubmission,
 	isSubmittable,
 	retryMessage,
 	type SubmissionState,
 } from "../model/submission-state";
+import { ApprovalReceipt } from "./approval-receipt";
 import { AskInteraction } from "./interaction-ask";
 import { FormInteraction } from "./interaction-form";
 import { TextInteraction } from "./interaction-text";
@@ -39,10 +42,7 @@ function isHostRefusal(error: unknown): boolean {
 
 /**
  * Card for the request the runtime is currently blocked on.
- *
- * Every variant can be answered and skipped. Submission is guarded by
- * `submission-state` so a double click cannot answer twice, and a rejected
- * answer unlocks the card with a retry hint instead of leaving it spinning.
+ * Submission is guarded so a double click cannot answer twice.
  */
 export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	// Keyed by requestId at the call site, so a new request starts fresh.
@@ -50,11 +50,16 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	const [refused, setRefused] = useState(false);
 
 	const answer = useCallback(
-		async (value: UiAnswer) => {
+		async (value: UiAnswer, choiceLabel?: string) => {
 			setSubmission((current) => beginSubmission(current, request));
 			try {
 				await onAnswer(value);
-				setSubmission(completeSubmission());
+				const outcome: ApprovalOutcome = {
+					requestId: request.requestId,
+					choice: choiceLabel ?? "已提交",
+					tool: request.kind === "approval" ? request.tool : "",
+				};
+				setSubmission(completeSubmission(outcome));
 			} catch (error) {
 				setRefused(isHostRefusal(error));
 				setSubmission((current) =>
@@ -67,6 +72,12 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 
 	const busy = !isSubmittable(submission, request);
 	const failure = retryMessage(submission, request);
+	const outcome = completedOutcome(submission);
+
+	// Show receipt after successful submission
+	if (outcome) {
+		return <ApprovalReceipt outcome={outcome} />;
+	}
 
 	return (
 		<section
@@ -92,11 +103,14 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 									disabled={busy}
 									className="minds-pressable w-full rounded-md border border-border px-3 py-1.5 text-left text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 									onClick={() =>
-										void answer({
-											kind: "choice",
-											requestId: request.requestId,
-											value: choice,
-										})
+										void answer(
+											{
+												kind: "choice",
+												requestId: request.requestId,
+												value: choice,
+											},
+											choice,
+										)
 									}
 								>
 									{choice}
@@ -109,7 +123,9 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 							type="button"
 							disabled={busy}
 							className="minds-pressable rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-							onClick={() => void answer({ kind: "cancel", requestId: request.requestId })}
+							onClick={() =>
+								void answer({ kind: "cancel", requestId: request.requestId }, "已跳过")
+							}
 						>
 							跳过
 						</button>
@@ -129,7 +145,10 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 							disabled={busy}
 							className="minds-pressable rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 							onClick={() =>
-								void answer({ kind: "confirm", requestId: request.requestId, value: true })
+								void answer(
+									{ kind: "confirm", requestId: request.requestId, value: true },
+									"已确认",
+								)
 							}
 						>
 							确认
@@ -139,7 +158,10 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 							disabled={busy}
 							className="minds-pressable rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 							onClick={() =>
-								void answer({ kind: "confirm", requestId: request.requestId, value: false })
+								void answer(
+									{ kind: "confirm", requestId: request.requestId, value: false },
+									"已取消",
+								)
 							}
 						>
 							取消
@@ -149,19 +171,35 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 			)}
 
 			{(request.kind === "input" || request.kind === "editor") && (
-				<TextInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
+				<TextInteraction
+					request={request}
+					busy={busy}
+					onAnswer={(value) => void answer(value, "已提交")}
+				/>
 			)}
 
 			{request.kind === "ask" && (
-				<AskInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
+				<AskInteraction
+					request={request}
+					busy={busy}
+					onAnswer={(value) => void answer(value, "已回答")}
+				/>
 			)}
 
 			{request.kind === "form" && (
-				<FormInteraction request={request} busy={busy} onAnswer={(value) => void answer(value)} />
+				<FormInteraction
+					request={request}
+					busy={busy}
+					onAnswer={(value) => void answer(value, "已提交")}
+				/>
 			)}
 
 			{request.kind === "open-url" && (
-				<OpenUrlBody request={request} busy={busy} onAnswer={(value) => void answer(value)} />
+				<OpenUrlBody
+					request={request}
+					busy={busy}
+					onAnswer={(value) => void answer(value, "已完成")}
+				/>
 			)}
 
 			{failure && (
@@ -180,13 +218,12 @@ function ApprovalBody({
 }: {
 	request: Extract<UiRequest, { kind: "approval" }>;
 	busy: boolean;
-	onAnswer: (answer: UiAnswer) => Promise<void>;
+	onAnswer: (answer: UiAnswer, choiceLabel: string) => Promise<void>;
 }) {
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const [preview, setPreview] = useState<ApprovalPreview | null>(null);
 
-	// What the host would do with this request, asked once. Nothing is judged
-	// here: the same rules decide again when the answer leaves (ADR-0012).
+	// Preview the host's verdict; the real decision happens when the answer leaves.
 	useEffect(() => {
 		if (!sessionId) {
 			setPreview(null);
@@ -198,8 +235,6 @@ function ApprovalBody({
 				if (!cancelled) setPreview(result);
 			})
 			.catch(() => {
-				// The card stays usable: an answer the host refuses is refused
-				// with a reason, which is better than a card that cannot answer.
 				if (!cancelled) setPreview(null);
 			});
 		return () => {
@@ -267,19 +302,20 @@ function ApprovalBody({
 								: "rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 						}
 						onClick={() =>
-							void onAnswer({
-								kind: "choice",
-								requestId: request.requestId,
-								value: choice.id,
-							})
+							void onAnswer(
+								{
+									kind: "choice",
+									requestId: request.requestId,
+									value: choice.id,
+								},
+								zhChoice(choice.label),
+							)
 						}
 					>
 						{zhChoice(choice.label)}
 					</button>
 				))}
-				{/* No separate "skip": the runtime's own choices already include a
-				    denial for approvals, and a second way to refuse with a different
-				    answer shape would be ambiguous. */}
+				{/* No separate "skip": the runtime's choices include a denial. */}
 			</div>
 		</>
 	);
@@ -300,7 +336,7 @@ function OpenUrlBody({
 }: {
 	request: Extract<UiRequest, { kind: "open-url" }>;
 	busy: boolean;
-	onAnswer: (answer: UiAnswer) => void;
+	onAnswer: (answer: UiAnswer, choiceLabel: string) => void;
 }) {
 	const [opened, setOpened] = useState(false);
 	const target = request.launchUrl ?? request.url;
@@ -336,7 +372,7 @@ function OpenUrlBody({
 					disabled={busy || !opened}
 					title={opened ? undefined : "先在浏览器里完成，再告诉我"}
 					className="rounded-md border border-border px-2.5 py-1 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-					onClick={() => onAnswer({ kind: "open-url", requestId: request.requestId })}
+					onClick={() => onAnswer({ kind: "open-url", requestId: request.requestId }, "已完成")}
 				>
 					我已完成
 				</button>

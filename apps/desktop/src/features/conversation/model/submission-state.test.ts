@@ -61,8 +61,9 @@ describe("submission state", () => {
 		expect(failSubmission(idle, "boom")).toBe(idle);
 	});
 
-	it("returns to idle after success", () => {
-		expect(completeSubmission()).toEqual({ status: "idle" });
+	it("returns to completed state with outcome after success", () => {
+		const outcome = { requestId: "r1", choice: "已批准", tool: "shell" };
+		expect(completeSubmission(outcome)).toEqual({ status: "completed", outcome });
 	});
 
 	it("compares answers to requests by request id", () => {
