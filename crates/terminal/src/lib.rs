@@ -267,14 +267,38 @@ fn strip_verbatim(path: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// The shell a user expects from "open a terminal here".
+///
+/// On Windows, prefers PowerShell 7 (pwsh) if available, then Windows PowerShell,
+/// then falls back to cmd.exe. PowerShell handles ANSI properly; cmd.exe does not.
 pub fn default_shell() -> String {
     if cfg!(windows) {
-        // PowerShell is the Windows default in this era of Windows, and it
-        // handles ANSI properly, which `cmd.exe` does not.
-        std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".to_string())
+        // Try PowerShell 7 first (pwsh.exe), then Windows PowerShell (powershell.exe)
+        if which("pwsh").is_some() {
+            return "pwsh".to_string();
+        }
+        if which("powershell").is_some() {
+            return "powershell.exe".to_string();
+        }
+        // Fall back to cmd.exe if no PowerShell is available
+        std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string())
     } else {
         std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string())
     }
+}
+
+/// Check if a program is available on PATH.
+fn which(program: &str) -> Option<String> {
+    let path = std::env::var("PATH").ok()?;
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    let extension = if cfg!(windows) { ".exe" } else { "" };
+
+    for dir in path.split(separator) {
+        let candidate = std::path::Path::new(dir).join(format!("{}{}", program, extension));
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+    None
 }
 
 /// A registry of live sessions, keyed by an opaque id.

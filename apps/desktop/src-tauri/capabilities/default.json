@@ -12,6 +12,6 @@
 		"core:window:allow-start-dragging",
 		"dialog:allow-open",
 		"updater:default",
-		"process:allow-relaunch"
+		"process:allow-restart"
 	]
 }
