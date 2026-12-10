@@ -33,6 +33,7 @@ pub struct PersonalitySnapshot {
     pub identity: String,
     pub prefs: PersonalityPrefs,
     pub review_level: String,
+    pub review_level_key: String,
     pub anti_sycophancy: String,
     pub language: String,
 }
@@ -170,6 +171,17 @@ fn list_styles(dir: &Path) -> Vec<String> {
     styles
 }
 
+fn parse_review_level_key(text: &str) -> String {
+    let lower = text.to_lowercase();
+    if lower.starts_with("strict") {
+        "strict".into()
+    } else if lower.starts_with("relaxed") {
+        "relaxed".into()
+    } else {
+        "standard".into()
+    }
+}
+
 #[tauri::command]
 pub fn personality_snapshot() -> Result<PersonalitySnapshot, PersonalityError> {
     let dir = agent_dir()?;
@@ -178,13 +190,15 @@ pub fn personality_snapshot() -> Result<PersonalitySnapshot, PersonalityError> {
         .to_string();
     let prefs_text = read_file_or(&dir.join("PREFERENCES.md"), "");
     let prefs = parse_prefs(&prefs_text);
+    let review_text = read_file_or(&dir.join("REVIEW_LEVEL.md"), "");
 
     Ok(PersonalitySnapshot {
         style,
         styles: list_styles(&dir),
         identity: read_file_or(&dir.join("IDENTITY.md"), ""),
         prefs,
-        review_level: read_file_or(&dir.join("REVIEW_LEVEL.md"), ""),
+        review_level_key: parse_review_level_key(&review_text),
+        review_level: review_text,
         anti_sycophancy: read_file_or(&dir.join("ANTI_SYCOPHANCY.md"), ""),
         language: read_file_or(&dir.join("LANGUAGE.md"), ""),
     })

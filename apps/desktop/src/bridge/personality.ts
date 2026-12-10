@@ -13,6 +13,7 @@ export interface PersonalitySnapshot {
 	identity: string;
 	prefs: PersonalityPrefs;
 	reviewLevel: string;
+	reviewLevelKey: string;
 	antiSycophancy: string;
 	language: string;
 }
@@ -65,6 +66,7 @@ function parseSnapshot(value: unknown): PersonalitySnapshot {
 		identity: text("identity"),
 		prefs: parsePrefs(record.prefs),
 		reviewLevel: text("reviewLevel"),
+		reviewLevelKey: text("reviewLevelKey"),
 		antiSycophancy: text("antiSycophancy"),
 		language: text("language"),
 	};

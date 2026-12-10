@@ -1,3 +1,4 @@
+import { Switch } from "@minds/ui";
 import { useCallback, useEffect, useState } from "react";
 import {
 	isTauriHost,
@@ -7,25 +8,25 @@ import {
 	personalitySnapshot,
 } from "../../../bridge";
 
-const STYLE_LABELS: Record<string, string> = {
-	concise: "极端简洁",
-	friendly: "友好温和",
-	minimal: "极简电报",
-	thorough: "详尽审慎",
-	reviewer: "代码审查",
+const STYLE_META: Record<string, { label: string; desc: string }> = {
+	concise: { label: "极端简洁", desc: "每句话都值一个 token" },
+	friendly: { label: "友好温和", desc: "有温度但不啰嗦" },
+	minimal: { label: "极简电报", desc: "能一个词说完绝不用一句" },
+	thorough: { label: "详尽审慎", desc: "展示权衡与取舍" },
+	reviewer: { label: "代码审查", desc: "只找问题，不动代码" },
 };
 
-const REVIEW_LABELS: Record<string, string> = {
-	relaxed: "宽松",
-	standard: "标准",
-	strict: "严格",
-};
+const REVIEW_OPTIONS = [
+	{ value: "relaxed", label: "宽松", desc: "逻辑 + 安全" },
+	{ value: "standard", label: "标准", desc: "逻辑 + 安全 + 性能" },
+	{ value: "strict", label: "严格", desc: "全量 + 风格" },
+] as const;
 
-const COMMENT_LABELS: Record<string, string> = {
-	english: "英文",
-	chinese: "中文",
-	follow: "跟随对话",
-};
+const COMMENT_OPTIONS = [
+	{ value: "english", label: "英文" },
+	{ value: "chinese", label: "中文" },
+	{ value: "follow", label: "跟随对话" },
+] as const;
 
 function segmentClass(selected: boolean): string {
 	return `minds-segment px-2.5 py-0.5 text-2xs hover:text-foreground disabled:opacity-40${
@@ -67,7 +68,7 @@ export function PersonalitySection() {
 				explainWhy: patch.explainWhy ?? snapshot.prefs.explainWhy,
 				proactive: patch.proactive ?? snapshot.prefs.proactive,
 				commentLang: patch.commentLang ?? snapshot.prefs.commentLang,
-				reviewLevel: patch.reviewLevel ?? snapshot.reviewLevel,
+				reviewLevel: patch.reviewLevel ?? snapshot.reviewLevelKey,
 			});
 			await load();
 		} catch (failure) {
@@ -75,6 +76,8 @@ export function PersonalitySection() {
 			setBusy(false);
 		}
 	};
+
+	const currentStyle = snapshot ? (STYLE_META[snapshot.style] ?? null) : null;
 
 	return (
 		<section className="border-b border-border px-4 py-4" aria-label="人格配置">
@@ -91,9 +94,7 @@ export function PersonalitySection() {
 					刷新
 				</button>
 			</div>
-			<p className="mb-2 text-2xs leading-relaxed text-muted-foreground">
-				调整 AI 助手的沟通风格与偏好。改动会立即写入引擎配置。
-			</p>
+
 			{error && (
 				<p role="alert" className="mb-2 text-2xs text-foreground">
 					{error}
@@ -105,106 +106,107 @@ export function PersonalitySection() {
 			{busy && snapshot === null && (
 				<p className="py-2 text-2xs text-muted-foreground">正在读取…</p>
 			)}
+
 			{snapshot && (
-				<div className="space-y-3">
-					<fieldset className="flex items-center gap-2">
-						<legend className="w-20 shrink-0 text-2xs text-muted-foreground">沟通风格</legend>
+				<div className="space-y-4">
+					{/* 沟通风格 */}
+					<div>
+						<div className="mb-1.5 flex items-baseline gap-2">
+							<span className="text-2xs text-muted-foreground">沟通风格</span>
+							{currentStyle && (
+								<span className="text-2xs text-muted-foreground/70">— {currentStyle.desc}</span>
+							)}
+						</div>
 						<div className="minds-segmented flex flex-wrap gap-0.5 p-0.5">
-							{snapshot.styles.map((style) => (
-								<button
-									key={style}
-									type="button"
-									aria-pressed={snapshot.style === style}
-									disabled={busy}
-									className={segmentClass(snapshot.style === style)}
-									onClick={() => void save({ style })}
-								>
-									{STYLE_LABELS[style] ?? style}
-								</button>
-							))}
+							{snapshot.styles.map((style) => {
+								const meta = STYLE_META[style];
+								return (
+									<button
+										key={style}
+										type="button"
+										aria-pressed={snapshot.style === style}
+										title={meta?.desc}
+										disabled={busy}
+										className={segmentClass(snapshot.style === style)}
+										onClick={() => void save({ style })}
+									>
+										{meta?.label ?? style}
+									</button>
+								);
+							})}
 						</div>
-					</fieldset>
+					</div>
 
-					<fieldset className="flex items-center gap-2">
-						<legend className="w-20 shrink-0 text-2xs text-muted-foreground">审查严格度</legend>
+					{/* 审查严格度 */}
+					<fieldset className="flex items-start gap-2">
+						<legend className="w-20 shrink-0 pt-0.5 text-2xs text-muted-foreground">
+							审查严格度
+						</legend>
 						<div className="minds-segmented flex gap-0.5 p-0.5">
-							{(["relaxed", "standard", "strict"] as const).map((level) => (
+							{REVIEW_OPTIONS.map((option) => (
 								<button
-									key={level}
+									key={option.value}
 									type="button"
-									aria-pressed={snapshot.reviewLevel.includes(
-										level === "relaxed" ? "Relaxed" : level === "strict" ? "Strict" : "Standard",
-									)}
+									aria-pressed={snapshot.reviewLevelKey === option.value}
+									title={option.desc}
 									disabled={busy}
-									className={segmentClass(
-										snapshot.reviewLevel.includes(
-											level === "relaxed" ? "Relaxed" : level === "strict" ? "Strict" : "Standard",
-										),
-									)}
-									onClick={() => void save({ reviewLevel: level })}
+									className={segmentClass(snapshot.reviewLevelKey === option.value)}
+									onClick={() => void save({ reviewLevel: option.value })}
 								>
-									{REVIEW_LABELS[level]}
+									{option.label}
 								</button>
 							))}
 						</div>
 					</fieldset>
 
-					<div className="flex items-center gap-2">
-						<span className="w-20 shrink-0 text-2xs text-muted-foreground">不用表情</span>
-						<button
-							type="button"
-							aria-pressed={snapshot.prefs.noEmojis}
+					{/* 偏好开关 */}
+					<div className="space-y-2">
+						<Switch
+							label="不用表情"
+							description="除非你明确要求"
+							checked={snapshot.prefs.noEmojis}
 							disabled={busy}
-							className="minds-segment px-2.5 py-0.5 text-2xs hover:text-foreground disabled:opacity-40"
-							onClick={() => void save({ noEmojis: !snapshot.prefs.noEmojis })}
-						>
-							{snapshot.prefs.noEmojis ? "已启用" : "已关闭"}
-						</button>
+							onCheckedChange={(checked) => void save({ noEmojis: checked })}
+						/>
+						<Switch
+							label="解释原因"
+							description="关键决策说 why，显而易见的跳过"
+							checked={snapshot.prefs.explainWhy}
+							disabled={busy}
+							onCheckedChange={(checked) => void save({ explainWhy: checked })}
+						/>
+						<Switch
+							label="主动建议"
+							description="发现更好做法时主动提出"
+							checked={snapshot.prefs.proactive}
+							disabled={busy}
+							onCheckedChange={(checked) => void save({ proactive: checked })}
+						/>
 					</div>
 
-					<div className="flex items-center gap-2">
-						<span className="w-20 shrink-0 text-2xs text-muted-foreground">解释原因</span>
-						<button
-							type="button"
-							aria-pressed={snapshot.prefs.explainWhy}
-							disabled={busy}
-							className="minds-segment px-2.5 py-0.5 text-2xs hover:text-foreground disabled:opacity-40"
-							onClick={() => void save({ explainWhy: !snapshot.prefs.explainWhy })}
-						>
-							{snapshot.prefs.explainWhy ? "已启用" : "已关闭"}
-						</button>
-					</div>
-
-					<div className="flex items-center gap-2">
-						<span className="w-20 shrink-0 text-2xs text-muted-foreground">主动建议</span>
-						<button
-							type="button"
-							aria-pressed={snapshot.prefs.proactive}
-							disabled={busy}
-							className="minds-segment px-2.5 py-0.5 text-2xs hover:text-foreground disabled:opacity-40"
-							onClick={() => void save({ proactive: !snapshot.prefs.proactive })}
-						>
-							{snapshot.prefs.proactive ? "已启用" : "已关闭"}
-						</button>
-					</div>
-
+					{/* 注释语言 */}
 					<fieldset className="flex items-center gap-2">
 						<legend className="w-20 shrink-0 text-2xs text-muted-foreground">注释语言</legend>
 						<div className="minds-segmented flex gap-0.5 p-0.5">
-							{(["english", "chinese", "follow"] as const).map((lang) => (
+							{COMMENT_OPTIONS.map((option) => (
 								<button
-									key={lang}
+									key={option.value}
 									type="button"
-									aria-pressed={snapshot.prefs.commentLang === lang}
+									aria-pressed={snapshot.prefs.commentLang === option.value}
 									disabled={busy}
-									className={segmentClass(snapshot.prefs.commentLang === lang)}
-									onClick={() => void save({ commentLang: lang })}
+									className={segmentClass(snapshot.prefs.commentLang === option.value)}
+									onClick={() => void save({ commentLang: option.value })}
 								>
-									{COMMENT_LABELS[lang]}
+									{option.label}
 								</button>
 							))}
 						</div>
 					</fieldset>
+
+					<p className="text-2xs leading-relaxed text-muted-foreground">
+						改动即时生效，写入引擎配置。高级用户也可直接编辑配置文件后运行{" "}
+						<code className="rounded bg-accent px-1 font-mono">omp-style compose</code>。
+					</p>
 				</div>
 			)}
 		</section>
