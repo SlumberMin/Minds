@@ -24,6 +24,8 @@ function call(overrides: Partial<ToolCallEntry> & { id: string; seq: number }): 
 		finishedAt: 300,
 		turnId: "t1",
 		pendingRequestId: null,
+		retryCount: 0,
+		lastActivityAt: 300,
 		...overrides,
 	};
 }

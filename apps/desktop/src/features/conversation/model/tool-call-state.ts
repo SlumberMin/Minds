@@ -46,6 +46,21 @@ export interface ToolCallEntry {
 	 * show a "waiting for approval" state and navigate to the approval card.
 	 */
 	pendingRequestId: string | null;
+	/**
+	 * Number of times this tool call has been retried.
+	 *
+	 * When a tool call fails with a transient error, the runtime may retry it.
+	 * This counter tracks how many retries have occurred, so the UI can show
+	 * "retrying (attempt 2/3)" instead of just "failed".
+	 */
+	retryCount: number;
+	/**
+	 * Last activity timestamp for timeout detection.
+	 *
+	 * Updated on every event for this call. If the call has been running for
+	 * too long without activity, the UI can show a timeout warning.
+	 */
+	lastActivityAt: number | null;
 }
 
 /**
@@ -81,6 +96,8 @@ export function updateToolCall(
 					turnId,
 					seq,
 					pendingRequestId: null,
+					retryCount: 0,
+					lastActivityAt: stamp,
 				};
 
 	const updated: ToolCallEntry = {
@@ -100,6 +117,8 @@ export function updateToolCall(
 		finishedAt: event.phase === "finished" ? stamp : existing.finishedAt,
 		pendingRequestId:
 			event.phase === "requires-action" ? existing.pendingRequestId : existing.pendingRequestId,
+		retryCount: existing.retryCount,
+		lastActivityAt: stamp ?? existing.lastActivityAt,
 	};
 
 	if (index >= 0) {
@@ -108,4 +127,36 @@ export function updateToolCall(
 		return next;
 	}
 	return [...toolCalls, updated];
+}
+
+/** Default timeout for tool calls: 5 minutes. */
+export const TOOL_CALL_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * Check if a tool call has timed out.
+ *
+ * A call is considered timed out if it has been running for longer than
+ * TOOL_CALL_TIMEOUT_MS without any activity (output or phase change).
+ */
+export function isTimedOut(call: ToolCallEntry, now: number): boolean {
+	if (call.phase === "finished") return false;
+	if (call.lastActivityAt === null) return false;
+	return now - call.lastActivityAt > TOOL_CALL_TIMEOUT_MS;
+}
+
+/**
+ * Get a human-readable status for a tool call.
+ *
+ * Returns one of: "running", "waiting", "finished", "failed", "timed-out".
+ */
+export function toolCallStatus(
+	call: ToolCallEntry,
+	now: number,
+): "running" | "waiting" | "finished" | "failed" | "timed-out" {
+	if (call.phase === "finished") {
+		return call.error !== null || (call.exitCode ?? 0) !== 0 ? "failed" : "finished";
+	}
+	if (call.phase === "requires-action") return "waiting";
+	if (isTimedOut(call, now)) return "timed-out";
+	return "running";
 }
