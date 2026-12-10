@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { currentWindowLabel } from "../bridge/window";
+import { ContextMenuPortalProvider } from "../components/context-menu";
 import { GlassOverlay } from "../features/glass/ui/glass-overlay";
 import { App } from "./App";
 import "../styles/index.css";
@@ -24,4 +25,8 @@ if (isGlass) {
 	document.documentElement.classList.add("dark");
 }
 
-createRoot(root).render(<StrictMode>{isGlass ? <GlassOverlay /> : <App />}</StrictMode>);
+createRoot(root).render(
+	<StrictMode>
+		<ContextMenuPortalProvider>{isGlass ? <GlassOverlay /> : <App />}</ContextMenuPortalProvider>
+	</StrictMode>,
+);
