@@ -29,6 +29,7 @@ pub use discovery::{
     DiscoverySource, RuntimeInfo, RuntimeVersion, invalidate, locate, parse_version, probe,
     set_downloaded_runtime,
 };
+pub use domain::ExecutionState;
 pub use generation::GenerationCounter;
 pub use pump::{EventBatch, EventPump, PumpConfig};
 pub use slots::{SessionSlots, SlotError, SlotOwner};

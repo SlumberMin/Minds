@@ -31,6 +31,7 @@ pub mod mcp;
 pub mod offline_history;
 pub mod providers;
 pub mod search;
+pub mod security;
 pub mod session_index;
 pub mod settings;
 pub mod skills;

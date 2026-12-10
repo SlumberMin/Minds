@@ -564,6 +564,71 @@ pub struct SlashCommand {
     pub source: String,
 }
 
+/// Where a runtime stands in its execution lifecycle.
+///
+/// Modelled after OpenHands' 11-state `AgentState` enum, adapted to the
+/// adapters Minds actually ships. The enum is exhaustive: a missing state
+/// would be a compile error, not a silent misclassification.
+///
+/// ```text
+/// Idle → Starting → Running ↔ AwaitingInput
+///                        ↘ AwaitingApproval
+///                        ↘ Paused → Running (resume)
+///                        ↘ Stopped
+///                        ↘ Finished
+///                        ↘ Failed
+///                        ↘ RateLimited
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExecutionState {
+    /// No runtime process attached.
+    Idle,
+    /// Process launched, RPC handshake in flight.
+    Starting,
+    /// Agent loop is actively processing.
+    Running,
+    /// Agent yielded and is waiting for the user's next prompt.
+    AwaitingInput,
+    /// A tool call is pending human approval.
+    AwaitingApproval,
+    /// User or system paused the run; resumable.
+    Paused,
+    /// The runtime exited cleanly.
+    Stopped,
+    /// The agent declared its task complete.
+    Finished,
+    /// An unrecoverable error stopped the run.
+    Failed,
+    /// The provider is throttling; the adapter is backing off.
+    RateLimited,
+    /// The runtime process disappeared without a clean exit.
+    Disconnected,
+}
+
+impl ExecutionState {
+    /// Whether the agent is doing something right now — neither idle nor
+    /// waiting for anything.
+    pub fn is_active(self) -> bool {
+        matches!(self, Self::Running | Self::Starting)
+    }
+
+    /// Whether the agent is blocked on the user for input or approval.
+    pub fn is_waiting_on_user(self) -> bool {
+        matches!(self, Self::AwaitingInput | Self::AwaitingApproval)
+    }
+
+    /// Whether a paused run can be resumed from this state.
+    pub fn is_resumable(self) -> bool {
+        matches!(self, Self::Paused | Self::RateLimited)
+    }
+
+    /// Whether the run is over and cannot progress without a new start.
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::Stopped | Self::Finished | Self::Failed)
+    }
+}
+
 /// Normalised runtime event. This is the only event shape the UI ever sees.
 ///
 /// Note: the fixture files in `packages/runtime-contract/fixtures/` are the
@@ -631,4 +696,50 @@ pub enum RuntimeEvent {
         wire_type: String,
         payload: Value,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_states_are_running_and_starting() {
+        assert!(ExecutionState::Running.is_active());
+        assert!(ExecutionState::Starting.is_active());
+        assert!(!ExecutionState::Idle.is_active());
+        assert!(!ExecutionState::Paused.is_active());
+    }
+
+    #[test]
+    fn waiting_on_user_covers_input_and_approval() {
+        assert!(ExecutionState::AwaitingInput.is_waiting_on_user());
+        assert!(ExecutionState::AwaitingApproval.is_waiting_on_user());
+        assert!(!ExecutionState::Running.is_waiting_on_user());
+    }
+
+    #[test]
+    fn resumable_states_are_paused_and_rate_limited() {
+        assert!(ExecutionState::Paused.is_resumable());
+        assert!(ExecutionState::RateLimited.is_resumable());
+        assert!(!ExecutionState::Running.is_resumable());
+        assert!(!ExecutionState::Stopped.is_resumable());
+    }
+
+    #[test]
+    fn terminal_states_cannot_progress() {
+        assert!(ExecutionState::Stopped.is_terminal());
+        assert!(ExecutionState::Finished.is_terminal());
+        assert!(ExecutionState::Failed.is_terminal());
+        assert!(!ExecutionState::Running.is_terminal());
+        assert!(!ExecutionState::Paused.is_terminal());
+    }
+
+    #[test]
+    fn execution_state_serde_round_trip() {
+        let state = ExecutionState::AwaitingApproval;
+        let json = serde_json::to_string(&state).expect("serialises");
+        assert_eq!(json, "\"awaiting-approval\"");
+        let back: ExecutionState = serde_json::from_str(&json).expect("deserialises");
+        assert_eq!(back, state);
+    }
 }

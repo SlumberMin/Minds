@@ -4,6 +4,7 @@ resolver = "3"
 # a package), so the vendored client is listed explicitly instead.
 members = [
 	"apps/desktop/src-tauri",
+	"crates/agent-trace",
 	"crates/git",
 	"crates/glass-broker",
 	"crates/glass-host",

@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-10 · Phase A 基础设施：A1 + A5 + A6/A7
+
+合并了 hzw666i 的 PR #11（会话删除、右键菜单、消息计数、Git 路径修复），随后开始 Phase A 实现。
+
+### 已完成
+
+- **A1 · Agent Trace 数据模型**：新建 `crates/agent-trace/`，定义 `Trace`、`Span`、`SpanKind`（10 种，含 Minds 特有的 `Approval`）、`SpanBuilder`、`SpanContent`（inline/ref 分流）等类型。6 个单元测试。
+- **A5 · 执行状态枚举**：在 `crates/runtime/src/domain.rs` 新增 `ExecutionState`（11 态：Idle / Starting / Running / AwaitingInput / AwaitingApproval / Paused / Stopped / Finished / Failed / RateLimited / Disconnected），含 `is_active` / `is_waiting_on_user` / `is_resumable` / `is_terminal` 谓词方法。5 个单元测试。
+- **A6/A7 · MCP 安全增强**：新建 `crates/runtime-omp/src/security.rs`，实现工具白名单过滤（`filter_tools`）和环境变量黑名单（`filter_env_vars`、`sanitize_server_entry`），覆盖 SECRET / PASSWORD / TOKEN / API_KEY 等 9 种模式。6 个单元测试。
+
+### 编译与测试
+
+- `cargo check -p minds-agent-trace -p minds-runtime -p minds-runtime-omp` 全绿
+- 281 个测试通过（17 个新增）
+
+### 下一步
+
+- A2 · Agent Trace SQLite 存储（需引入 `rusqlite`）
+- A3 · OMP translate 层埋点
+- A4 · TraceRecorder 集成
+- A9 · 权限审计旁路
+
+---
+
 ## 2026-12-10 · 模式扫描：类似今天 bug 的同类隐患
 
 用户让"分析类似错误的地方"。按今天三个根因模式扫了一遍——**"信号到达但被丢弃"、"id 推导路径"、"错误静默不可见"**——大部分路径已被今天修的三项覆盖，剩下的要么有回退、要么是设计取舍：
