@@ -24,6 +24,7 @@ pub mod artifact;
 pub mod audit;
 pub mod executor;
 pub mod manifest;
+pub mod omp_bridge;
 pub mod permission;
 pub mod registry;
 pub mod result;

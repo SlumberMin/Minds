@@ -53,6 +53,47 @@
 
 ---
 
+## 2026-12-11 · MTS P0 实施（步骤 1-7 完成）
+
+完成 `crates/tool-system/` 核心基础设施，45 个测试全部通过。
+
+### 已完成
+
+| 步骤 | 模块 | 内容 | 测试 |
+|------|------|------|------|
+| 1 | `manifest.rs` | ToolManifest、ToolCategory（9 种）、Platform、ExecutorRef（5 种）、ToolAnnotations（7 个 hint）、ExecutionPolicy、ToolPack | 4 |
+| 2 | `registry.rs` | ToolRegistry（HashMap 存储）、ToolContext、ToolGroups（8 个默认分组）、register/get/search/available/expand_group | 10 |
+| 3 | `result.rs` | ToolResult、ToolStatus（Success/Error/Cancelled/TimedOut）、ToolContent（Text/Json/Image/File/Resource） | 5 |
+| 4 | `artifact.rs` | Artifact、ArtifactStore（temp/permanent 双目录）、create_temp/create_permanent/create_from_path/remove/cleanup_temp | 5 |
+| 5 | `validate.rs` | validate_args() 使用 jsonschema crate，简化错误格式 | 4 |
+| 6 | `permission.rs` | ToolPermissionManager 五层检查：硬编码 → 会话 → 规则 → 注解 → 全局策略；PolicyMode（ReadOnly/AskBeforeWrite/Smart/Yolo）；通配符模式匹配 | 8 |
+| 7 | `audit.rs` | AuditLog（SQLite WAL 模式）、record/query/trim/count、SHA-256 参数哈希 | 4 |
+| 8 | `executor.rs` | ToolExecutor trait、NativeExecutor（函数注册表）、ExecutionContext、CancellationToken、ToolError | 4 |
+| 9 | `omp_bridge.rs` | build_host_tools() 将 ToolManifest 转为 HostTool；验证 → 权限 → 执行流程；Arc 共享 executor/permissions | 2 |
+
+### 关键实现细节
+
+- **五层权限**：硬编码（admin 拒绝）→ 会话覆盖 → 用户规则 → 注解驱动 → 全局策略
+- **Arc 共享**：`NativeExecutor` 和 `ToolPermissionManager` 用 `Arc` 包装后传入闭包，避免有损 Clone
+- **注解即策略**：`readOnlyHint && !openWorldHint` 自动放行，`destructiveHint` 必须确认
+- **工具分组**：8 个默认分组（desktop-capture/desktop-window/git/search/build/system-info/file/image）
+
+### 修复的问题
+
+- `rusqlite` 版本冲突：从 0.32 升级到 0.34 与 agent-trace 对齐
+- `jsonschema` API 不匹配：简化错误格式为 `"{instance_path}: {error}"`
+- Clippy `collapsible_if`：使用 let chain 合并嵌套 if-let
+- Clippy `derivable_default`：使用 `#[derive(Default)]` + `#[default]` 属性
+- 借用移动值问题：在闭包前 clone tool_name
+
+### 待完成
+
+- **步骤 8**：Trace 集成（连接 Agent-Trace TraceRecorder）
+- **集成**：将 tool-system 接入 host-tools 或 runtime-omp 替换现有 build_tools()
+- **P1**：首批 18 个桌面工具实现
+
+---
+
 ## 2026-12-11 · Claude 工具链内置 + 消息模型演进 + 自动更新
 
 完成 B5-B8 消息模型演进、自动更新系统、PowerShell 7 偏好、工具调用失败防护，以及 Claude 工具链内置。
