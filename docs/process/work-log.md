@@ -4,6 +4,29 @@
 
 ---
 
+## 2026-12-10 · OMP 系统提示词深度定制
+
+研究 Claude Code v2.1.2/v2.1.34 及 6 篇中外论文，对 `SYSTEM_TEMPLATE.md` 做最终微调（去重、合并 Delivery→Critical、压缩 Verify），并重构人格定制体系。
+
+### 人格分层
+
+OMP 模板只有 `{{ personality }}` 一个注入点。原来所有内容堆在 PERSONALITY.md 里，切换风格会连身份一起换。现在拆成四层独立文件，由 `omp-style.sh` 组合：
+
+| 层 | 文件 | 作用 |
+|----|------|------|
+| 身份 | `IDENTITY.md` | 角色定义，学 Claude Code 两句话风格 |
+| 风格 | `styles/<name>.md` | 沟通风格预设（concise/friendly/minimal/thorough/reviewer） |
+| 反谄媚 | `ANTI_SYCOPHANCY.md` | 禁止 "Great question!" 等 |
+| 语言 | `LANGUAGE.md` | 跟随用户语言，保留技术术语原文 |
+
+新增 `styles/concise.md`（原来脚本引用但不存在）。
+
+### 文档
+
+- `docs/research/09-system-prompt-optimization.md` — 八条原则 + 文件结构 + Claude Code 设计要点
+
+---
+
 ## 2026-12-10 · 自定义提供商模型不显示 + 会话删除
 
 用户报告两个问题：添加自定义提供商后首页选不到新模型；历史会话无法删除。
