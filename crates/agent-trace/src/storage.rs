@@ -1,0 +1,603 @@
+//! SQLite storage for agent traces.
+//!
+//! Three tables:
+//!
+//! - `traces`: one row per recorded trace (a conversation turn or batch run).
+//! - `spans`: one row per span, linked by `trace_id` and `parent_id`.
+//! - `span_content`: large payloads (> 4 KB) offloaded from span rows.
+//!
+//! The schema is versioned with a simple `schema_version` table so future
+//! migrations can detect and upgrade older databases.
+
+use rusqlite::{Connection, params};
+
+use crate::{
+    ContentSource, Span, SpanContent, SpanError, SpanEvent, SpanKind, SpanStatus, Trace,
+    TraceStatus,
+};
+
+/// Errors from the storage layer.
+#[derive(Debug)]
+pub enum StorageError {
+    Sqlite(rusqlite::Error),
+    Serde(String),
+}
+
+impl std::fmt::Display for StorageError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sqlite(error) => write!(formatter, "SQLite: {error}"),
+            Self::Serde(reason) => write!(formatter, "序列化: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for StorageError {}
+
+impl From<rusqlite::Error> for StorageError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+/// The current schema version. Bumped when a migration is added.
+const _SCHEMA_VERSION: i64 = 1;
+
+/// Open (or create) the trace database at the given path and ensure the schema
+/// is up to date.
+pub fn open(path: &std::path::Path) -> Result<Connection, StorageError> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+/// Open an in-memory database (for tests).
+pub fn open_in_memory() -> Result<Connection, StorageError> {
+    let conn = Connection::open_in_memory()?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+fn migrate(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_version (
+            version INTEGER NOT NULL
+        );",
+    )?;
+
+    let current: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) FROM schema_version",
+        [],
+        |row| row.get(0),
+    )?;
+
+    if current < 1 {
+        conn.execute_batch(
+            "CREATE TABLE traces (
+                id TEXT PRIMARY KEY,
+                session_id TEXT,
+                title TEXT,
+                tags TEXT NOT NULL DEFAULT '[]',
+                started_at INTEGER NOT NULL,
+                finished_at INTEGER,
+                status TEXT NOT NULL DEFAULT 'running'
+            );
+
+            CREATE TABLE spans (
+                id TEXT PRIMARY KEY,
+                trace_id TEXT NOT NULL REFERENCES traces(id) ON DELETE CASCADE,
+                parent_id TEXT,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'unset',
+                started_at INTEGER NOT NULL,
+                finished_at INTEGER,
+                input TEXT,
+                output TEXT,
+                attributes TEXT NOT NULL DEFAULT '{}',
+                events TEXT NOT NULL DEFAULT '[]',
+                error_kind TEXT,
+                error_message TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_spans_trace ON spans(trace_id);
+            CREATE INDEX IF NOT EXISTS idx_traces_session ON traces(session_id);
+            CREATE INDEX IF NOT EXISTS idx_traces_started ON traces(started_at DESC);
+
+            CREATE TABLE span_content (
+                key TEXT PRIMARY KEY,
+                content BLOB NOT NULL,
+                byte_size INTEGER NOT NULL
+            );
+
+            INSERT INTO schema_version (version) VALUES (1);",
+        )?;
+    }
+
+    Ok(())
+}
+
+/// Insert a trace record.
+pub fn insert_trace(conn: &Connection, trace: &Trace) -> Result<(), StorageError> {
+    let tags =
+        serde_json::to_string(&trace.tags).map_err(|e| StorageError::Serde(e.to_string()))?;
+    let status = status_to_str(trace.status);
+    conn.execute(
+        "INSERT INTO traces (id, session_id, title, tags, started_at, finished_at, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            trace.id,
+            trace.session_id,
+            trace.title,
+            tags,
+            trace.started_at,
+            trace.finished_at,
+            status,
+        ],
+    )?;
+    Ok(())
+}
+
+/// Mark a trace as finished with the given status.
+pub fn finish_trace(
+    conn: &Connection,
+    trace_id: &str,
+    status: TraceStatus,
+    finished_at: i64,
+) -> Result<(), StorageError> {
+    let s = status_to_str(status);
+    conn.execute(
+        "UPDATE traces SET status = ?1, finished_at = ?2 WHERE id = ?3",
+        params![s, finished_at, trace_id],
+    )?;
+    Ok(())
+}
+
+/// Insert a span record. Large input/output payloads are offloaded to
+/// `span_content` automatically.
+pub fn insert_span(conn: &Connection, span: &Span) -> Result<(), StorageError> {
+    let kind_tag = span.kind.tag();
+    let attributes =
+        serde_json::to_string(&span.kind).map_err(|e| StorageError::Serde(e.to_string()))?;
+    let events =
+        serde_json::to_string(&span.events).map_err(|e| StorageError::Serde(e.to_string()))?;
+    let status = span_status_to_str(span.status);
+
+    let input_key = span.input.as_ref().and_then(|content| {
+        if content.source == ContentSource::Ref {
+            Some(store_content(conn, &content.value).ok()?)
+        } else {
+            None
+        }
+    });
+    let input_stored = match &span.input {
+        Some(content) if content.source == ContentSource::Inline => Some(
+            serde_json::to_string(&content.value)
+                .map_err(|e| StorageError::Serde(e.to_string()))?,
+        ),
+        Some(content) if content.source == ContentSource::Ref => input_key,
+        _ => None,
+    };
+
+    let output_key = span.output.as_ref().and_then(|content| {
+        if content.source == ContentSource::Ref {
+            Some(store_content(conn, &content.value).ok()?)
+        } else {
+            None
+        }
+    });
+    let output_stored = match &span.output {
+        Some(content) if content.source == ContentSource::Inline => Some(
+            serde_json::to_string(&content.value)
+                .map_err(|e| StorageError::Serde(e.to_string()))?,
+        ),
+        Some(content) if content.source == ContentSource::Ref => output_key,
+        _ => None,
+    };
+
+    let (error_kind, error_message) = span
+        .error
+        .as_ref()
+        .map(|e| (Some(e.kind.as_str()), Some(e.message.as_str())))
+        .unwrap_or((None, None));
+
+    conn.execute(
+        "INSERT INTO spans (id, trace_id, parent_id, kind, name, status, started_at, finished_at,
+         input, output, attributes, events, error_kind, error_message)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        params![
+            span.id,
+            span.trace_id,
+            span.parent_id,
+            kind_tag,
+            span.name,
+            status,
+            span.started_at,
+            span.finished_at,
+            input_stored,
+            output_stored,
+            attributes,
+            events,
+            error_kind,
+            error_message,
+        ],
+    )?;
+    Ok(())
+}
+
+fn store_content(conn: &Connection, value: &serde_json::Value) -> Result<String, StorageError> {
+    let bytes = serde_json::to_vec(value).map_err(|e| StorageError::Serde(e.to_string()))?;
+    let key = format!("content-{}", crate::now_micros());
+    let size = bytes.len() as i64;
+    conn.execute(
+        "INSERT INTO span_content (key, content, byte_size) VALUES (?1, ?2, ?3)",
+        params![key, bytes, size],
+    )?;
+    Ok(key)
+}
+
+/// Load a trace by ID.
+pub fn load_trace(conn: &Connection, trace_id: &str) -> Result<Option<Trace>, StorageError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, session_id, title, tags, started_at, finished_at, status FROM traces WHERE id = ?1",
+    )?;
+    let result = stmt.query_row(params![trace_id], |row| {
+        let tags_str: String = row.get(3)?;
+        let status_str: String = row.get(6)?;
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            tags_str,
+            row.get::<_, i64>(4)?,
+            row.get::<_, Option<i64>>(5)?,
+            status_str,
+        ))
+    });
+
+    match result {
+        Ok((id, session_id, title, tags_str, started_at, finished_at, status_str)) => {
+            let tags: Vec<String> =
+                serde_json::from_str(&tags_str).map_err(|e| StorageError::Serde(e.to_string()))?;
+            let status = parse_trace_status(&status_str);
+            Ok(Some(Trace {
+                id,
+                session_id,
+                title,
+                tags,
+                started_at,
+                finished_at,
+                status,
+            }))
+        }
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(error) => Err(StorageError::Sqlite(error)),
+    }
+}
+
+/// List traces for a session, newest first.
+pub fn list_traces(
+    conn: &Connection,
+    session_id: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Trace>, StorageError> {
+    let (sql, params_vec): (&str, Vec<Box<dyn rusqlite::types::ToSql>>) = match session_id {
+        Some(sid) => (
+            "SELECT id, session_id, title, tags, started_at, finished_at, status
+             FROM traces WHERE session_id = ?1 ORDER BY started_at DESC LIMIT ?2",
+            vec![Box::new(sid.to_string()) as _, Box::new(limit) as _],
+        ),
+        None => (
+            "SELECT id, session_id, title, tags, started_at, finished_at, status
+             FROM traces ORDER BY started_at DESC LIMIT ?1",
+            vec![Box::new(limit) as _],
+        ),
+    };
+
+    let mut stmt = conn.prepare(sql)?;
+    let params_ref: Vec<&dyn rusqlite::types::ToSql> =
+        params_vec.iter().map(|p| p.as_ref()).collect();
+    let rows = stmt.query_map(params_ref.as_slice(), |row| {
+        let tags_str: String = row.get(3)?;
+        let status_str: String = row.get(6)?;
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            tags_str,
+            row.get::<_, i64>(4)?,
+            row.get::<_, Option<i64>>(5)?,
+            status_str,
+        ))
+    })?;
+
+    let mut traces = Vec::new();
+    for row in rows {
+        let (id, session_id, title, tags_str, started_at, finished_at, status_str) = row?;
+        let tags: Vec<String> =
+            serde_json::from_str(&tags_str).map_err(|e| StorageError::Serde(e.to_string()))?;
+        let status = parse_trace_status(&status_str);
+        traces.push(Trace {
+            id,
+            session_id,
+            title,
+            tags,
+            started_at,
+            finished_at,
+            status,
+        });
+    }
+    Ok(traces)
+}
+
+/// Load all spans for a trace, ordered by start time.
+pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, StorageError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, trace_id, parent_id, kind, name, status, started_at, finished_at,
+         input, output, attributes, events, error_kind, error_message
+         FROM spans WHERE trace_id = ?1 ORDER BY started_at",
+    )?;
+    let rows = stmt.query_map(params![trace_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+            row.get::<_, i64>(6)?,
+            row.get::<_, Option<i64>>(7)?,
+            row.get::<_, Option<String>>(8)?,
+            row.get::<_, Option<String>>(9)?,
+            row.get::<_, String>(10)?,
+            row.get::<_, String>(11)?,
+            row.get::<_, Option<String>>(12)?,
+            row.get::<_, Option<String>>(13)?,
+        ))
+    })?;
+
+    let mut spans = Vec::new();
+    for row in rows {
+        let (
+            id,
+            trace_id,
+            parent_id,
+            _kind_tag,
+            name,
+            status_str,
+            started_at,
+            finished_at,
+            input_raw,
+            output_raw,
+            attributes_str,
+            events_str,
+            error_kind,
+            error_message,
+        ) = row?;
+
+        let kind: SpanKind = serde_json::from_str(&attributes_str)
+            .map_err(|e| StorageError::Serde(e.to_string()))?;
+        let events: Vec<SpanEvent> =
+            serde_json::from_str(&events_str).map_err(|e| StorageError::Serde(e.to_string()))?;
+        let status = parse_span_status(&status_str);
+
+        let input = input_raw.map(|raw| SpanContent {
+            source: ContentSource::Inline,
+            value: serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null),
+        });
+        let output = output_raw.map(|raw| SpanContent {
+            source: ContentSource::Inline,
+            value: serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null),
+        });
+
+        let error = match (error_kind, error_message) {
+            (Some(kind), Some(message)) => Some(SpanError { kind, message }),
+            _ => None,
+        };
+
+        spans.push(Span {
+            id,
+            trace_id,
+            parent_id,
+            kind,
+            name,
+            status,
+            started_at,
+            finished_at,
+            input,
+            output,
+            events,
+            error,
+        });
+    }
+    Ok(spans)
+}
+
+/// Build a [`SpanContent`] from a value, choosing inline or ref based on size.
+pub fn make_content(value: serde_json::Value) -> SpanContent {
+    let source = crate::classify_content(&value);
+    SpanContent { source, value }
+}
+
+fn status_to_str(status: TraceStatus) -> &'static str {
+    match status {
+        TraceStatus::Running => "running",
+        TraceStatus::Completed => "completed",
+        TraceStatus::Failed => "failed",
+        TraceStatus::Cancelled => "cancelled",
+    }
+}
+
+fn span_status_to_str(status: SpanStatus) -> &'static str {
+    match status {
+        SpanStatus::Unset => "unset",
+        SpanStatus::Ok => "ok",
+        SpanStatus::Error => "error",
+    }
+}
+
+fn parse_trace_status(s: &str) -> TraceStatus {
+    match s {
+        "completed" => TraceStatus::Completed,
+        "failed" => TraceStatus::Failed,
+        "cancelled" => TraceStatus::Cancelled,
+        _ => TraceStatus::Running,
+    }
+}
+
+fn parse_span_status(s: &str) -> SpanStatus {
+    match s {
+        "ok" => SpanStatus::Ok,
+        "error" => SpanStatus::Error,
+        _ => SpanStatus::Unset,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::*;
+
+    fn sample_trace() -> Trace {
+        Trace {
+            id: "trace-1".into(),
+            session_id: Some("session-1".into()),
+            title: Some("test".into()),
+            tags: vec!["test".into()],
+            started_at: 1000,
+            finished_at: None,
+            status: TraceStatus::Running,
+        }
+    }
+
+    fn sample_span() -> Span {
+        Span {
+            id: "span-1".into(),
+            trace_id: "trace-1".into(),
+            parent_id: None,
+            kind: SpanKind::Agent,
+            name: "agent-loop".into(),
+            status: SpanStatus::Ok,
+            started_at: 1000,
+            finished_at: Some(2000),
+            input: Some(make_content(serde_json::json!({"prompt": "hello"}))),
+            output: Some(make_content(serde_json::json!({"text": "world"}))),
+            events: vec![],
+            error: None,
+        }
+    }
+
+    #[test]
+    fn migration_creates_all_tables() {
+        let conn = open_in_memory().expect("opens");
+        let tables: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+            .expect("prepares")
+            .query_map([], |row| row.get(0))
+            .expect("queries")
+            .filter_map(Result::ok)
+            .collect();
+        assert!(tables.contains(&"traces".to_string()));
+        assert!(tables.contains(&"spans".to_string()));
+        assert!(tables.contains(&"span_content".to_string()));
+        assert!(tables.contains(&"schema_version".to_string()));
+    }
+
+    #[test]
+    fn insert_and_load_trace() {
+        let conn = open_in_memory().expect("opens");
+        let trace = sample_trace();
+        insert_trace(&conn, &trace).expect("inserts");
+
+        let loaded = load_trace(&conn, "trace-1").expect("loads");
+        assert!(loaded.is_some());
+        let loaded = loaded.unwrap();
+        assert_eq!(loaded.id, "trace-1");
+        assert_eq!(loaded.session_id, Some("session-1".into()));
+        assert_eq!(loaded.status, TraceStatus::Running);
+    }
+
+    #[test]
+    fn finish_trace_updates_status() {
+        let conn = open_in_memory().expect("opens");
+        insert_trace(&conn, &sample_trace()).expect("inserts");
+        finish_trace(&conn, "trace-1", TraceStatus::Completed, 5000).expect("finishes");
+
+        let loaded = load_trace(&conn, "trace-1").expect("loads").unwrap();
+        assert_eq!(loaded.status, TraceStatus::Completed);
+        assert_eq!(loaded.finished_at, Some(5000));
+    }
+
+    #[test]
+    fn insert_and_load_span() {
+        let conn = open_in_memory().expect("opens");
+        insert_trace(&conn, &sample_trace()).expect("inserts");
+        insert_span(&conn, &sample_span()).expect("inserts");
+
+        let spans = load_spans(&conn, "trace-1").expect("loads");
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].id, "span-1");
+        assert_eq!(spans[0].name, "agent-loop");
+        assert_eq!(spans[0].status, SpanStatus::Ok);
+    }
+
+    #[test]
+    fn list_traces_orders_newest_first() {
+        let conn = open_in_memory().expect("opens");
+        let mut t1 = sample_trace();
+        t1.id = "trace-1".into();
+        t1.started_at = 1000;
+        let t2 = Trace {
+            id: "trace-2".into(),
+            session_id: Some("session-1".into()),
+            title: Some("second".into()),
+            tags: vec![],
+            started_at: 2000,
+            finished_at: None,
+            status: TraceStatus::Running,
+        };
+        insert_trace(&conn, &t1).expect("inserts t1");
+        insert_trace(&conn, &t2).expect("inserts t2");
+
+        let traces = list_traces(&conn, Some("session-1"), 10).expect("lists");
+        assert_eq!(traces.len(), 2);
+        assert_eq!(traces[0].id, "trace-2");
+        assert_eq!(traces[1].id, "trace-1");
+    }
+
+    #[test]
+    fn span_with_error_round_trips() {
+        let conn = open_in_memory().expect("opens");
+        insert_trace(&conn, &sample_trace()).expect("inserts");
+
+        let span = Span {
+            id: "span-err".into(),
+            trace_id: "trace-1".into(),
+            parent_id: None,
+            kind: SpanKind::Tool(ToolAttrs {
+                tool_name: "bash".into(),
+                exit_code: Some(1),
+                is_error: true,
+            }),
+            name: "tool-call".into(),
+            status: SpanStatus::Error,
+            started_at: 1000,
+            finished_at: Some(2000),
+            input: None,
+            output: None,
+            events: vec![],
+            error: Some(SpanError {
+                kind: "exit-code".into(),
+                message: "exited with 1".into(),
+            }),
+        };
+        insert_span(&conn, &span).expect("inserts");
+
+        let loaded = load_spans(&conn, "trace-1").expect("loads");
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].status, SpanStatus::Error);
+        assert!(loaded[0].error.is_some());
+        assert_eq!(loaded[0].error.as_ref().unwrap().kind, "exit-code");
+    }
+}

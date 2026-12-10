@@ -15,6 +15,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod storage;
+
 pub type TraceId = String;
 pub type SpanId = String;
 pub type SessionId = String;
