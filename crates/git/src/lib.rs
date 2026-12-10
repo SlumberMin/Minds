@@ -185,6 +185,13 @@ fn workspace_prefix(directory: &Path) -> String {
 /// Express a repository-relative change as workspace-relative when it is under
 /// `prefix`; otherwise mark it and keep the repository-relative path.
 ///
+/// `status --porcelain=v2 -z` reports paths relative to the **repository root**
+/// even when invoked through `-C <workspace>` (verified against git 2.53 on
+/// Windows: with `-z` the change under `<repo>/module` prints as
+/// `module/part.txt`, while `diff`/`add` pathspecs resolve against the cwd, so
+/// the same file is addressed as `part.txt`). Status paths are therefore
+/// rebased onto the workspace; pathspecs are passed through untouched.
+///
 /// Dropping out-of-workspace changes made the panel's staged count smaller than
 /// the commit's actual scope: `git commit` uses the whole repository index, so
 /// a file another client staged outside the opened folder would still be
@@ -198,7 +205,7 @@ fn rebase(change: FileChange, prefix: &str) -> FileChange {
                 original
                     .strip_prefix(prefix)
                     .map(|relative| relative.to_string())
-                    .or_else(|| Some(original.to_string()))
+                    .or_else(|| Some(original.clone()))
             });
             FileChange {
                 path: path.to_string(),
@@ -278,48 +285,38 @@ fn parse_header(header: &str, state: &mut RepositoryState) {
 }
 
 /// Parse one changed-file record, consuming its extra path when it has one.
-fn parse_change<'a>(
-    record: &str,
-    rest: &mut impl Iterator<Item = &'a str>,
-) -> Option<FileChange> {
-    // `1 <XY> ... <path>` modified, `2 <XY> ... <path>` renamed/copied,
-    // `u <XY> ... <path>` unmerged, `? <path>` untracked, `! <path>` ignored.
+///
+/// The path is everything after the record's fixed fields, taken as one piece:
+/// a path may contain spaces ("two words/file.txt"), and with `-z` output it
+/// runs to the end of the record. A rename record also carries a similarity
+/// score (`R100`) between the hashes and the path, which the ordinary form
+/// does not have — counting fields like a `1` record read the score as a file
+/// name.
+fn parse_change<'a>(record: &str, rest: &mut impl Iterator<Item = &'a str>) -> Option<FileChange> {
+    // `1 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <path>` modified,
+    // `2 <XY> <sub> <mH> <mI> <mW> <hH> <hI> <X><score> <path>` renamed/copied,
+    // `u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>` unmerged,
+    // `? <path>` untracked, `! <path>` ignored.
     let (kind, body) = record.split_once(' ')?;
     match kind {
-        "1" | "2" => {
-            let mut fields = body.splitn(9, ' ');
-            let xy = fields.next()?;
-            // `sub mH mI mW hH hI` sit between the XY code and the path.
-            for _ in 0..6 {
-                fields.next()?;
-            }
-            let path = fields.next()?.to_string();
-            let (index, worktree) = xy_letters(xy)?;
-            let original_path = if kind == "2" {
-                rest.next().map(str::to_string)
-            } else {
-                None
-            };
+        // An untracked or ignored record has no XY field: the body is the path.
+        "?" | "!" => {
+            let (index, worktree) = if kind == "?" { ('?', '?') } else { ('!', '!') };
             Some(FileChange {
-                path: normalise(&path),
+                path: normalise(body),
                 index,
                 worktree,
-                staged: index != '.',
-                untracked: false,
+                staged: false,
+                untracked: kind == "?",
                 outside_workspace: false,
-                original_path: original_path.map(|path| normalise(&path)),
+                original_path: None,
             })
         }
-        "u" => {
-            let mut fields = body.splitn(10, ' ');
-            let xy = fields.next()?;
-            for _ in 0..7 {
-                fields.next()?;
-            }
-            let path = fields.next()?.to_string();
+        "1" => {
+            let (xy, path) = record_fields(body, 7)?;
             let (index, worktree) = xy_letters(xy)?;
             Some(FileChange {
-                path: normalise(&path),
+                path: normalise(path),
                 index,
                 worktree,
                 staged: index != '.',
@@ -328,17 +325,51 @@ fn parse_change<'a>(
                 original_path: None,
             })
         }
-        "?" => Some(FileChange {
-            path: normalise(body),
-            index: '?',
-            worktree: '?',
-            staged: false,
-            untracked: true,
-            outside_workspace: false,
-            original_path: None,
-        }),
+        "2" => {
+            let (xy, path) = record_fields(body, 8)?;
+            let (index, worktree) = xy_letters(xy)?;
+            let original_path = rest.next().map(normalise);
+            Some(FileChange {
+                path: normalise(path),
+                index,
+                worktree,
+                staged: index != '.',
+                untracked: false,
+                outside_workspace: false,
+                original_path,
+            })
+        }
+        "u" => {
+            let (xy, path) = record_fields(body, 9)?;
+            let (index, worktree) = xy_letters(xy)?;
+            Some(FileChange {
+                path: normalise(path),
+                index,
+                worktree,
+                staged: index != '.',
+                untracked: false,
+                outside_workspace: false,
+                original_path: None,
+            })
+        }
         _ => None,
     }
+}
+
+/// Split a record body into the status letters and the path.
+///
+/// `fixed` is how many fields precede the path (XY, the submodule state, the
+/// modes and hashes — and for a rename, the similarity score). The remainder
+/// is the path, spaces included. A body with fewer fields than that is
+/// malformed and yields `None` rather than a guess.
+fn record_fields(body: &str, fixed: usize) -> Option<(&str, &str)> {
+    let mut fields = body.splitn(fixed + 1, ' ');
+    let xy = fields.next().filter(|xy| !xy.is_empty() && xy.len() == 2)?;
+    for _ in 1..fixed {
+        fields.next()?;
+    }
+    let path = fields.next().filter(|path| !path.is_empty())?;
+    Some((xy, path))
 }
 
 fn xy_letters(xy: &str) -> Option<(char, char)> {
@@ -447,13 +478,15 @@ fn display_name(path: &str) -> String {
 /// render; `--` ends option parsing so a path beginning with `-` is still a
 /// path.
 pub fn diff(directory: &Path, path: &str) -> Result<String, GitError> {
-    // Git's pathspecs are repository-relative, while callers address files the
-    // way the file tree does: relative to the workspace.
-    let prefix = workspace_prefix(directory);
-    let pathspec = format!("{prefix}{path}");
+    // `git -C <workspace>` resolves pathspecs relative to the workspace — the
+    // same space the caller's paths live in, so none of them is rewritten.
+    let pathspec = path.to_string();
     // A staged-only change has no worktree diff, so try the index first: that
     // is the version the user will commit.
-    let staged = run(directory, &["diff", "--cached", "--no-color", "--", &pathspec])?;
+    let staged = run(
+        directory,
+        &["diff", "--cached", "--no-color", "--", &pathspec],
+    )?;
     if !staged.trim().is_empty() {
         return Ok(staged);
     }
@@ -461,9 +494,17 @@ pub fn diff(directory: &Path, path: &str) -> Result<String, GitError> {
     if !worktree.trim().is_empty() {
         return Ok(worktree);
     }
-    // An untracked file has nothing to diff against — `git diff` reports no
-    // change at all, which reads as "this file is unchanged" and is wrong. The
-    // whole file is the change, so it is presented as pure additions.
+    // Both diffs empty. Either the file is genuinely clean (staged and
+    // committed by another client since), or it is untracked — `git diff`
+    // reports nothing at all for an untracked path, and reading that as "no
+    // change" is wrong, so the whole file is presented as pure additions.
+    // The check is a single `ls-files`: only a file git does not track takes
+    // the untracked view, so a clean tracked file keeps its empty diff instead
+    // of being invented into a fully-added file.
+    let tracked = run(directory, &["ls-files", "--error-unmatch", "--", &pathspec]);
+    if tracked.is_ok() {
+        return Ok(String::new());
+    }
     untracked_diff(directory, path)
 }
 
@@ -514,18 +555,16 @@ fn untracked_diff(directory: &Path, path: &str) -> Result<String, GitError> {
 
 /// Stage the given workspace-relative paths for the next commit.
 ///
-/// The same pathspec convention as [`diff`]: callers address files relative to
-/// the workspace, git wants repository-relative paths, so the prefix is added
-/// here. An empty list is a no-op rather than an error — `git add --` with no
+/// The pathspec space is the workspace itself (`git -C <workspace>` resolves
+/// pathspecs against its cwd), so the caller's paths go through untouched.
+/// An empty list is a no-op rather than an error — `git add --` with no
 /// pathspec would fail, but the caller's intent ("stage nothing") succeeded.
 pub fn stage(directory: &Path, paths: &[String]) -> Result<(), GitError> {
     if paths.is_empty() {
         return Ok(());
     }
-    let prefix = workspace_prefix(directory);
-    let pathspecs: Vec<String> = paths.iter().map(|path| format!("{prefix}{path}")).collect();
     let mut args: Vec<&str> = vec!["add", "--"];
-    args.extend(pathspecs.iter().map(String::as_str));
+    args.extend(paths.iter().map(String::as_str));
     run(directory, &args).map(|_| ())
 }
 
@@ -535,10 +574,8 @@ pub fn unstage(directory: &Path, paths: &[String]) -> Result<(), GitError> {
     if paths.is_empty() {
         return Ok(());
     }
-    let prefix = workspace_prefix(directory);
-    let pathspecs: Vec<String> = paths.iter().map(|path| format!("{prefix}{path}")).collect();
     let mut args: Vec<&str> = vec!["reset", "--"];
-    args.extend(pathspecs.iter().map(String::as_str));
+    args.extend(paths.iter().map(String::as_str));
     run(directory, &args).map(|_| ())
 }
 
@@ -550,13 +587,11 @@ pub fn discard(directory: &Path, paths: &[String]) -> Result<(), GitError> {
     if paths.is_empty() {
         return Ok(());
     }
-    let prefix = workspace_prefix(directory);
-    let pathspecs: Vec<String> = paths.iter().map(|path| format!("{prefix}{path}")).collect();
     let mut check: Vec<&str> = vec!["ls-files", "--error-unmatch", "--"];
-    check.extend(pathspecs.iter().map(String::as_str));
+    check.extend(paths.iter().map(String::as_str));
     run(directory, &check).map_err(|_| GitError::Command("只能放弃已跟踪文件的改动".into()))?;
     let mut args: Vec<&str> = vec!["checkout", "--"];
-    args.extend(pathspecs.iter().map(String::as_str));
+    args.extend(paths.iter().map(String::as_str));
     run(directory, &args).map(|_| ())
 }
 
@@ -579,7 +614,9 @@ pub fn switch_branch(directory: &Path, branch: &str) -> Result<(), GitError> {
         return Err(GitError::Command("没有这个本地分支".into()));
     }
     if !status(directory)?.changes.is_empty() {
-        return Err(GitError::Command("有未提交的改动，先提交或放弃再切换分支".into()));
+        return Err(GitError::Command(
+            "有未提交的改动，先提交或放弃再切换分支".into(),
+        ));
     }
     run(directory, &["switch", branch]).map(|_| ())
 }
@@ -651,12 +688,64 @@ mod tests {
     /// change of its own would invent a file.
     #[test]
     fn a_rename_consumes_its_original_path() {
-        let raw = "2 R. N... 100644 100644 100644 abc def new/name.rs\0old/name.rs\0? other.txt\0";
+        let raw =
+            "2 R. N... 100644 100644 100644 abc def R100 new/name.rs\0old/name.rs\0? other.txt\0";
         let state = parse_status(raw);
         assert_eq!(state.changes.len(), 2);
         assert_eq!(state.changes[0].path, "new/name.rs");
-        assert_eq!(state.changes[0].original_path.as_deref(), Some("old/name.rs"));
+        assert_eq!(
+            state.changes[0].original_path.as_deref(),
+            Some("old/name.rs")
+        );
         assert_eq!(state.changes[1].path, "other.txt");
+    }
+
+    /// A rename record has one more field than an ordinary one — the
+    /// similarity score (`R100`) sits between the hashes and the path. Taking
+    /// the path by position read the score as a file name.
+    #[test]
+    fn a_rename_skips_its_similarity_score() {
+        let raw = "2 R. N... 100644 100644 100644 abc def R100 renamed.txt\0original.txt\0";
+        let state = parse_status(raw);
+        assert_eq!(state.changes.len(), 1);
+        assert_eq!(state.changes[0].path, "renamed.txt");
+        assert_eq!(
+            state.changes[0].original_path.as_deref(),
+            Some("original.txt")
+        );
+    }
+    /// A path may contain spaces. It is the last field on the record, so it
+    /// must be taken from the right — splitting from the left truncated
+    /// "two words/file.txt" to "two".
+    #[test]
+    fn a_path_with_spaces_survives() {
+        let raw = "1 .M N... 100644 100644 100644 abc def two words/file with space.txt\0";
+        let state = parse_status(raw);
+        assert_eq!(state.changes.len(), 1);
+        assert_eq!(state.changes[0].path, "two words/file with space.txt");
+    }
+
+    /// An unmerged record carries three modes and three hashes before the
+    /// path — one more hash than the ordinary form. Counting them like a `1`
+    /// record read a hash as the file name.
+    #[test]
+    fn an_unmerged_record_skips_its_third_stage() {
+        let raw = "u AA N... 100644 100644 100644 100644 abc def ghi merged/topic.txt\0";
+        let state = parse_status(raw);
+        assert_eq!(state.changes.len(), 1);
+        assert_eq!(state.changes[0].path, "merged/topic.txt");
+        assert_eq!(state.changes[0].index, 'A');
+        assert_eq!(state.changes[0].worktree, 'A');
+    }
+
+    /// An untracked path may also contain spaces; the whole record body is
+    /// the path.
+    #[test]
+    fn an_untracked_path_with_spaces_survives() {
+        let raw = "? new documents/first draft.txt\0";
+        let state = parse_status(raw);
+        assert_eq!(state.changes[0].path, "new documents/first draft.txt");
+        assert!(state.changes[0].untracked);
     }
 
     #[test]
@@ -676,24 +765,20 @@ mod tests {
         assert_eq!(state.branch.as_deref(), Some("main"));
     }
 
-    /// A workspace can be a subdirectory of the repository. Status paths are
-    /// repository-relative, so they must be rebased or the file tree addresses
-    /// a path that does not exist.
+    /// `status -z` paths are repository-relative; a subdirectory workspace
+    /// rebases them so the file tree can address the same file.
     #[test]
-    fn a_subdirectory_workspace_rebases_status_paths() {
-        let change = FileChange {
-            path: "packages/pkg/src/a.rs".into(),
-            index: 'M',
-            worktree: '.',
-            staged: true,
-            untracked: false,
-            outside_workspace: false,
-            original_path: Some("packages/pkg/old.rs".into()),
-        };
-        let rebased = rebase(change, "packages/pkg/");
-        assert_eq!(rebased.path, "src/a.rs");
-        assert_eq!(rebased.original_path.as_deref(), Some("old.rs"));
-        assert!(!rebased.outside_workspace);
+    fn a_subdirectory_workspace_change_is_rebased_into_workspace_space() {
+        let raw = "1 .M N... 100644 100644 100644 abc def module/part.txt\0";
+        let state = parse_status(raw);
+        let rebased = state
+            .changes
+            .into_iter()
+            .map(|change| rebase(change, "module/"))
+            .collect::<Vec<_>>();
+        assert_eq!(rebased.len(), 1);
+        assert_eq!(rebased[0].path, "part.txt");
+        assert!(!rebased[0].outside_workspace);
     }
 
     /// A change outside the opened folder is still in the index, so a commit
@@ -701,19 +786,20 @@ mod tests {
     /// than being dropped and making the staged count a lie.
     #[test]
     fn a_change_outside_the_workspace_is_kept_and_marked() {
-        let change = FileChange {
-            path: "other/file.rs".into(),
-            index: 'M',
-            worktree: '.',
-            staged: true,
-            untracked: false,
-            outside_workspace: false,
-            original_path: None,
-        };
-        let rebased = rebase(change, "packages/pkg/");
-        assert_eq!(rebased.path, "other/file.rs", "repo-relative path is kept");
-        assert!(rebased.staged);
-        assert!(rebased.outside_workspace, "the panel must flag it");
+        let raw = "1 M. N... 100644 100644 100644 abc def other/file.rs\0";
+        let state = parse_status(raw);
+        let rebased = state
+            .changes
+            .into_iter()
+            .map(|change| rebase(change, "module/"))
+            .collect::<Vec<_>>();
+        assert_eq!(rebased.len(), 1);
+        assert_eq!(
+            rebased[0].path, "other/file.rs",
+            "repo-relative path is kept"
+        );
+        assert!(rebased[0].staged);
+        assert!(rebased[0].outside_workspace, "the panel must flag it");
     }
 
     #[test]
