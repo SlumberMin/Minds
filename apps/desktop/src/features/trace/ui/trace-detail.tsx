@@ -1,9 +1,6 @@
 /**
- * Trace detail: shows the spans of a selected trace as a simple timeline.
- *
- * Each span is rendered as a row with its name, kind badge, duration bar,
- * and status. Spans are indented by depth (computed from parent_id links).
- * The full detail view (B2 waterfall, B3 span panel) builds on this.
+ * Trace detail with waterfall timeline: horizontal bars positioned by time,
+ * nested by parent_id, colored by SpanKind.
  */
 
 import type { SpanData, SpanKind } from "../../../bridge/trace";
@@ -25,30 +22,98 @@ function formatDurationUs(startUs: number, endUs: number | null): string {
 	return `${(ms / 60_000).toFixed(1)}m`;
 }
 
-function computeDepth(spans: SpanData[]): Map<string, number> {
-	const depth = new Map<string, number>();
+function formatTimeUs(us: number): string {
+	const ms = us / 1000;
+	if (ms < 1000) return `${ms.toFixed(0)}ms`;
+	return `${(ms / 1000).toFixed(2)}s`;
+}
+
+interface SpanLayout {
+	span: SpanData;
+	depth: number;
+	leftPct: number;
+	widthPct: number;
+}
+
+function computeLayout(spans: SpanData[], traceStart: number, traceEnd: number): SpanLayout[] {
+	const traceDuration = traceEnd - traceStart;
+	if (traceDuration <= 0) return [];
+
 	const byId = new Map(spans.map((span) => [span.id, span]));
-	for (const span of spans) {
-		let current: SpanData | undefined = span;
+	const depthCache = new Map<string, number>();
+
+	const getDepth = (span: SpanData): number => {
+		const cached = depthCache.get(span.id);
+		if (cached !== undefined) return cached;
 		let d = 0;
+		let current: SpanData | undefined = span;
 		while (current?.parentId != null && d < 20) {
 			d += 1;
 			current = byId.get(current.parentId);
 		}
-		depth.set(span.id, d);
-	}
-	return depth;
+		depthCache.set(span.id, d);
+		return d;
+	};
+
+	return spans.map((span) => {
+		const end = span.finishedAt ?? traceEnd;
+		const leftPct = ((span.startedAt - traceStart) / traceDuration) * 100;
+		const widthPct = Math.max(0.5, ((end - span.startedAt) / traceDuration) * 100);
+		return {
+			span,
+			depth: getDepth(span),
+			leftPct,
+			widthPct,
+		};
+	});
 }
 
-function SpanRow({ span, depth }: { span: SpanData; depth: number }) {
+function TimeAxis({ traceStart, traceEnd }: { traceStart: number; traceEnd: number }) {
+	const duration = traceEnd - traceStart;
+	const ticks = 5;
+	const tickLabels = Array.from({ length: ticks }, (_, i) => {
+		const t = traceStart + (duration * i) / (ticks - 1);
+		return formatTimeUs(t - traceStart);
+	});
+
 	return (
-		<div className="span-row" style={{ paddingLeft: `${depth * 16 + 8}px` }}>
-			<span className={`span-row__kind ${kindClass(span.kind)}`}>{kindLabel(span.kind)}</span>
-			<span className="span-row__name">{span.name}</span>
-			<span className="span-row__duration">
+		<div className="waterfall__axis">
+			{tickLabels.map((label, i) => (
+				<span
+					key={label}
+					className="waterfall__axis-tick"
+					style={{ left: `${(i / (ticks - 1)) * 100}%` }}
+				>
+					{label}
+				</span>
+			))}
+		</div>
+	);
+}
+
+function WaterfallRow({ layout }: { layout: SpanLayout }) {
+	const { span, depth, leftPct, widthPct } = layout;
+
+	return (
+		<div className="waterfall__row" style={{ paddingLeft: `${depth * 16 + 8}px` }}>
+			<div className="waterfall__row-label">
+				<span className={`span-row__kind ${kindClass(span.kind)}`}>{kindLabel(span.kind)}</span>
+				<span className="waterfall__row-name">{span.name}</span>
+			</div>
+			<div className="waterfall__row-bar">
+				<div
+					className={`waterfall__bar ${kindClass(span.kind)}`}
+					style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+				>
+					<div className="waterfall__tooltip">
+						<div>{span.name}</div>
+						<div>{formatDurationUs(span.startedAt, span.finishedAt)}</div>
+					</div>
+				</div>
+			</div>
+			<div className="waterfall__row-duration">
 				{formatDurationUs(span.startedAt, span.finishedAt)}
-			</span>
-			<span className={`span-row__status span-row__status--${span.status}`}>{span.status}</span>
+			</div>
 		</div>
 	);
 }
@@ -61,7 +126,8 @@ export function TraceDetail() {
 	}
 
 	const { trace, spans } = selectedTrace;
-	const depths = computeDepth(spans);
+	const traceEnd = trace.finishedAt ?? Math.max(...spans.map((s) => s.finishedAt ?? s.startedAt));
+	const layouts = computeLayout(spans, trace.startedAt, traceEnd);
 
 	return (
 		<div className="trace-detail">
@@ -75,10 +141,13 @@ export function TraceDetail() {
 				</span>
 				<span className="trace-detail__count">{spans.length} spans</span>
 			</header>
-			<div className="trace-detail__spans">
-				{spans.map((span: SpanData) => (
-					<SpanRow key={span.id} span={span} depth={depths.get(span.id) ?? 0} />
-				))}
+			<div className="waterfall">
+				<TimeAxis traceStart={trace.startedAt} traceEnd={traceEnd} />
+				<div className="waterfall__rows">
+					{layouts.map((layout) => (
+						<WaterfallRow key={layout.span.id} layout={layout} />
+					))}
+				</div>
 			</div>
 		</div>
 	);
