@@ -12,14 +12,14 @@
 
 OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合六层独立文件：
 
-| 层 | 文件 | 作用 |
-|----|------|------|
-| 基础 | `IDENTITY.md` | Claude Code 核心哲学（5 行压缩） |
-| 风格 | `styles/<name>.md` | 沟通风格 + Good/Bad 示例 |
-| 偏好 | `PREFERENCES.md` | 输出/错误/压缩/工具/emoji/解释/建议/注释 |
-| 审查 | `REVIEW_LEVEL.md` | 代码审查严格度 |
-| 反谄媚 | `ANTI_SYCOPHANCY.md` | 禁 4 类套话 + 纠正>附和 |
-| 语言 | `LANGUAGE.md` | 跟随用户 · 技术词不翻译 |
+| 层     | 文件                 | 作用                                     |
+| ------ | -------------------- | ---------------------------------------- |
+| 基础   | `IDENTITY.md`        | Claude Code 核心哲学（5 行压缩）         |
+| 风格   | `styles/<name>.md`   | 沟通风格 + Good/Bad 示例                 |
+| 偏好   | `PREFERENCES.md`     | 输出/错误/压缩/工具/emoji/解释/建议/注释 |
+| 审查   | `REVIEW_LEVEL.md`    | 代码审查严格度                           |
+| 反谄媚 | `ANTI_SYCOPHANCY.md` | 禁 4 类套话 + 纠正>附和                  |
+| 语言   | `LANGUAGE.md`        | 跟随用户 · 技术词不翻译                  |
 
 最终 PERSONALITY.md: 31 行 / ~350 tokens（OMP 默认 ~500，Claude Code ~800）。
 

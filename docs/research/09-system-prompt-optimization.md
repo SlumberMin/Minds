@@ -4,14 +4,14 @@
 
 ## 研究来源
 
-| 来源 | 关键发现 |
-|------|---------|
-| **Claude Code v2.1.34** | 身份两句话；反谄媚独立段；人格散布在 tone/tasks/care |
-| **Anthropic Context Engineering** | context rot；最小高信号 token；examples > rules |
-| **SePO (2026.06)** | 提示词可被自动优化超越手工；self-improvement 贡献最大 |
-| **Sourcegraph (2026.09)** | 指令矛盾 > 长度；学科本质是减法 |
-| **OvalEdge (2026.10)** | write/select/compress/isolate 四操作；prefix caching |
-| **Awesome-Self-Improving-Agents** | 4 范式：标量→定性→种群→文本梯度 |
+| 来源                              | 关键发现                                              |
+| --------------------------------- | ----------------------------------------------------- |
+| **Claude Code v2.1.34**           | 身份两句话；反谄媚独立段；人格散布在 tone/tasks/care  |
+| **Anthropic Context Engineering** | context rot；最小高信号 token；examples > rules       |
+| **SePO (2026.06)**                | 提示词可被自动优化超越手工；self-improvement 贡献最大 |
+| **Sourcegraph (2026.09)**         | 指令矛盾 > 长度；学科本质是减法                       |
+| **OvalEdge (2026.10)**            | write/select/compress/isolate 四操作；prefix caching  |
+| **Awesome-Self-Improving-Agents** | 4 范式：标量→定性→种群→文本梯度                       |
 
 ## 八条原则
 
@@ -45,19 +45,19 @@ LANGUAGE.md          ← 语言（优化层）
     PERSONALITY.md   ← OMP 加载此文件（31 行 / ~350 tokens）
 ```
 
-| 文件 | 作用 | 可独立编辑 |
-|------|------|-----------|
-| `SYSTEM_TEMPLATE.md` | 替换整个系统模板（Jinja） | ✓ |
-| `IDENTITY.md` | Claude Code 核心哲学（5 行压缩版） | ✓ |
-| `PREFERENCES.md` | 个人偏好开关（8 项） | ✓ |
-| `REVIEW_LEVEL.md` | 代码审查严格度 | ✓ |
-| `ANTI_SYCOPHANCY.md` | 禁止谄媚规则 | ✓ |
-| `LANGUAGE.md` | 语言偏好 | ✓ |
-| `styles/*.md` | 风格预设（concise/friendly/minimal/thorough/reviewer） | ✓ |
-| `PERSONALITY.md` | 组合产物（勿手动编辑） | ✗ |
-| `TITLE_SYSTEM.md` | 会话命名规则 | ✓ |
-| `APPEND_SYSTEM.md` | 追加到系统提示词末尾 | ✓ |
-| `styles/omp-style.sh` | 管理脚本（status / compose / switch） | ✓ |
+| 文件                  | 作用                                                   | 可独立编辑 |
+| --------------------- | ------------------------------------------------------ | ---------- |
+| `SYSTEM_TEMPLATE.md`  | 替换整个系统模板（Jinja）                              | ✓          |
+| `IDENTITY.md`         | Claude Code 核心哲学（5 行压缩版）                     | ✓          |
+| `PREFERENCES.md`      | 个人偏好开关（8 项）                                   | ✓          |
+| `REVIEW_LEVEL.md`     | 代码审查严格度                                         | ✓          |
+| `ANTI_SYCOPHANCY.md`  | 禁止谄媚规则                                           | ✓          |
+| `LANGUAGE.md`         | 语言偏好                                               | ✓          |
+| `styles/*.md`         | 风格预设（concise/friendly/minimal/thorough/reviewer） | ✓          |
+| `PERSONALITY.md`      | 组合产物（勿手动编辑）                                 | ✗          |
+| `TITLE_SYSTEM.md`     | 会话命名规则                                           | ✓          |
+| `APPEND_SYSTEM.md`    | 追加到系统提示词末尾                                   | ✓          |
+| `styles/omp-style.sh` | 管理脚本（status / compose / switch）                  | ✓          |
 
 ## omp-style.sh 命令
 
