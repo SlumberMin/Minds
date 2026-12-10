@@ -8,6 +8,7 @@ members = [
 	"crates/git",
 	"crates/glass-broker",
 	"crates/glass-host",
+	"crates/host-tools",
 	"crates/runtime",
 	"crates/runtime-omp",
 	"crates/runtime-synthetic",
@@ -27,6 +28,8 @@ publish = false
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serde_yml = "0.0.12"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

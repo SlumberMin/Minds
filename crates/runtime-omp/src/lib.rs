@@ -278,6 +278,18 @@ impl OmpAdapter {
 
                 match omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default()) {
                     Ok((client, frames)) => {
+                        // Register host-provided tools (web fetch, notebook edit, etc.)
+                        // so the runtime can call them back via host_tool_call.
+                        let host_tools = minds_host_tools::build_tools();
+                        if let Err(error) = client.set_custom_tools(host_tools) {
+                            let _ = event_tx.send(RuntimeEvent::Notice {
+                                notice: minds_runtime::domain::Notice {
+                                    level: minds_runtime::domain::NoticeLevel::Warning,
+                                    message: format!("无法注册宿主工具：{error}"),
+                                    code: Some("omp.host-tools".into()),
+                                },
+                            });
+                        }
                         // A warm process starts without a session; move it onto
                         // the one the user asked for before anything else.
                         if let Some(session_id) = switch_to.as_deref()

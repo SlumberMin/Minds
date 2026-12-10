@@ -4,6 +4,46 @@
 
 ---
 
+## 2026-12-11 · Claude 工具链内置 + 消息模型演进 + 自动更新
+
+完成 B5-B8 消息模型演进、自动更新系统、PowerShell 7 偏好、工具调用失败防护，以及 Claude 工具链内置。
+
+### 已完成
+
+- **B5-B8 · 消息模型演进**：
+  - 消息分支：`ConversationMessage` 新增 `parentId`，`ConversationState` 新增 `branchOverrides`，支持多分支对话。提取 `branch.ts` 处理分支导航逻辑。
+  - 工具调用生命周期：`ToolCallEntry` 新增 `requires-action` 阶段、`pendingRequestId`、`retryCount`、`lastActivityAt`，支持审批等待和超时检测。
+  - 审批回执：新建 `approval-receipt.tsx`，提交审批后显示工具名和用户选择。
+  - 工具调用状态：`toolCallStatus()` 返回 running/waiting/finished/failed/timed-out，超时阈值 5 分钟。
+
+- **自动更新系统**：
+  - 引入 `tauri-plugin-updater` 和 `tauri-plugin-process`，配置 GitHub Releases 端点。
+  - 新建 `bridge/updater.ts` 提供 `checkUpdate()` 和 `installUpdate()` API。
+  - 支持增量更新，应用重启后自动应用。
+
+- **PowerShell 7 偏好**：
+  - `crates/terminal/src/lib.rs` 的 `default_shell()` 改为优先选择 pwsh > powershell > cmd.exe。
+  - 新增 `which()` 辅助函数检查 PATH 上的程序。
+
+- **Claude 工具链内置**：
+  - 新建 `crates/host-tools/`，实现 HostTool 机制向 OMP 提供宿主工具。
+  - 实现 `WebFetch`（网页内容抓取）、`WebSearch`（占位，需配置 API）、`NotebookEdit`（Jupyter 笔记本编辑）。
+  - 在 `crates/runtime-omp/src/lib.rs` 的会话启动时调用 `set_custom_tools()` 注册工具。
+  - 工具通过 `host_tool_call` RPC 回调宿主执行，无需修改 OMP。
+
+### 编译与测试
+
+- `cargo check` 全绿
+- 新增 `minds-host-tools` crate，依赖 `reqwest`、`tokio`、`regex`
+
+### 技术决策
+
+- **HostTool 而非修改 OMP**：AGENTS.md 规则 1 禁止修改 OMP，HostTool 机制是正确扩展方式。
+- **WebSearch 占位**：需要配置搜索 API 密钥，当前返回提示信息。
+- **NotebookEdit 实现**：直接操作 .ipynb JSON，支持 replace/insert/delete 三种模式。
+
+---
+
 ## 2026-12-10 · Phase A 基础设施：A4 + A8 + A9 + A10
 
 完成 Phase A 剩余任务。
