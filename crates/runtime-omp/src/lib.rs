@@ -550,6 +550,20 @@ fn run_session(
         // Frames from the runtime.
         match frames.try_recv() {
             Ok(event) => {
+                // A model change arrives as an empty notification: it says the
+                // model changed without saying to what, and the value lives in
+                // `get_state`. Answering the trigger here — read the state and
+                // publish it — is what keeps the header badge honest; dropping
+                // the notification left the badge on the previous model after
+                // every switch.
+                if matches!(
+                    &event,
+                    omp_rpc::Event::Notification(omp_rpc::RpcNotification::RpcAgentEvent(
+                        omp_rpc::RpcAgentEvent::ModelChanged(_),
+                    ))
+                ) {
+                    announce_model(&client, &events);
+                }
                 let translated = handle_frame(&client, &mut translator, event);
                 for domain_event in translated {
                     if events.send(domain_event).is_err() {
@@ -860,6 +874,13 @@ fn translate_agent_event(
                 .events
         }
         other => {
+            // Intentionally dropped: OMP sends many lifecycle frames
+            // (AgentStart/End, TurnStart/End, MessageEnd, AutoCompaction*,
+            // CacheWarming*, …) the adapter has nothing UI-visible to do with.
+            // A Warning notice here would spam the transcript with the same
+            // five discriminants every session — which is exactly what the user
+            // saw at 22:17. A new event type that *should* drive the UI gets a
+            // new `match` arm; silence is the safe default, not a bug.
             let _ = other;
             Vec::new()
         }
