@@ -30,6 +30,11 @@
 	"bundle": {
 		"active": true,
 		"targets": "all",
-		"icon": ["icons/icon.ico", "icons/icon.png"]
+		"icon": ["icons/icon.ico", "icons/icon.png"],
+		"updater": {
+			"active": true,
+			"endpoints": ["https://github.com/SlumberMin/Minds/releases/latest/download/latest.json"],
+			"pubkey": ""
+		}
 	}
 }
