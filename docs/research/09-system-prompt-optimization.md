@@ -30,29 +30,40 @@
 - [ ] 不与行 1–10 重复
 - [ ] 未改变静态前缀
 
-## 定制文件结构
+## 定制文件结构（五层组合）
 
-OMP 模板只有 `{{ personality }}` 一个注入点。用脚本组合多层为单层：
+OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合五层为单层：
 
 ```
-IDENTITY.md          ← 身份（不变）
-styles/<name>.md     ← 风格（切换）
-ANTI_SYCOPHANCY.md   ← 反谄媚（不变）
-LANGUAGE.md          ← 语言偏好（不变）
-        ↓ omp-style.sh 组合
+IDENTITY.md          ← 身份（我是谁）
+styles/<name>.md     ← 风格（怎么说话 + Good/Bad 示例）
+PREFERENCES.md       ← 偏好（emoji/解释深度/主动建议/注释语言）
+ANTI_SYCOPHANCY.md   ← 反谄媚（绝不做）
+LANGUAGE.md          ← 语言（用什么语言）
+        ↓ omp-style.sh compose
     PERSONALITY.md   ← OMP 加载此文件
 ```
 
 | 文件 | 作用 | 可独立编辑 |
 |------|------|-----------|
-| `SYSTEM_TEMPLATE.md` | 替换整个系统模板 | ✓ |
-| `IDENTITY.md` | 角色定义（学 Claude Code：两句话） | ✓ |
+| `SYSTEM_TEMPLATE.md` | 替换整个系统模板（Jinja） | ✓ |
+| `IDENTITY.md` | 角色定义（学 Claude Code：三句话） | ✓ |
+| `PREFERENCES.md` | 个人偏好开关 | ✓ |
 | `ANTI_SYCOPHANCY.md` | 禁止谄媚规则 | ✓ |
 | `LANGUAGE.md` | 语言偏好 | ✓ |
 | `styles/*.md` | 风格预设（concise/friendly/minimal/thorough/reviewer） | ✓ |
 | `PERSONALITY.md` | 组合产物（勿手动编辑） | ✗ |
 | `TITLE_SYSTEM.md` | 会话命名规则 | ✓ |
-| `styles/omp-style.sh` | 切换脚本 | ✓ |
+| `APPEND_SYSTEM.md` | 追加到系统提示词末尾 | ✓ |
+| `styles/omp-style.sh` | 管理脚本（status / compose / switch） | ✓ |
+
+## omp-style.sh 命令
+
+```bash
+omp-style status     # 显示当前配置全貌
+omp-style compose    # 重新组合 PERSONALITY.md（保持当前风格）
+omp-style <style>    # 切换风格并组合
+```
 
 ## Claude Code 人格设计要点
 
@@ -61,3 +72,4 @@ LANGUAGE.md          ← 语言偏好（不变）
 3. **人格分散** — 不在一个块里，散布在 tone / tasks / care 各段
 4. **v2.1.34 删了 "Professional objectivity"** — 说明反谄媚可以内嵌到身份层而非独立大段
 5. **行动导向** — 大量 "doing tasks" 指令，不空谈
+6. **Good/Bad 示例** — 每个风格预设都配正反例，examples > rules

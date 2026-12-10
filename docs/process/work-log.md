@@ -8,22 +8,29 @@
 
 研究 Claude Code v2.1.2/v2.1.34 及 6 篇中外论文，对 `SYSTEM_TEMPLATE.md` 做最终微调（去重、合并 Delivery→Critical、压缩 Verify），并重构人格定制体系。
 
-### 人格分层
+### 人格五层组合
 
-OMP 模板只有 `{{ personality }}` 一个注入点。原来所有内容堆在 PERSONALITY.md 里，切换风格会连身份一起换。现在拆成四层独立文件，由 `omp-style.sh` 组合：
+OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合五层独立文件：
 
 | 层 | 文件 | 作用 |
 |----|------|------|
-| 身份 | `IDENTITY.md` | 角色定义，学 Claude Code 两句话风格 |
-| 风格 | `styles/<name>.md` | 沟通风格预设（concise/friendly/minimal/thorough/reviewer） |
+| 身份 | `IDENTITY.md` | 角色定义，学 Claude Code 三句话 |
+| 风格 | `styles/<name>.md` | 沟通风格 + Good/Bad 示例 |
+| 偏好 | `PREFERENCES.md` | emoji/解释深度/主动建议/注释语言 |
 | 反谄媚 | `ANTI_SYCOPHANCY.md` | 禁止 "Great question!" 等 |
-| 语言 | `LANGUAGE.md` | 跟随用户语言，保留技术术语原文 |
+| 语言 | `LANGUAGE.md` | 跟随用户语言，中文术语不强制翻译 |
 
-新增 `styles/concise.md`（原来脚本引用但不存在）。
+`omp-style.sh` 升级为管理脚本：`status` 查看全貌、`compose` 重新组合、`<style>` 切换。
+
+### 其他改动
+
+- 新建 `styles/concise.md`（原来脚本引用但不存在）
+- 恢复 `APPEND_SYSTEM.md`（追加到系统提示词末尾）
+- 五个风格预设全部加 Good/Bad 示例（examples > rules）
 
 ### 文档
 
-- `docs/research/09-system-prompt-optimization.md` — 八条原则 + 文件结构 + Claude Code 设计要点
+- `docs/research/09-system-prompt-optimization.md` — 八条原则 + 五层文件结构 + Claude Code 设计要点
 
 ---
 
