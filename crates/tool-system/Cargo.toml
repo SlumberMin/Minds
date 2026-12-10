@@ -1,0 +1,25 @@
+[package]
+name = "minds-tool-system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Minds Tool System — tool definitions, registry, execution, and permission"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+jsonschema = "0.28"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "0.34", features = ["bundled"] }
+tracing = { workspace = true }
+thiserror = "2"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

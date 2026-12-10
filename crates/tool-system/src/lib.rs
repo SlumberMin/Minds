@@ -1,0 +1,44 @@
+//! Minds Tool System — tool definitions, registry, execution, and permission.
+//!
+//! MTS is the infrastructure that lets agents call structured tools instead of
+//! writing ad-hoc scripts. A tool is defined once (ToolManifest), registered in
+//! a central registry (ToolRegistry), checked for permission
+//! (ToolPermissionManager), validated (validate), executed (ToolExecutor), and
+//! its result standardized (ToolResult) with large content moved to artifacts
+//! (ArtifactStore).
+//!
+//! # Architecture
+//!
+//! ```text
+//! ToolManifest → ToolRegistry → Permission Check → Schema Validation
+//!     → ToolExecutor → ToolResult → Artifact (if large) → Trace → Audit
+//! ```
+//!
+//! # Crate boundaries
+//!
+//! This crate does not depend on Tauri. It does not know about OMP wire types
+//! directly — the OMP bridge is a thin adapter in `omp_bridge.rs` that converts
+//! ToolManifests to HostToolDefinitions.
+
+pub mod artifact;
+pub mod audit;
+pub mod executor;
+pub mod manifest;
+pub mod permission;
+pub mod registry;
+pub mod result;
+pub mod validate;
+
+// Re-export the most commonly used types at the crate root.
+pub use artifact::{Artifact, ArtifactStore};
+pub use audit::{AuditEntry, AuditEntryRef, AuditLog, AuditStatus, hash_args};
+pub use executor::{CancellationToken, ExecutionContext, NativeExecutor, ToolError, ToolExecutor};
+pub use manifest::{
+	ExecutorRef, ExecutionPolicy, Platform, ScriptRuntime, ToolAnnotations, ToolCategory,
+	ToolId, ToolManifest, ToolPack,
+};
+pub use permission::{
+	PermissionDecision, PolicyMode, RuleDecision, ToolPermissionManager, ToolRule,
+};
+pub use registry::{ToolContext, ToolRegistry, current_platform};
+pub use result::{ToolContent, ToolMetadata, ToolResult, ToolStatus};

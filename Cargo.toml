@@ -13,6 +13,7 @@ members = [
 	"crates/runtime-omp",
 	"crates/runtime-synthetic",
 	"crates/terminal",
+	"crates/tool-system",
 	"crates/workspace",
 	"crates/vendor/omp-rpc",
 ]

@@ -1,0 +1,296 @@
+//! Tool executor — how tools actually run.
+//!
+//! The `ToolExecutor` trait is the interface every execution backend implements.
+//! The `NativeExecutor` is a registry of Rust closures; other executors (script,
+//! MCP, system) can be added without changing the trait.
+//!
+//! Execution context carries per-call state: session id, workspace, timeout,
+//! cancellation token, and an optional trace recorder for observability.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+use crate::manifest::ToolManifest;
+use crate::result::ToolResult;
+
+/// A token that can be checked for cancellation.
+///
+/// Cheap to clone; the executor checks `is_cancelled()` periodically during
+/// long-running operations.
+#[derive(Debug, Clone)]
+pub struct CancellationToken {
+	inner: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl CancellationToken {
+	pub fn new() -> Self {
+		Self {
+			inner: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+		}
+	}
+
+	pub fn cancel(&self) {
+		self.inner
+			.store(true, std::sync::atomic::Ordering::SeqCst);
+	}
+
+	pub fn is_cancelled(&self) -> bool {
+		self.inner.load(std::sync::atomic::Ordering::SeqCst)
+	}
+}
+
+impl Default for CancellationToken {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+/// Per-call execution context.
+pub struct ExecutionContext {
+	/// The session that invoked this tool.
+	pub session_id: String,
+	/// The workspace root, if any.
+	pub workspace: Option<PathBuf>,
+	/// Maximum execution time.
+	pub timeout: Duration,
+	/// Cancellation token.
+	pub cancel: CancellationToken,
+}
+
+impl ExecutionContext {
+	pub fn new(session_id: String) -> Self {
+		Self {
+			session_id,
+			workspace: None,
+			timeout: Duration::from_secs(30),
+			cancel: CancellationToken::new(),
+		}
+	}
+
+	pub fn with_workspace(mut self, workspace: PathBuf) -> Self {
+		self.workspace = Some(workspace);
+		self
+	}
+
+	pub fn with_timeout(mut self, timeout: Duration) -> Self {
+		self.timeout = timeout;
+		self
+	}
+}
+
+/// The interface every execution backend implements.
+pub trait ToolExecutor: Send + Sync {
+	/// Execute a tool with the given arguments.
+	fn execute(
+		&self,
+		tool: &ToolManifest,
+		args: Value,
+		ctx: &ExecutionContext,
+	) -> Result<ToolResult, ToolError>;
+
+	/// The name of this executor backend (for metadata).
+	fn name(&self) -> &str;
+}
+
+/// Errors from the execution framework itself (not from the tool).
+#[derive(Debug, thiserror::Error)]
+pub enum ToolError {
+	#[error("tool not found: {0}")]
+	NotFound(String),
+	#[error("schema validation failed: {0:?}")]
+	ValidationFailed(Vec<String>),
+	#[error("permission denied: {0}")]
+	PermissionDenied(String),
+	#[error("execution timed out after {0}ms")]
+	TimedOut(u64),
+	#[error("execution cancelled")]
+	Cancelled,
+	#[error("executor error: {0}")]
+	Executor(String),
+}
+
+/// A native executor backed by registered Rust closures.
+///
+/// Each tool function is registered by name and looked up at execution time.
+/// This is the primary executor for built-in tools.
+pub struct NativeExecutor {
+	functions: HashMap<String, NativeFunction>,
+}
+
+/// A registered native function.
+type NativeFunction = Arc<
+	dyn Fn(Value, &ExecutionContext) -> Result<ToolResult, ToolError> + Send + Sync,
+>;
+
+impl NativeExecutor {
+	pub fn new() -> Self {
+		Self {
+			functions: HashMap::new(),
+		}
+	}
+
+	/// Register a tool function by name.
+	pub fn register<F>(&mut self, name: impl Into<String>, f: F)
+	where
+		F: Fn(Value, &ExecutionContext) -> Result<ToolResult, ToolError> + Send + Sync + 'static,
+	{
+		self.functions.insert(name.into(), Arc::new(f));
+	}
+
+	/// Check if a function is registered.
+	pub fn has(&self, name: &str) -> bool {
+		self.functions.contains_key(name)
+	}
+
+	/// Number of registered functions.
+	pub fn len(&self) -> usize {
+		self.functions.len()
+	}
+
+	pub fn is_empty(&self) -> bool {
+		self.functions.is_empty()
+	}
+}
+
+impl Default for NativeExecutor {
+	fn default() -> Self {
+		Self::new()
+	}
+}
+
+impl ToolExecutor for NativeExecutor {
+	fn execute(
+		&self,
+		tool: &ToolManifest,
+		args: Value,
+		ctx: &ExecutionContext,
+	) -> Result<ToolResult, ToolError> {
+		let function_name = match &tool.executor {
+			crate::manifest::ExecutorRef::Native { function } => function,
+			_ => {
+				return Err(ToolError::Executor(format!(
+					"tool {} is not a native tool",
+					tool.id
+				)));
+			}
+		};
+
+		let function = self
+			.functions
+			.get(function_name)
+			.ok_or_else(|| ToolError::NotFound(function_name.clone()))?;
+
+		let start = Instant::now();
+
+		// Check cancellation before starting
+		if ctx.cancel.is_cancelled() {
+			return Ok(ToolResult::cancelled(0));
+		}
+
+		let result = function(args, ctx);
+
+		// Adjust duration
+		match result {
+			Ok(mut r) => {
+				r.metadata.duration_ms = start.elapsed().as_millis() as u64;
+				Ok(r)
+			}
+			Err(ToolError::Cancelled) => Ok(ToolResult::cancelled(start.elapsed().as_millis() as u64)),
+			Err(ToolError::TimedOut(ms)) => Ok(ToolResult::timed_out(ms)),
+			Err(e) => Err(e),
+		}
+	}
+
+	fn name(&self) -> &str {
+		"native"
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use crate::manifest::{
+		ExecutionPolicy, ExecutorRef, Platform, ToolAnnotations, ToolCategory,
+	};
+	use serde_json::json;
+
+	fn make_native_tool(id: &str, function: &str) -> ToolManifest {
+		ToolManifest {
+			id: id.into(),
+			name: id.into(),
+			description: "test".into(),
+			version: "0.1.0".into(),
+			category: ToolCategory::Developer,
+			pack_id: None,
+			input_schema: json!({"type": "object"}),
+			output_schema: None,
+			executor: ExecutorRef::Native {
+				function: function.into(),
+			},
+			platform: vec![Platform::Windows],
+			dependencies: vec![],
+			annotations: ToolAnnotations::default(),
+			execution: ExecutionPolicy::default(),
+		}
+	}
+
+	#[test]
+	fn register_and_execute() {
+		let mut executor = NativeExecutor::new();
+		executor.register("echo", |args, _ctx| {
+			let text = args
+				.get("text")
+				.and_then(|v| v.as_str())
+				.unwrap_or("empty");
+			Ok(ToolResult::text(text, 0))
+		});
+
+		let tool = make_native_tool("echo", "echo");
+		let ctx = ExecutionContext::new("test-session".into());
+		let result = executor
+			.execute(&tool, json!({"text": "hello"}), &ctx)
+			.unwrap();
+
+		assert!(result.is_success());
+		assert_eq!(result.text_content(), Some("hello"));
+	}
+
+	#[test]
+	fn unregistered_function_returns_not_found() {
+		let executor = NativeExecutor::new();
+		let tool = make_native_tool("missing", "nonexistent");
+		let ctx = ExecutionContext::new("test".into());
+
+		let err = executor.execute(&tool, json!({}), &ctx).unwrap_err();
+		assert!(matches!(err, ToolError::NotFound(_)));
+	}
+
+	#[test]
+	fn cancellation_before_execution() {
+		let mut executor = NativeExecutor::new();
+		executor.register("slow", |_args, _ctx| {
+			Ok(ToolResult::text("done", 1000))
+		});
+
+		let tool = make_native_tool("slow", "slow");
+		let ctx = ExecutionContext::new("test".into());
+		ctx.cancel.cancel();
+
+		let result = executor.execute(&tool, json!({}), &ctx).unwrap();
+		assert_eq!(result.status, crate::result::ToolStatus::Cancelled);
+	}
+
+	#[test]
+	fn cancellation_token_is_shared() {
+		let token = CancellationToken::new();
+		let clone = token.clone();
+
+		assert!(!token.is_cancelled());
+		clone.cancel();
+		assert!(token.is_cancelled());
+	}
+}
