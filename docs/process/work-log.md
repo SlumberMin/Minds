@@ -8,19 +8,20 @@
 
 研究 Claude Code v2.1.2/v2.1.34 及 6 篇中外论文，对 `SYSTEM_TEMPLATE.md` 做最终微调（去重、合并 Delivery→Critical、压缩 Verify），并重构人格定制体系。
 
-### 人格五层组合
+### 人格六层组合
 
-OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合五层独立文件：
+OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合六层独立文件：
 
 | 层 | 文件 | 作用 |
 |----|------|------|
-| 身份 | `IDENTITY.md` | 角色定义，学 Claude Code 三句话 |
+| 基础 | `IDENTITY.md` | Claude Code 核心哲学（5 行压缩） |
 | 风格 | `styles/<name>.md` | 沟通风格 + Good/Bad 示例 |
-| 偏好 | `PREFERENCES.md` | emoji/解释深度/主动建议/注释语言 |
-| 反谄媚 | `ANTI_SYCOPHANCY.md` | 禁止 "Great question!" 等 |
-| 语言 | `LANGUAGE.md` | 跟随用户语言，中文术语不强制翻译 |
+| 偏好 | `PREFERENCES.md` | 输出/错误/压缩/工具/emoji/解释/建议/注释 |
+| 审查 | `REVIEW_LEVEL.md` | 代码审查严格度 |
+| 反谄媚 | `ANTI_SYCOPHANCY.md` | 禁 4 类套话 + 纠正>附和 |
+| 语言 | `LANGUAGE.md` | 跟随用户 · 技术词不翻译 |
 
-`omp-style.sh` 升级为管理脚本：`status` 查看全貌、`compose` 重新组合、`<style>` 切换。
+最终 PERSONALITY.md: 31 行 / ~350 tokens（OMP 默认 ~500，Claude Code ~800）。
 
 ### 其他改动
 

@@ -30,25 +30,27 @@
 - [ ] 不与行 1–10 重复
 - [ ] 未改变静态前缀
 
-## 定制文件结构（五层组合）
+## 定制文件结构（六层组合）
 
-OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合五层为单层：
+OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合六层为单层：
 
 ```
-IDENTITY.md          ← Claude Code 原版工作哲学（基础层）
-styles/<name>.md     ← 风格（怎么说话 + Good/Bad 示例）
-PREFERENCES.md       ← 偏好（emoji/解释深度/主动建议/注释语言）
-ANTI_SYCOPHANCY.md   ← 反谄媚（绝不做）
-LANGUAGE.md          ← 语言（用什么语言）
+IDENTITY.md          ← Claude Code 核心哲学（5 行，基础层）
+styles/<name>.md     ← 沟通风格（极简 + 示例）
+PREFERENCES.md       ← 偏好（输出/错误/压缩/工具/emoji/解释/建议/注释）
+REVIEW_LEVEL.md      ← 审查严格度
+ANTI_SYCOPHANCY.md   ← 反谄媚（优化层）
+LANGUAGE.md          ← 语言（优化层）
         ↓ omp-style.sh compose
-    PERSONALITY.md   ← OMP 加载此文件
+    PERSONALITY.md   ← OMP 加载此文件（31 行 / ~350 tokens）
 ```
 
 | 文件 | 作用 | 可独立编辑 |
 |------|------|-----------|
 | `SYSTEM_TEMPLATE.md` | 替换整个系统模板（Jinja） | ✓ |
-| `IDENTITY.md` | Claude Code 原版工作哲学（10 条核心原则） | ✓ |
-| `PREFERENCES.md` | 个人偏好开关 | ✓ |
+| `IDENTITY.md` | Claude Code 核心哲学（5 行压缩版） | ✓ |
+| `PREFERENCES.md` | 个人偏好开关（8 项） | ✓ |
+| `REVIEW_LEVEL.md` | 代码审查严格度 | ✓ |
 | `ANTI_SYCOPHANCY.md` | 禁止谄媚规则 | ✓ |
 | `LANGUAGE.md` | 语言偏好 | ✓ |
 | `styles/*.md` | 风格预设（concise/friendly/minimal/thorough/reviewer） | ✓ |
