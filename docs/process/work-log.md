@@ -53,9 +53,9 @@
 
 ---
 
-## 2026-12-11 · MTS P0 实施（步骤 1-7 完成）
+## 2026-12-11 · MTS P0 实施完成（步骤 1-8）
 
-完成 `crates/tool-system/` 核心基础设施，45 个测试全部通过。
+完成 `crates/tool-system/` 核心基础设施，46 个测试全部通过。
 
 ### 已完成
 
@@ -68,7 +68,7 @@
 | 5 | `validate.rs` | validate_args() 使用 jsonschema crate，简化错误格式 | 4 |
 | 6 | `permission.rs` | ToolPermissionManager 五层检查：硬编码 → 会话 → 规则 → 注解 → 全局策略；PolicyMode（ReadOnly/AskBeforeWrite/Smart/Yolo）；通配符模式匹配 | 8 |
 | 7 | `audit.rs` | AuditLog（SQLite WAL 模式）、record/query/trim/count、SHA-256 参数哈希 | 4 |
-| 8 | `executor.rs` | ToolExecutor trait、NativeExecutor（函数注册表）、ExecutionContext、CancellationToken、ToolError | 4 |
+| 8 | `executor.rs` | ToolExecutor trait、NativeExecutor（函数注册表）、ExecutionContext、CancellationToken、ToolError、**Trace 集成** | 5 |
 | 9 | `omp_bridge.rs` | build_host_tools() 将 ToolManifest 转为 HostTool；验证 → 权限 → 执行流程；Arc 共享 executor/permissions | 2 |
 
 ### 关键实现细节
@@ -77,6 +77,14 @@
 - **Arc 共享**：`NativeExecutor` 和 `ToolPermissionManager` 用 `Arc` 包装后传入闭包，避免有损 Clone
 - **注解即策略**：`readOnlyHint && !openWorldHint` 自动放行，`destructiveHint` 必须确认
 - **工具分组**：8 个默认分组（desktop-capture/desktop-window/git/search/build/system-info/file/image）
+- **Trace 集成**：`ExecutionContext` 新增 `trace_recorder` 字段，`NativeExecutor::execute()` 自动记录 tool span
+
+### Trace 集成细节
+
+- `ExecutionContext::with_trace_recorder()` 接受 `Arc<Mutex<TraceRecorder>>`
+- 执行前调用 `begin_tool_span()`，执行后调用 `finish_tool_span()`
+- 成功/取消/超时/错误四种状态都正确记录
+- 提取 `record_trace()` 辅助函数避免重复代码，使用 let chain 语法
 
 ### 修复的问题
 
@@ -85,12 +93,16 @@
 - Clippy `collapsible_if`：使用 let chain 合并嵌套 if-let
 - Clippy `derivable_default`：使用 `#[derive(Default)]` + `#[default]` 属性
 - 借用移动值问题：在闭包前 clone tool_name
+- Clippy 显式 borrow：移除 let chain 中多余的 `ref` 关键字
+
+### P0 完成状态
+
+✅ 所有 8 个步骤已完成，46 个测试全部通过，clippy 无新增警告。
 
 ### 待完成
 
-- **步骤 8**：Trace 集成（连接 Agent-Trace TraceRecorder）
 - **集成**：将 tool-system 接入 host-tools 或 runtime-omp 替换现有 build_tools()
-- **P1**：首批 18 个桌面工具实现
+- **P1**：首批 18 个桌面工具实现（screenshot、git_status、find_files 等）
 
 ---
 

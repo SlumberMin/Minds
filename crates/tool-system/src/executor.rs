@@ -9,10 +9,12 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+use minds_agent_trace::recorder::TraceRecorder;
 
 use crate::manifest::ToolManifest;
 use crate::result::ToolResult;
@@ -59,6 +61,8 @@ pub struct ExecutionContext {
 	pub timeout: Duration,
 	/// Cancellation token.
 	pub cancel: CancellationToken,
+	/// Optional trace recorder for observability.
+	pub trace_recorder: Option<Arc<Mutex<TraceRecorder>>>,
 }
 
 impl ExecutionContext {
@@ -68,6 +72,7 @@ impl ExecutionContext {
 			workspace: None,
 			timeout: Duration::from_secs(30),
 			cancel: CancellationToken::new(),
+			trace_recorder: None,
 		}
 	}
 
@@ -78,6 +83,11 @@ impl ExecutionContext {
 
 	pub fn with_timeout(mut self, timeout: Duration) -> Self {
 		self.timeout = timeout;
+		self
+	}
+
+	pub fn with_trace_recorder(mut self, recorder: Arc<Mutex<TraceRecorder>>) -> Self {
+		self.trace_recorder = Some(recorder);
 		self
 	}
 }
@@ -97,7 +107,7 @@ pub trait ToolExecutor: Send + Sync {
 }
 
 /// Errors from the execution framework itself (not from the tool).
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum ToolError {
 	#[error("tool not found: {0}")]
 	NotFound(String),
@@ -191,22 +201,54 @@ impl ToolExecutor for NativeExecutor {
 			return Ok(ToolResult::cancelled(0));
 		}
 
+		// Begin trace span if recorder is present
+		let call_id = format!("{}-{}", tool.id, start.elapsed().as_nanos());
+		if let Some(ref recorder) = ctx.trace_recorder
+			&& let Ok(mut rec) = recorder.lock()
+		{
+			rec.begin_tool_span(None, &call_id, &tool.id, Some(&args));
+		}
+
 		let result = function(args, ctx);
 
-		// Adjust duration
+		// Adjust duration and record trace
 		match result {
 			Ok(mut r) => {
 				r.metadata.duration_ms = start.elapsed().as_millis() as u64;
+				record_trace(&ctx.trace_recorder, &call_id, false);
 				Ok(r)
 			}
-			Err(ToolError::Cancelled) => Ok(ToolResult::cancelled(start.elapsed().as_millis() as u64)),
-			Err(ToolError::TimedOut(ms)) => Ok(ToolResult::timed_out(ms)),
-			Err(e) => Err(e),
+			Err(ToolError::Cancelled) => {
+				let duration = start.elapsed().as_millis() as u64;
+				record_trace(&ctx.trace_recorder, &call_id, true);
+				Ok(ToolResult::cancelled(duration))
+			}
+			Err(ToolError::TimedOut(ms)) => {
+				record_trace(&ctx.trace_recorder, &call_id, true);
+				Ok(ToolResult::timed_out(ms))
+			}
+			Err(ref e) => {
+				record_trace(&ctx.trace_recorder, &call_id, true);
+				Err(e.clone())
+			}
 		}
 	}
 
 	fn name(&self) -> &str {
 		"native"
+	}
+}
+
+/// Record tool trace span completion.
+fn record_trace(
+	recorder: &Option<Arc<Mutex<TraceRecorder>>>,
+	call_id: &str,
+	is_error: bool,
+) {
+	if let Some(recorder) = recorder
+		&& let Ok(mut rec) = recorder.lock()
+	{
+		rec.finish_tool_span(call_id, None, is_error, None);
 	}
 }
 
@@ -292,5 +334,45 @@ mod tests {
 		assert!(!token.is_cancelled());
 		clone.cancel();
 		assert!(token.is_cancelled());
+	}
+
+	#[test]
+	fn trace_recorder_records_tool_span() {
+		use minds_agent_trace::{SpanKind, TraceStatus};
+
+		let mut executor = NativeExecutor::new();
+		executor.register("echo", |args, _ctx| {
+			let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("empty");
+			Ok(ToolResult::text(text, 0))
+		});
+
+		let recorder = Arc::new(Mutex::new(TraceRecorder::new()));
+		{
+			let mut rec = recorder.lock().unwrap();
+			rec.begin_trace(Some("test-session".into()), Some("test trace".into()));
+		}
+
+		let tool = make_native_tool("echo", "echo");
+		let ctx = ExecutionContext::new("test-session".into())
+			.with_trace_recorder(Arc::clone(&recorder));
+
+		let result = executor.execute(&tool, json!({"text": "hello"}), &ctx).unwrap();
+		assert!(result.is_success());
+
+		// Finish trace and check spans
+		let (trace, spans) = {
+			let mut rec = recorder.lock().unwrap();
+			rec.finish_trace(TraceStatus::Completed);
+			rec.take_completed().unwrap()
+		};
+
+		assert_eq!(trace.status, TraceStatus::Completed);
+		// Should have one tool span
+		let tool_spans: Vec<_> = spans
+			.iter()
+			.filter(|s| matches!(s.kind, SpanKind::Tool(_)))
+			.collect();
+		assert_eq!(tool_spans.len(), 1);
+		assert_eq!(tool_spans[0].name, "tool:echo");
 	}
 }
