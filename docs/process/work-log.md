@@ -4,6 +4,22 @@
 
 ---
 
+## 2026-12-10 · Phase 1 开源项目深度研究
+
+四线并行研究 Goose / OpenHands / Agent Trace / assistant-ui，综合提取可操作建议。
+
+**关键发现：**
+- **Goose**：oi-kit 状态机 + Operation 组合模式；工具审批作为独立 Operation；MCP 白名单安全模型
+- **OpenHands**：11 态执行状态机；LLM 事件 vs 内部事件分离；Append-only EventLog；Pause/Resume API
+- **Agent Trace**（OTel + Langfuse + Phoenix）：10 种 SpanKind（含 Minds 特有的 Approval）；SQLite 存储；瀑布时间线 UI
+- **assistant-ui**：行级虚拟化（非消息级）；消息分支树模型；Parts-based 消息结构；工具调用状态生命周期
+
+**产出：** [Goose](../research/11-goose-deep-research.md) · [OpenHands](../research/12-openhands-deep-research.md) · [Agent Trace](../research/13-agent-trace-research.md) · [assistant-ui](../research/14-assistant-ui-research.md) · [技术对照表](../research/15-phase1-technology-comparison.md)
+
+**路线图：** 基础设施（Trace + 状态枚举）→ 可视化（瀑布时间线 + 虚拟化）→ 丰富化（Pause/Resume + 分支）→ 高级（子 Agent + 生成式 UI）
+
+---
+
 ## 2026-12-10 · Phase 0 全面审计
 
 四线并行审计：项目结构 / Rust crate / 前端功能 / 文档设计。输出完整审计报告。
