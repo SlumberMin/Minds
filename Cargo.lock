@@ -2013,6 +2013,7 @@ name = "minds-desktop"
 version = "0.1.2"
 dependencies = [
  "liquid-glass",
+ "minds-agent-trace",
  "minds-git",
  "minds-glass-host",
  "minds-runtime",
@@ -2066,7 +2067,6 @@ dependencies = [
 name = "minds-runtime-omp"
 version = "0.1.2"
 dependencies = [
- "minds-agent-trace",
  "minds-runtime",
  "omp-rpc",
  "serde",

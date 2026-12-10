@@ -1,10 +1,6 @@
 /**
  * Conversation store: owns one open session and applies batches to the pure
- * reducer. The UI only reads from here. Session lifecycle notes:
- * - `open()` is idempotent and safe under React StrictMode double-invocation;
- * - when the runtime ends its event stream (script finished, process exited),
- *   the store keeps the transcript and transparently reopens on the next send,
- *   so the demo never turns into a dead input box.
+ * reducer. The UI only reads from here.
  */
 import type {
 	HostCommand,
@@ -24,6 +20,7 @@ import {
 	removeRequest,
 } from "./conversation-state";
 import { getRuntimePort } from "./runtime-port";
+import * as sessionCache from "./session-state-cache";
 import * as stream from "./session-stream";
 
 const { consumeBatches, readOfflineTranscript, repaintFromDisk, resolveOpenSession } = stream;
@@ -113,9 +110,20 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 	 *
 	 * The reset is synchronous, so a switched-to session never shows the previous
 	 * one's messages; the file read that follows takes milliseconds where a
-	 * runtime boot takes seconds.
+	 * runtime boot takes seconds. If the session was cached, its state is
+	 * restored directly instead of reading from disk.
 	 */
 	const paintFromDisk = async (session: SessionRef): Promise<void> => {
+		const cached = sessionCache.getCachedState(session.sessionId);
+		if (cached) {
+			set(() => ({
+				...cached,
+				sessionId: session.sessionId,
+				cwd: session.cwd ?? null,
+				phase: "opening",
+			}));
+			return;
+		}
 		set(() => ({
 			...initialConversationState,
 			sessionId: session.sessionId,
@@ -127,13 +135,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		set({ ...transcript, phase: "opening" });
 	};
 
-	/**
-	 * Ask the host what it thinks when a session never reports a binding.
-	 *
-	 * A session the host has already bound is recovered from its own state; one
-	 * that is gone, stopped, or still unbound becomes an error the user can retry
-	 * instead of a spinner that never ends.
-	 */
+	/** Ask the host what it thinks when a session never reports a binding. */
 	const watchBinding = (session: SessionRef, handle: RuntimeHandle): void => {
 		armConnectWatchdog(
 			session,
@@ -164,15 +166,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		);
 	};
 
-	/**
-	 * Bind a handle the shell already owns, without opening the session again.
-	 *
-	 * After a webview reload the runtime process, its pump and the event
-	 * broadcast are still alive; only the renderer's state is gone. A reattach
-	 * handle works on the session id alone, so this picks the stream back up
-	 * where it is — the transcript painted from the file plus whatever the
-	 * runtime reports from here on.
-	 */
+	/** Reattach to a session the shell already holds after a webview reload. */
 	const attachDirect = async (session: SessionRef): Promise<void> => {
 		const handle = await getRuntimePort().reattach?.(session.sessionId);
 		if (!handle) throw new Error("runtime 未持有该对话，无法接回");
@@ -263,15 +257,11 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		cwd: null,
 
 		open: async (session, runtimeId) => {
-			// Refresh the target even when a handle is already live, so a later
-			// `retry` reopens *this* session rather than the previous one.
 			activeSession = session;
 			activeRuntimeId = runtimeId;
 			if (activeHandle) return;
 
-			// Paint the transcript from disk first. A session file already holds its
-			// messages, so this is a file read (~ms) instead of the ~1.3 s a runtime
-			// takes to boot and answer `get_messages`. The runtime attaches after.
+			// Paint from disk first (~ms) before the runtime boots (~1.3 s).
 			await paintFromDisk(session);
 			// Deliberately not awaited by callers that only care about what is on
 			// screen: attaching is background work, and `send` awaits the same
@@ -282,15 +272,17 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		},
 
 		/**
-		 * Switch to a session, painting it before anything else.
-		 *
-		 * Different from `open`: a live handle for the previous session is torn
-		 * down *after* the new transcript is on screen, so the user never waits
-		 * on a process shutdown to see the conversation they clicked.
+		 * Switch to a session. The old handle is torn down after the new transcript
+		 * is on screen; the previous session's state is cached for fast restore.
 		 */
 		switchTo: async (session, runtimeId) => {
 			const previous = activeHandle;
 			const previousController = activeController;
+			// Cache the current session's state before switching away.
+			const previousSessionId = useConversationStore.getState().sessionId;
+			if (previousSessionId) {
+				sessionCache.saveState(previousSessionId, useConversationStore.getState());
+			}
 			// Drop the old handle synchronously so `ensureOpen` does not see it.
 			activeHandle = null;
 			activeController = null;
@@ -380,9 +372,15 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			activeController = null;
 			clearConnectWatchdog();
 			const handle = activeHandle;
+			const closingSessionId = activeSession?.sessionId ?? null;
 			activeHandle = null;
 			activeSession = null;
 			activeRuntimeId = null;
+			// Evict the closed session from the cache: a closed session has no
+			// live state to restore.
+			if (closingSessionId) {
+				sessionCache.evictState(closingSessionId);
+			}
 			// With no engine connected there is nothing to gate on; entries stay
 			// available until the next engine reports what it can do.
 			useCapabilityStore.getState().setCapabilities(null);

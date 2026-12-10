@@ -4,6 +4,29 @@
 
 ---
 
+## 2026-12-10 · Phase A 基础设施：A4 + A8 + A9 + A10
+
+完成 Phase A 剩余任务。
+
+### 已完成
+
+- **A4 · TraceRecorder 集成**：新建 `apps/desktop/src-tauri/src/trace_observer.rs`，在 BatchSink 中旁路观察每个 RuntimeEvent，将 turn/tool 生命周期映射到 TraceRecorder 的 span 操作，完成后持久化到 SQLite（`traces.db`）。写入失败只记日志不阻断对话流。
+- **A8 · 前端性能测量基础设施**：新建 `apps/desktop/src/lib/performance-monitor.ts`，封装 `performance.mark()` / `performance.measure()`，提供 `measureReducer`（带滑动窗口均值）和 `measureRender` 高阶函数，仅 DEV 模式输出到控制台。
+- **A9 · 权限审计旁路**：在 `crates/runtime/src/approval.rs` 新增 `AuditEntry` 类型和模块级审计日志（`LazyLock<Mutex<Vec>>`，容量 1024），`review_answer` 每次调用自动记录意图、接受/拒绝及原因。提供 `read_audit_log()` / `drain_audit_log()` 供宿主读取。
+- **A10 · 前端 conversation store 隔离**：新建 `session-state-cache.ts`，按 sessionId 缓存 ConversationState（最多 20 个），`switchTo` 时保存当前状态、`paintFromDisk` 时优先从缓存恢复，`close` 时清除缓存。
+
+### 编译与测试
+
+- `cargo check` / `cargo clippy` 全绿，零警告
+- `bun run check` 全绿（typecheck + lint + 383 测试 + design lint + arch check）
+- Rust 454 个测试通过
+
+### Phase A 总结
+
+Phase A 全部完成：A1-A10（数据模型、SQLite 存储、TraceRecorder、宿主集成、执行状态枚举、MCP 安全增强×2、性能测量、权限审计、store 隔离）。
+
+---
+
 ## 2026-12-10 · Phase A 基础设施：A1 + A5 + A6/A7
 
 合并了 hzw666i 的 PR #11（会话删除、右键菜单、消息计数、Git 路径修复），随后开始 Phase A 实现。

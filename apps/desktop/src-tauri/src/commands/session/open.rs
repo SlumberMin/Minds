@@ -1,12 +1,13 @@
 //! Runtime selection, startup, and delivery of session-scoped event batches.
 
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use minds_runtime::domain::{RuntimeDescriptor, RuntimeEvent};
 use minds_runtime::pump::{EventBatch, PumpConfig};
 use minds_runtime_synthetic::{Clock, EventScript, SyntheticAdapter};
 
 use crate::session::{BatchSink, SessionManager};
+use crate::trace_observer::TraceObserver;
 
 use super::RpcError;
 
@@ -161,6 +162,15 @@ pub fn open_session(
     // checked against the request the host saw rather than one the renderer
     // supplies (ADR-0012).
     let recorder = pending.inner().clone();
+    // Agent traces are recorded alongside the approval log: every event the
+    // sink sees is also fed to the trace observer, which persists completed
+    // turns to SQLite. A write failure is logged, never surfaced.
+    let trace_db_path = app
+        .path()
+        .app_data_dir()
+        .map(|dir| dir.join("traces.db"))
+        .unwrap_or_else(|_| std::path::PathBuf::from("traces.db"));
+    let trace_observer = TraceObserver::new(session_id.clone(), trace_db_path);
     let sink: BatchSink = std::sync::Arc::new(move |mut batch: EventBatch| {
         if let Some(cwd) = &bound_cwd {
             for event in &mut batch.events {
@@ -171,6 +181,7 @@ pub fn open_session(
         }
         for event in &batch.events {
             recorder.record(&batch_session_id, event);
+            trace_observer.observe(event);
         }
         let _ = app.emit(
             RUNTIME_BATCH_EVENT,

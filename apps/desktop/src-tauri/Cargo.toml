@@ -24,6 +24,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
+minds-agent-trace = { path = "../../../crates/agent-trace" }
 minds-git = { path = "../../../crates/git" }
 minds-runtime = { path = "../../../crates/runtime" }
 minds-runtime-omp = { path = "../../../crates/runtime-omp" }

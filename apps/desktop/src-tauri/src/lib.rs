@@ -19,6 +19,7 @@ mod native_glass;
 mod session;
 mod session_watcher;
 mod settings;
+mod trace_observer;
 mod warm_runtime;
 
 use tauri::Manager;

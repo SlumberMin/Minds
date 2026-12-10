@@ -528,7 +528,31 @@ fn hook_input(pending: &PendingApproval, session_id: Option<&str>) -> HookInput 
 ///
 /// Hooks run only when the answer could actually allow something: a denial is
 /// forwarded untouched, and a path rule that already refuses needs no script.
+/// Every call is recorded in the audit log ([`read_audit_log`]) — the log is a
+/// sidecar that never intervenes.
 pub fn review_answer(
+    policy: &ApprovalPolicy,
+    pending: &PendingApproval,
+    answer: &UiAnswer,
+    opts: &MatchOptions,
+    session_id: Option<&str>,
+) -> AnswerReview {
+    let result = review_answer_inner(policy, pending, answer, opts, session_id);
+    record_audit(AuditEntry {
+        timestamp_us: now_micros(),
+        session_id: session_id.map(str::to_owned),
+        request_id: pending.request_id.clone(),
+        intent: result.intent,
+        accepted: result.refusal.is_none(),
+        refusal: result
+            .refusal
+            .as_ref()
+            .map(|refusal| format!("{refusal:?}")),
+    });
+    result
+}
+
+fn review_answer_inner(
     policy: &ApprovalPolicy,
     pending: &PendingApproval,
     answer: &UiAnswer,
@@ -559,7 +583,6 @@ pub fn review_answer(
                 );
             }
         },
-        // Cancelling is a refusal: it can only tighten, so it needs no review.
         UiAnswer::Cancel { .. } => {
             return AnswerReview {
                 intent: ApprovalIntent::Deny,
@@ -609,6 +632,64 @@ pub fn review_answer(
         paths,
         hooks: Some(report),
     }
+}
+
+fn now_micros() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros() as i64
+}
+
+/// One entry in the approval audit trail.
+///
+/// Recorded for every `review_answer` call, whether the answer was accepted or
+/// refused. The audit log is a sidecar: it never intervenes, only observes.
+/// The host reads it via [`drain_audit_log`] to persist or display it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditEntry {
+    pub timestamp_us: i64,
+    pub session_id: Option<String>,
+    pub request_id: String,
+    pub intent: ApprovalIntent,
+    pub accepted: bool,
+    pub refusal: Option<String>,
+}
+
+static AUDIT_LOG: std::sync::LazyLock<std::sync::Mutex<Vec<AuditEntry>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(Vec::new()));
+
+/// How many audit entries are kept before old ones are evicted.
+const AUDIT_LOG_CAPACITY: usize = 1024;
+
+fn record_audit(entry: AuditEntry) {
+    let mut log = match AUDIT_LOG.lock() {
+        Ok(log) => log,
+        Err(_) => return,
+    };
+    log.push(entry);
+    while log.len() > AUDIT_LOG_CAPACITY {
+        log.remove(0);
+    }
+}
+
+/// Take all accumulated audit entries, clearing the log.
+pub fn drain_audit_log() -> Vec<AuditEntry> {
+    let mut log = match AUDIT_LOG.lock() {
+        Ok(log) => log,
+        Err(_) => return Vec::new(),
+    };
+    std::mem::take(&mut *log)
+}
+
+/// Read the audit log without clearing it.
+pub fn read_audit_log() -> Vec<AuditEntry> {
+    let log = match AUDIT_LOG.lock() {
+        Ok(log) => log,
+        Err(_) => return Vec::new(),
+    };
+    log.clone()
 }
 
 #[cfg(test)]
