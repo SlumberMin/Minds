@@ -331,6 +331,16 @@ pub fn list_traces(
     Ok(traces)
 }
 
+/// Count the spans for a trace.
+pub fn count_spans(conn: &Connection, trace_id: &str) -> Result<i64, StorageError> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM spans WHERE trace_id = ?1",
+        params![trace_id],
+        |row| row.get(0),
+    )
+    .map_err(StorageError::from)
+}
+
 /// Load all spans for a trace, ordered by start time.
 pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, StorageError> {
     let mut stmt = conn.prepare(

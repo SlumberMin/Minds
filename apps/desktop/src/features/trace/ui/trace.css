@@ -1,0 +1,173 @@
+.trace-view {
+	display: flex;
+	height: 100%;
+	min-height: 0;
+}
+
+.trace-view__sidebar {
+	flex: none;
+	width: 280px;
+	border-right: 1px solid var(--sidebar-border);
+	overflow-y: auto;
+}
+
+.trace-view__main {
+	flex: 1;
+	min-width: 0;
+	overflow: auto;
+}
+
+.trace-list__empty {
+	padding: 24px 16px;
+	text-align: center;
+	color: var(--text-muted);
+	font-size: 13px;
+}
+
+.trace-row {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 100%;
+	padding: 10px 12px;
+	border: none;
+	border-bottom: 1px solid var(--border-subtle);
+	background: transparent;
+	text-align: left;
+	cursor: pointer;
+	color: var(--text);
+	font: inherit;
+}
+
+.trace-row:hover {
+	background: var(--hover);
+}
+
+.trace-row--selected {
+	background: var(--selected);
+}
+
+.trace-row__title {
+	font-size: 13px;
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.trace-row__meta {
+	display: flex;
+	gap: 8px;
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
+.trace-row__status--completed {
+	color: var(--success);
+}
+
+.trace-row__status--failed {
+	color: var(--error);
+}
+
+.trace-detail__empty {
+	padding: 48px 24px;
+	text-align: center;
+	color: var(--text-muted);
+	font-size: 14px;
+}
+
+.trace-detail__header {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 16px 20px;
+	border-bottom: 1px solid var(--border-subtle);
+}
+
+.trace-detail__header h3 {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.trace-detail__status--completed {
+	color: var(--success);
+}
+
+.trace-detail__status--failed {
+	color: var(--error);
+}
+
+.trace-detail__duration,
+.trace-detail__count {
+	font-size: 12px;
+	color: var(--text-muted);
+}
+
+.trace-detail__spans {
+	padding: 8px 0;
+}
+
+.span-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 12px;
+	font-size: 12px;
+}
+
+.span-row:hover {
+	background: var(--hover);
+}
+
+.span-row__kind {
+	flex: none;
+	padding: 1px 6px;
+	border-radius: 4px;
+	font-size: 10px;
+	font-weight: 600;
+	text-transform: uppercase;
+	background: var(--badge);
+	color: var(--badge-text);
+}
+
+.span-row__kind--generation {
+	background: var(--accent);
+	color: var(--accent-text);
+}
+
+.span-row__kind--tool {
+	background: var(--warning);
+	color: var(--warning-text);
+}
+
+.span-row__kind--approval {
+	background: var(--info);
+	color: var(--info-text);
+}
+
+.span-row__name {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.span-row__duration {
+	flex: none;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.span-row__status--error {
+	color: var(--error);
+}
+
+.span-row__status--ok {
+	color: var(--success);
+}

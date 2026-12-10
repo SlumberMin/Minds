@@ -29,6 +29,7 @@ export function end(name: string, startMark: string, detail?: string): number {
 	const duration = measure.duration;
 	if (DEV) {
 		const suffix = detail ? ` (${detail})` : "";
+		// biome-ignore lint/suspicious/noConsole: intentional dev-only output
 		console.debug(`[perf] ${name}: ${duration.toFixed(1)}ms${suffix}`);
 	}
 	return duration;
@@ -47,6 +48,7 @@ export function measureReducer<T>(name: string, fn: () => T): T {
 		}
 		if (DEV && reducerSamples.length === WINDOW) {
 			const avg = reducerSamples.reduce((sum, value) => sum + value, 0) / WINDOW;
+			// biome-ignore lint/suspicious/noConsole: intentional dev-only output
 			console.debug(`[perf] ${name}: ${avg.toFixed(2)}ms avg (last ${WINDOW})`);
 		}
 	}

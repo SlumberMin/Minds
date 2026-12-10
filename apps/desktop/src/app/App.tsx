@@ -51,24 +51,15 @@ const SettingsView = lazy(async () => {
 	return { default: module.SettingsView };
 });
 
-/**
- * The conversation a launch starts on.
- *
- * A fresh UUID, because OMP refuses `--session-id` values that are not one and
- * exits before the RPC handshake. The synthetic runtime does not care, so the
- * same id works in the browser preview.
- */
+const TraceView = lazy(async () => {
+	const module = await import("../features/trace/ui/trace-view");
+	return { default: module.TraceView };
+});
+
+/** A fresh UUID — OMP refuses non-UUID session ids. */
 const NEW_SESSION = { sessionId: newSessionId(), cwd: null, title: null } as const;
 
-/**
- * Pick the runtime to open.
- *
- * In the desktop shell a real OMP install wins: `list_runtimes` reports it
- * first. The browser preview only has the synthetic runtime, so it keeps using
- * the bundled script. The choice is stored with the session, and it is made
- * again whenever the engine store has a new answer: an engine downloaded or
- * re-detected in this window must be picked up without a restart.
- */
+/** Pick the runtime: real OMP wins, synthetic fallback for browser preview. */
 function useRuntimeId(): string | null {
 	const [runtimeId, setRuntimeId] = useState<string | null>(null);
 	const revision = useEngineStore((state) => state.revision);
@@ -96,12 +87,7 @@ function useRuntimeId(): string | null {
 	return runtimeId;
 }
 
-/**
- * First-run gate. The wizard takes over the whole window until it completes;
- * afterwards the conversation shell is shown. Phase 1 line A always runs on the
- * synthetic runtime, so the wizard is a walkthrough of the real flow rather
- * than a hard requirement — but a user who never installed OMP still sees it.
- */
+/** First-run gate: wizard takes over until complete. */
 function useHasCompletedSetup(): boolean {
 	const [completed, setCompleted] = useState(() => setupCompleted());
 	const step = useWizardStore((state) => state.step);
@@ -133,8 +119,10 @@ export function App() {
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [view, setView] = useState<View>("conversation");
 	const [workspaceVisited, setWorkspaceVisited] = useState(false);
+	const [tracesVisited, setTracesVisited] = useState(false);
 	useEffect(() => {
 		if (view === "workspace") setWorkspaceVisited(true);
+		if (view === "traces") setTracesVisited(true);
 	}, [view]);
 	// Two ways to read the sidebar: the list of sessions, or the current one's
 	// branches. The tree only makes sense for the session that is open.
@@ -311,7 +299,22 @@ export function App() {
 							</ViewBoundary>
 						</div>
 					)}
-					{!completed || view === "workspace" ? null : view === "settings" ? (
+					{completed && tracesVisited && (
+						<div className={view === "traces" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
+							<ViewBoundary title="追踪加载失败。">
+								<Suspense
+									fallback={
+										<div className="flex flex-1 items-center justify-center" aria-busy="true">
+											<span className="text-2xs text-muted-foreground">正在加载追踪…</span>
+										</div>
+									}
+								>
+									<TraceView />
+								</Suspense>
+							</ViewBoundary>
+						</div>
+					)}
+					{!completed || view === "workspace" || view === "traces" ? null : view === "settings" ? (
 						<ViewBoundary title="设置加载失败。">
 							<Suspense
 								fallback={
