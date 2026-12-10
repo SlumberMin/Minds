@@ -1,3 +1,4 @@
+import { BreathOrb } from "@minds/ui";
 import type { ReactNode } from "react";
 import { currentRequest } from "../model/conversation-state";
 import { useConversationStore } from "../model/conversation-store";
@@ -192,11 +193,9 @@ export function ConversationView({
 						))}
 						{phase === "streaming" &&
 							!messages.some((m) => m.status === "streaming" && m.text.length > 0) && (
-								<div className="minds-thinking px-1" role="status" aria-live="polite">
-									<i />
-									<i />
-									<i />
-									<span>正在思考…</span>
+								<div className="flex items-center gap-2 px-1" role="status">
+									<BreathOrb size={6} />
+									<span className="text-xs text-muted-foreground">正在思考…</span>
 								</div>
 							)}
 					</>

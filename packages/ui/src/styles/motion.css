@@ -470,3 +470,324 @@
 		transition: none;
 	}
 }
+
+/* --- Ink Switch (after UI Moments "Ink Switch", MIT) ----------------------
+   The track fills from the knob outward via clip-path circle; splash droplets
+   scatter on enable; the knob squishes diagonally during travel. The CSS
+   handles the static states; the React component drives Web Animations API
+   for the dynamic fill / splash / squish on toggle. */
+.minds-ink-track {
+	position: relative;
+	overflow: hidden;
+	isolation: isolate;
+}
+.minds-ink-fill {
+	position: absolute;
+	inset: 0;
+	background: currentColor;
+	clip-path: circle(0% at var(--ink-knob-start, 25%) 50%);
+	transition: clip-path var(--motion-slow) var(--ease-decelerate);
+	pointer-events: none;
+}
+.minds-ink-track[data-checked="true"] .minds-ink-fill {
+	clip-path: circle(120% at var(--ink-knob-end, 75%) 50%);
+}
+.minds-ink-splash {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	overflow: hidden;
+}
+.minds-ink-splash > i {
+	position: absolute;
+	top: 50%;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: currentColor;
+	opacity: 0;
+}
+.minds-ink-knob {
+	transition:
+		transform 520ms var(--ease-spring),
+		box-shadow var(--motion-fast) var(--ease-standard);
+}
+.minds-ink-track:hover .minds-ink-knob {
+	box-shadow:
+		0 1px 2px var(--glass-shadow),
+		0 4px 10px color-mix(in oklab, var(--glass-shadow) 60%, transparent),
+		0 0 0 4px color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+/* --- Paper Plane Send (after UI Moments "Paper Plane", MIT) ---------------
+   The plane icon flies out on send, then returns from the opposite side.
+   Driven by Web Animations API in the React component. */
+.minds-send-plane {
+	display: inline-grid;
+	place-items: center;
+}
+.minds-send-plane svg {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.7;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+/* --- Hold to Confirm (after UI Moments "Hold to Confirm", MIT) ------------
+   A fill bar sweeps left-to-right while held; the label trembles past 55%;
+   on completion the button collapses to a circle with a drawn checkmark.
+   Duration: 1100 ms. The React component manages pointer events and the
+   Web Animations API for fill + tremble. */
+.minds-hold {
+	position: relative;
+	overflow: hidden;
+	user-select: none;
+	touch-action: manipulation;
+	transition:
+		width 550ms var(--ease-spring),
+		scale 250ms var(--ease-spring),
+		background-color 300ms var(--ease-standard),
+		color 300ms var(--ease-standard);
+}
+.minds-hold[aria-disabled="true"] {
+	pointer-events: none;
+}
+.minds-hold-fill {
+	position: absolute;
+	inset: 0;
+	background: currentColor;
+	opacity: 0.12;
+	transform-origin: left center;
+	scale: 0 1;
+	pointer-events: none;
+}
+.minds-hold-label {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	white-space: nowrap;
+	transition:
+		opacity 200ms var(--ease-standard),
+		filter 200ms var(--ease-standard);
+}
+.minds-hold-check {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	width: 22px;
+	height: 22px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.4;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-dasharray: 24;
+	stroke-dashoffset: 24;
+	opacity: 0;
+	transition:
+		stroke-dashoffset 400ms var(--ease-decelerate) 200ms,
+		opacity 250ms var(--ease-standard) 150ms;
+}
+.minds-hold[data-done] {
+	width: var(--hold-done-size, 42px);
+	background: var(--foreground);
+	color: var(--background);
+}
+.minds-hold[data-done] .minds-hold-label {
+	opacity: 0;
+	filter: blur(3px);
+}
+.minds-hold[data-done] .minds-hold-fill {
+	opacity: 0;
+}
+.minds-hold[data-done] .minds-hold-check {
+	stroke-dashoffset: 0;
+	opacity: 1;
+}
+
+/* --- Download Ring (after UI Moments "Download Ring", MIT) ----------------
+   A circular SVG ring fills via stroke-dashoffset while downloading; on
+   completion a checkmark draws in. The button collapses from pill to circle.
+   Driven by React state + CSS transitions. */
+.minds-dl {
+	position: relative;
+	overflow: hidden;
+	transition:
+		width 450ms var(--ease-spring),
+		scale 300ms var(--ease-spring),
+		color 300ms var(--ease-standard),
+		background-color 300ms var(--ease-standard);
+}
+.minds-dl-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	white-space: nowrap;
+	transition: opacity 200ms var(--ease-standard);
+}
+.minds-dl:not([data-dl-state="idle"]) .minds-dl-label {
+	opacity: 0;
+	pointer-events: none;
+}
+.minds-dl-ring,
+.minds-dl-check {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	opacity: 0;
+	transition: opacity 250ms var(--ease-standard) 150ms;
+}
+.minds-dl-ring {
+	width: 32px;
+	height: 32px;
+	transform: rotate(-90deg);
+}
+.minds-dl-ring circle {
+	fill: none;
+	stroke-width: 3;
+}
+.minds-dl-ring .minds-dl-ring-track {
+	stroke: color-mix(in oklab, var(--foreground) 11%, transparent);
+}
+.minds-dl-ring .minds-dl-ring-bar {
+	stroke: var(--foreground);
+	stroke-linecap: round;
+	stroke-dasharray: 81.7;
+	stroke-dashoffset: 81.7;
+	transition: stroke-dashoffset 120ms linear;
+}
+.minds-dl[data-dl-state="loading"] .minds-dl-ring {
+	opacity: 1;
+}
+.minds-dl .minds-dl-check-icon {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2.4;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-dasharray: 18;
+	stroke-dashoffset: 18;
+	transition:
+		opacity 200ms var(--ease-standard),
+		stroke-dashoffset 350ms var(--ease-decelerate) 100ms;
+}
+.minds-dl[data-dl-state="done"] {
+	background: var(--foreground);
+	color: var(--background);
+}
+.minds-dl[data-dl-state="done"] .minds-dl-check-icon {
+	opacity: 1;
+	stroke-dashoffset: 0;
+}
+
+/* --- Breath Orb (agent thinking indicator) --------------------------------
+   A soft circle that breathes in and out — scale + opacity pulse. Pure CSS,
+   no JS needed. Used while the agent is thinking / streaming. */
+@keyframes minds-breath {
+	0%,
+	100% {
+		scale: 0.82;
+		opacity: 0.4;
+	}
+	50% {
+		scale: 1;
+		opacity: 0.85;
+	}
+}
+
+.minds-breath-orb {
+	display: inline-block;
+	width: var(--breath-size, 10px);
+	height: var(--breath-size, 10px);
+	border-radius: 50%;
+	background: var(--foreground);
+	animation: minds-breath 2.4s var(--ease-standard) infinite;
+}
+.minds-breath-orb:nth-child(2) {
+	animation-delay: 0.3s;
+}
+.minds-breath-orb:nth-child(3) {
+	animation-delay: 0.6s;
+}
+
+/* --- Enhanced shake (after UI Moments "Code Shake", MIT) ------------------
+   The existing minds-shake is ±4 px. This variant is more dramatic: ±9 px
+   with 6 keyframes for a snappier feel. Pair with error state styling. */
+@keyframes minds-shake-hard {
+	0% {
+		transform: translateX(0);
+	}
+	15% {
+		transform: translateX(-9px);
+	}
+	35% {
+		transform: translateX(8px);
+	}
+	55% {
+		transform: translateX(-6px);
+	}
+	75% {
+		transform: translateX(4px);
+	}
+	100% {
+		transform: translateX(0);
+	}
+}
+
+.minds-shake-hard {
+	animation: minds-shake-hard 420ms var(--ease-standard) both;
+}
+
+/* --- Leaf indicator (after UI Moments "Leaf Tabs", MIT) -------------------
+   An optional sliding capsule behind the selected segment. The React
+   component positions it via --leaf-x and --leaf-w custom properties; the
+   CSS handles the glide with a subtle 3-D flip at the midpoint. */
+.minds-leaf {
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	height: calc(100% - 6px);
+	border-radius: 999px;
+	background: var(--card);
+	box-shadow:
+		inset 0 1px 0 var(--glass-edge-bright),
+		0 1px 2px var(--glass-shadow),
+		0 4px 12px color-mix(in oklab, var(--glass-shadow) 60%, transparent);
+	translate: var(--leaf-x, 0px) 0px;
+	width: var(--leaf-w, 0px);
+	transition:
+		translate 460ms var(--ease-decelerate),
+		width 300ms var(--ease-spring);
+	pointer-events: none;
+}
+
+/* --- Reduced motion: every keyframe effect above collapses to the end state */
+@media (prefers-reduced-motion: reduce) {
+	.minds-breath-orb {
+		animation: none;
+		opacity: 0.6;
+	}
+
+	.minds-shake-hard {
+		animation-duration: 1ms;
+	}
+
+	.minds-ink-fill,
+	.minds-ink-knob,
+	.minds-hold,
+	.minds-hold-label,
+	.minds-hold-fill,
+	.minds-hold-check,
+	.minds-dl,
+	.minds-dl-label,
+	.minds-dl-ring,
+	.minds-dl-check-icon,
+	.minds-leaf {
+		transition-duration: 1ms !important;
+		transition-delay: 0ms !important;
+	}
+}

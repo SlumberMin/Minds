@@ -4,6 +4,24 @@
 
 ---
 
+## 2026-12-10 · ui-moments 第二批组件集成
+
+从 ui-moments 再吸收六个交互配方，改写到 Minds motion token：
+
+| 组件              | 集成位置                         | 说明                                   |
+| ----------------- | -------------------------------- | -------------------------------------- |
+| Ink Switch        | `packages/ui/.../switch.tsx`     | 开关升级：墨水扩散 + knob 挤压 + 溅射  |
+| Paper Plane Send  | `features/conversation/composer` | 发送按钮：纸飞机飞出 + 标签切换       |
+| Hold to Confirm   | `packages/ui` 新组件             | 长按确认按钮（暂未找到合适集成点）     |
+| Download Ring     | `features/setup/setup-wizard`    | 替换引擎下载进度条                     |
+| Breath Orb        | `features/conversation/conversation-view` | 替换三点加载指示器         |
+| Tide Progress     | `packages/ui` 新组件             | Canvas 水波容积进度（待集成）          |
+
+新增文件：`hold-to-confirm.tsx`、`download-ring.tsx`、`breath-orb.tsx`、`tide-progress.tsx`、`send-animation.ts`。
+motion.css 增加约 200 行动效样式；所有组件 `prefers-reduced-motion` 降级。
+
+---
+
 ## 2026-12-10 · OMP 系统提示词深度定制
 
 研究 Claude Code v2.1.2/v2.1.34 及 6 篇中外论文，对 `SYSTEM_TEMPLATE.md` 做最终微调（去重、合并 Delivery→Critical、压缩 Verify），并重构人格定制体系。

@@ -1,5 +1,5 @@
 import type { ImageRef } from "@minds/runtime-contract";
-import { ArrowUp, ImagePlus, Slash, Square } from "lucide-react";
+import { ImagePlus, Slash, Square } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useCapability } from "../model/capability-store";
 import { useComposerDraftStore } from "../model/composer-draft.store";
@@ -13,6 +13,7 @@ import {
 	slashQuery,
 } from "../model/slash-commands";
 import { slashLabel } from "../model/slash-labels";
+import { animateSendPlane } from "./send-animation";
 
 /** The composer grows with the draft, up to this; past it the text scrolls. */
 const MAX_HEIGHT = 160;
@@ -44,13 +45,8 @@ function readAsDataUrl(file: File): Promise<string> {
 }
 
 /**
- * The composer dock.
- *
- * Everything here is about not losing what the user wrote: the draft survives a
- * failed send, an attachment that could not be read stays on screen with a
- * retry instead of vanishing, and the box grows rather than scrolling away the
- * first line. The context indicator appears only when the runtime actually
- * reported window pressure — a made-up percentage is worse than none.
+ * The composer dock. Draft survives a failed send; attachment errors stay with
+ * a retry; the box grows rather than scrolling.
  */
 export function Composer({
 	connecting = false,
@@ -61,8 +57,10 @@ export function Composer({
 }) {
 	const [highlighted, setHighlighted] = useState(0);
 	const [attachments, setAttachments] = useState<Attachment[]>([]);
+	const [sent, setSent] = useState(false);
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const pickerRef = useRef<HTMLInputElement | null>(null);
+	const planeRef = useRef<HTMLSpanElement | null>(null);
 
 	const send = useConversationStore((state) => state.send);
 	const abort = useConversationStore((state) => state.abort);
@@ -75,8 +73,7 @@ export function Composer({
 	const setDraft = (text: string) => writeDraft(draftKey, text);
 	const turns = useConversationStore((state) => state.usage.turns);
 
-	// A finished turn is what moves the context pressure, so it re-reads the
-	// runtime's account even though the session id has not changed.
+	// A finished turn moves the context pressure, so re-read even if session id unchanged.
 	const { stats } = useSessionStats(sessionId, turns);
 	const context = stats?.context ?? null;
 	const interrupt = useCapability("interrupt");
@@ -93,7 +90,7 @@ export function Composer({
 	const menuOpen = isSlashQuery(draft) && slashCommands.length > 0;
 	const matches = menuOpen ? rankSlashCommands(slashCommands, slashQuery(draft)) : [];
 
-	/** Replace the typed name with a chosen command, keeping the cursor ready for arguments. */
+	/** Replace the typed name with a chosen command. */
 	const choose = (name: string): void => {
 		setDraft(`/${name} `);
 		setHighlighted(0);
@@ -106,40 +103,32 @@ export function Composer({
 			void readAsDataUrl(file)
 				.then((source) => {
 					setAttachments((current) =>
-						current.map((entry) =>
-							entry.id === id
-								? { ...entry, image: { source, mimeType: file.type || null }, error: null }
-								: entry,
+						current.map((e) =>
+							e.id === id
+								? { ...e, image: { source, mimeType: file.type || null }, error: null }
+								: e,
 						),
 					);
 				})
 				.catch(() => {
 					setAttachments((current) =>
-						current.map((entry) =>
-							entry.id === id ? { ...entry, error: "读取失败，可以重试。" } : entry,
-						),
+						current.map((e) => (e.id === id ? { ...e, error: "读取失败，可以重试。" } : e)),
 					);
 				});
 		}
 	};
 
 	const retry = (id: number): void => {
-		const entry = attachments.find((candidate) => candidate.id === id);
+		const entry = attachments.find((c) => c.id === id);
 		if (!entry) return;
-		setAttachments((current) =>
-			current.map((candidate) => (candidate.id === id ? { ...candidate, error: null } : candidate)),
-		);
+		setAttachments((cur) => cur.map((c) => (c.id === id ? { ...c, error: null } : c)));
 		void readAsDataUrl(entry.file)
 			.then((source) => {
-				setAttachments((current) =>
-					current.map((candidate) =>
-						candidate.id === id
-							? {
-									...candidate,
-									image: { source, mimeType: entry.file.type || null },
-									error: null,
-								}
-							: candidate,
+				setAttachments((cur) =>
+					cur.map((c) =>
+						c.id === id
+							? { ...c, image: { source, mimeType: entry.file.type || null }, error: null }
+							: c,
 					),
 				);
 			})
@@ -163,6 +152,9 @@ export function Composer({
 		setDraft("");
 		setAttachments([]);
 		void send(draft.trim(), images);
+		setSent(true);
+		window.setTimeout(() => setSent(false), 1600);
+		animateSendPlane(planeRef.current);
 	};
 
 	return (
@@ -271,9 +263,7 @@ export function Composer({
 					setHighlighted(0);
 				}}
 				onPaste={(event) => {
-					// Pasting a screenshot is the common case on a desktop; read it
-					// here and keep it as a data URL, so nothing depends on a file
-					// that a later save might move.
+					// Pasting a screenshot: read as data URL so nothing depends on a temp file.
 					const files = [...event.clipboardData.files].filter((file) =>
 						file.type.startsWith("image/"),
 					);
@@ -283,9 +273,7 @@ export function Composer({
 				}}
 				onKeyDown={(event) => {
 					if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-					// The menu owns the arrows and Enter while it is open, so a
-					// highlighted row is what Enter picks rather than sending a
-					// half-typed command.
+					// The menu owns arrows + Enter while open; highlighted row is what Enter picks.
 					if (menuOpen && matches.length > 0) {
 						if (event.key === "ArrowDown") {
 							event.preventDefault();
@@ -384,11 +372,26 @@ export function Composer({
 				<button
 					type="submit"
 					disabled={!canSend}
+					data-done={sent ? "" : undefined}
 					title={ready ? undefined : "有附件还没读取完"}
 					className="minds-pressable inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 				>
-					<ArrowUp size={15} aria-hidden="true" />
-					发送
+					<span ref={planeRef} className="minds-send-plane" aria-hidden="true">
+						<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
+							<path
+								d="M17.5 2.5 9 11M17.5 2.5l-5 15-3.5-6.5L2.5 7.5l15-5Z"
+								fill="none"
+								stroke="currentColor"
+								strokeWidth="1.7"
+								strokeLinecap="round"
+								strokeLinejoin="round"
+							/>
+						</svg>
+					</span>
+					<span className="minds-swap">
+						<span>发送</span>
+						<span aria-hidden="true">已发送</span>
+					</span>
 				</button>
 			</div>
 		</form>

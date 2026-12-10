@@ -92,9 +92,9 @@
 | 列表项 hover   | 背景淡入 + 行内操作按钮显现（Hover Reveal Actions）            | `--motion-fast`                         |
 | 列表边缘       | 滚动方向边缘渐隐提示还有内容（Scroll Edge Fade，已实现，保持） | —                                       |
 | 流式消息       | 新内容高度增长用 opacity 补间，不做逐字位移                    | `--motion-instant`                      |
-| 发送消息       | 输入行消息滑入对话流，位移 `--motion-enter-y`                  | `--motion-normal`                       |
+| 发送消息       | 输入行消息滑入对话流 + 纸飞机飞出动画（Paper Plane Send）        | `--motion-normal` / 飞出 560ms            |
 | 加载中         | 骨架屏扫光（Skeleton Shimmer）——**不是旋转 spinner**           | 扫光周期 1.4s，匀速                     |
-| 加载中（对话） | 三点呼吸（Bouncing Dots），幅度克制                            | 位移 4px / 周期 900ms                   |
+| 加载中（对话） | 三点呼吸球（Breath Orb），scale + opacity 交错                    | 周期 2.4s / 三球交错 300ms              |
 | 卡死检测警告   | 边缘一次性呼吸光提醒，不循环                                   | 单次 800ms                              |
 
 ### 3.4 反馈
@@ -105,7 +105,7 @@
 | 提交成功（对话回合完成） | 勾选描边动画（Animated Checkmark）                                                 |
 | 发送失败                 | 消息卡轻微抖动 + 边缘短暂红光，不弹 toast                                          |
 | Git 提交成功             | 提交框收起 + 状态行淡入新摘要                                                      |
-| 长按/危险操作            | 不用 Hold-to-Confirm 手势（桌面右键确认更符合习惯），但审批对话框入场用 Modal 规范 |
+| 长按/危险操作            | `HoldToConfirm` 组件可用（填充条 + 颤抖 + 对勾）；桌面右键确认仍优先，审批对话框入场用 Modal 规范 |
 | 乐观更新                 | 点赞/启停类开关先变状态再等确认，失败回滚（Optimistic Like）——已在开关类实现       |
 
 ## 4. 与 Liquid Glass 的配合
@@ -138,7 +138,7 @@
 | M4   | 列表与反馈（交错入场/骨架屏/错误抖动/复制确认）                           | ◐ 2026-12-09 交错入场、骨架屏已用；复制确认按 ui-moments Copy Button 落地；错误抖动待真实挂载点 |
 | M5   | 与 Liquid Glass 原生层联调（掠光、边缘高光），随 ADR-0010 第四阶段        | ◐ 2026-12-09 CSS 档掠光接到侧栏「新建任务」；原生层联调待真机                                   |
 
-## 8. ui-moments 控件语言（2026-12-09 采纳）
+## 8. ui-moments 控件语言（2026-12-09 采纳，12-10 扩展）
 
 全部基础按钮改用 ui-moments 的「pill」配方，改写到 Minds token 上：
 
@@ -152,3 +152,18 @@
 | 开关     | 滑块两层阴影，`cubic-bezier(0.3, 1.45, 0.5, 1)` 520ms 过冲              |
 
 减少动态效果时全部瞬时切换。
+
+### 8.1 新增组件（2026-12-10）
+
+从 ui-moments 吸收并改写到 Minds token 的六个组件，全部放 `packages/ui/src/components/`：
+
+| 组件              | 来源              | 要点                                                                                              |
+| ----------------- | ----------------- | ------------------------------------------------------------------------------------------------- |
+| Ink Switch        | Ink Toggle        | 点击时 knob 挤压（WAAPI 520ms 四帧）+ clip-path circle 墨水扩散（640ms on / 460ms off）+ 三滴溅射 |
+| Paper Plane Send  | Paper Plane       | 发送按钮纸飞机飞向右上（70px, −46px）旋转淡出 560ms，1.6s 后从对面飞回 480ms                      |
+| Hold to Confirm   | Hold to Confirm   | 长按 1.1s 填充条扫过；>55% 标签颤抖；完成后缩成圆 + 对勾描边，1.8s 重置                           |
+| Download Ring     | Download Ring     | 胶囊→圆形折叠（450ms spring）；SVG 环 stroke-dashoffset 跟进度；完成对勾描边后 1.7s 复位          |
+| Breath Orb        | Breathe           | 纯 CSS 呼吸：scale 0.82→1 + opacity 0.4→0.85，2.4s 周期，三球交错 300ms                           |
+| Tide Progress     | Water Wave Circle | Canvas 圆形容积进度；弹簧（stiffness 46 / damping 10.5）驱动水位；双层波浪差速                    |
+
+所有组件遵循 §1 原则：token 化时长与缓动、`prefers-reduced-motion` 降级、只动合成层。
