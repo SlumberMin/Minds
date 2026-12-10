@@ -1,5 +1,6 @@
 import { BreathOrb } from "@minds/ui";
 import type { ReactNode } from "react";
+import { visibleMessages } from "../model/branch";
 import { currentRequest } from "../model/conversation-state";
 import { useConversationStore } from "../model/conversation-store";
 import { useTimelineWindow } from "../model/message-window";
@@ -77,7 +78,7 @@ export function ConversationView({
 	readOnly?: boolean;
 	emptyContent?: ReactNode;
 }) {
-	const messages = useConversationStore((state) => state.messages);
+	const visible = useConversationStore(visibleMessages);
 	const toolCalls = useConversationStore((state) => state.toolCalls);
 	const turns = useConversationStore((state) => state.turns);
 	const notices = useConversationStore((state) => state.notices);
@@ -87,7 +88,7 @@ export function ConversationView({
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const request = useConversationStore(currentRequest);
 	const retry = useConversationStore((state) => state.retry);
-	const transcript = useTimelineWindow(messages, toolCalls, turns, sessionId);
+	const transcript = useTimelineWindow(visible, toolCalls, turns, sessionId);
 
 	const failed = phase === "failed";
 	const diagnosis = failed
@@ -111,7 +112,7 @@ export function ConversationView({
 	// pane for that second reads as "broken", not "working".
 	const connecting = phase === "idle" || phase === "opening";
 	const live = phase === "streaming" || phase === "awaiting-input";
-	const empty = messages.length === 0 && toolCalls.length === 0 && Boolean(emptyContent);
+	const empty = visible.length === 0 && toolCalls.length === 0 && Boolean(emptyContent);
 	const failureNotice = failure && (
 		<div className="workbench-failure" role="alert">
 			<div>
@@ -138,7 +139,7 @@ export function ConversationView({
 
 	// Any growth (new message, new tool call, streamed text) bumps this so the
 	// scroll container can decide whether to follow.
-	const revision = messages.length + toolCalls.length + (request ? 1 : 0);
+	const revision = visible.length + toolCalls.length + (request ? 1 : 0);
 
 	return (
 		<div className={readOnly ? "flex min-h-0 flex-1 flex-col" : "workbench-thread"}>
@@ -161,7 +162,7 @@ export function ConversationView({
 			)}
 
 			<FollowScroll revision={revision}>
-				{messages.length === 0 && toolCalls.length === 0 ? (
+				{visible.length === 0 && toolCalls.length === 0 ? (
 					// Nothing to show yet: explain the wait only while it is genuinely
 					// happening. Once a transcript exists — including one painted from
 					// the session file before the runtime attached — it is shown, and
@@ -200,7 +201,7 @@ export function ConversationView({
 							/>
 						))}
 						{phase === "streaming" &&
-							!messages.some((m) => m.status === "streaming" && m.text.length > 0) && (
+							!visible.some((m) => m.status === "streaming" && m.text.length > 0) && (
 								<div className="flex items-center gap-2 px-1" role="status">
 									<BreathOrb size={6} />
 									<span className="text-xs text-muted-foreground">正在思考…</span>

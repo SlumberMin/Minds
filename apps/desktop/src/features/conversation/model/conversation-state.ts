@@ -35,6 +35,8 @@ export interface ConversationMessage {
 	turnId: string | null;
 	/** Arrival order, unique across the whole transcript. */
 	seq: number;
+	/** Parent message id for branching; `null` for root messages. */
+	parentId: string | null;
 }
 
 /**
@@ -79,13 +81,7 @@ export interface ConversationState {
 	currentTurnId: string | null;
 	/** Next arrival order to hand out; shared by messages and tool calls. */
 	nextSeq: number;
-	/**
-	 * Subagents the runtime has spawned, keyed by id.
-	 *
-	 * A subagent runs in its own conversation, so it cannot be folded into the
-	 * message list: the user needs to see that work is happening elsewhere
-	 * without its messages appearing as if the main agent had said them.
-	 */
+	/** Subagents the runtime has spawned; kept separate from the message list. */
 	subagents: SubagentEntry[];
 	pendingRequests: UiRequest[];
 	notices: NoticeEntry[];
@@ -100,6 +96,8 @@ export interface ConversationState {
 	slashCommands: SlashCommand[];
 	/** The model this session is using, when the runtime reports one. */
 	model: { provider: string; modelId: string; modelName: string } | null;
+	/** Branch overrides: `messageId -> replacementId` for branch selection. */
+	branchOverrides: Map<string, string>;
 }
 
 /**
@@ -145,6 +143,7 @@ export const initialConversationState: ConversationState = {
 	usage: NO_USAGE,
 	slashCommands: [],
 	model: null,
+	branchOverrides: new Map(),
 };
 
 function updateMessage(
@@ -154,12 +153,22 @@ function updateMessage(
 	patch: Extract<RuntimeEvent, { type: "message-updated" }>["patch"],
 	turnId: string | null,
 	seq: number,
+	parentId: string | null,
 ): ConversationMessage[] {
 	const index = messages.findIndex((message) => message.id === messageId);
 	const existing: ConversationMessage =
 		index >= 0
 			? (messages[index] as ConversationMessage)
-			: { id: messageId, role, text: "", reasoning: "", status: "streaming", turnId, seq };
+			: {
+					id: messageId,
+					role,
+					text: "",
+					reasoning: "",
+					status: "streaming",
+					turnId,
+					seq,
+					parentId,
+				};
 
 	let text = existing.text;
 	if (patch.replaceText !== undefined) text = patch.replaceText;
@@ -285,6 +294,7 @@ export function reduceConversation(
 					event.patch,
 					state.currentTurnId,
 					state.nextSeq,
+					null,
 				),
 				nextSeq: known ? state.nextSeq : state.nextSeq + 1,
 			};
