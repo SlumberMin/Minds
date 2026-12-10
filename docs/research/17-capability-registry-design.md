@@ -10,14 +10,14 @@
 
 Minds 当前的能力管理散落在多个独立模块中，每个模块有自己的发现、存储和生命周期逻辑：
 
-| 能力类型 | 当前管理位置 | 发现方式 | 存储 |
-|---|---|---|---|
-| MCP Server | `crates/runtime-omp/src/mcp.rs` | 读 `~/.omp/agent/mcp.json` | JSON 文件（合并写入） |
-| Skill | `crates/runtime-omp/src/skills.rs` | `omp skill list --json` | OMP 管理，Minds 只读 |
-| Agent | `crates/runtime-omp/src/agents.rs` | 扫描 OMP agent 目录 | Markdown 文件（OMP 管理） |
-| Hook | `crates/runtime/src/hooks.rs` | 配置文件加载 | 配置值 |
-| Provider | `crates/runtime-omp/src/providers.rs` | 读 `models.yml` | YAML 文件（合并写入） |
-| Tool | OMP 运行时提供 | 运行时报告 | 无持久化 |
+| 能力类型   | 当前管理位置                          | 发现方式                   | 存储                      |
+| ---------- | ------------------------------------- | -------------------------- | ------------------------- |
+| MCP Server | `crates/runtime-omp/src/mcp.rs`       | 读 `~/.omp/agent/mcp.json` | JSON 文件（合并写入）     |
+| Skill      | `crates/runtime-omp/src/skills.rs`    | `omp skill list --json`    | OMP 管理，Minds 只读      |
+| Agent      | `crates/runtime-omp/src/agents.rs`    | 扫描 OMP agent 目录        | Markdown 文件（OMP 管理） |
+| Hook       | `crates/runtime/src/hooks.rs`         | 配置文件加载               | 配置值                    |
+| Provider   | `crates/runtime-omp/src/providers.rs` | 读 `models.yml`            | YAML 文件（合并写入）     |
+| Tool       | OMP 运行时提供                        | 运行时报告                 | 无持久化                  |
 
 **缺失的统一能力：**
 
@@ -34,7 +34,7 @@ Minds 当前的能力管理散落在多个独立模块中，每个模块有自�
 1. **统一管理层，不强统一种类。** 不同能力类型的语义差异很大（MCP Server 是进程、Skill 是 Markdown 文件、Agent 是 prompt 定义）。Registry 统一的是管理操作（安装/启用/禁用/更新）和权限框架，而不是把 Skill 硬塞进 MCP Server 的模型里。
 2. **OMP 零感知向上。** Registry 对上层（Tauri 命令、React 组件）暴露统一接口。OMP 的 `mcp.json`、`skill list --json` 等细节只出现在 `crates/runtime-omp/` 的适配器层。
 3. **只读发现 + 本地增强。** 能力的发现仍由 OMP 负责（Minds 不维护自己的 Skill 文件扫描）。Registry 在发现结果之上叠加本地元数据（信任等级、使用统计、启用状态）。
-4. **SQLite 做持久化。** 项目当前没有数据库依赖，但 SQLite 零配置、单文件、嵌入式，适合桌面场景。新增 `crates/registry/`  crate 封装。
+4. **SQLite 做持久化。** 项目当前没有数据库依赖，但 SQLite 零配置、单文件、嵌入式，适合桌面场景。新增 `crates/registry/` crate 封装。
 5. **安全分级。** 每个能力有信任等级和所需权限声明。用户首次安装 untrusted 能力时需要显式确认。
 
 ## 3. 能力类型枚举
@@ -652,14 +652,14 @@ pub async fn registry_sync(
 
 ## 11. 与现有架构的对齐
 
-| AGENTS.md 规则 | 本设计如何遵守 |
-|---|---|
-| OMP 只走官方接口 | Registry 通过 `CapabilityDiscovery` trait 读 OMP 数据，通过 `CapabilityMutator` 调 `omp config` 写配置。不修改 OMP 内部。 |
-| UI 与 packages 对 OMP 零感知 | UI 只看到 `CapabilityEntry`，不知道 MCP 来自 `mcp.json`、Skill 来自 `omp skill list`。 |
-| 不破坏用户的 OMP | Registry 的 SQLite 是 Minds 自己的数据，不写 `~/.omp` 下的任何文件。回写通过 Mutator 走 OMP 官方接口。 |
-| 依赖方向 | `apps/desktop` → `crates/registry` → (无 minds 内部依赖)。`crates/runtime-omp` 提供 trait 实现，在装配层注入。 |
-| 不写 any | Registry API 全部强类型。SQLite 读出的 JSON 列通过 serde 反序列化为具体类型。 |
-| 不从零重写成熟逻辑 | MCP 发现复用 `mcp::snapshot()`，Skill 发现复用 `skills::snapshot()`，Agent 发现复用 `agents::discover()`。Registry 是聚合层，不是替代层。 |
+| AGENTS.md 规则               | 本设计如何遵守                                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| OMP 只走官方接口             | Registry 通过 `CapabilityDiscovery` trait 读 OMP 数据，通过 `CapabilityMutator` 调 `omp config` 写配置。不修改 OMP 内部。                 |
+| UI 与 packages 对 OMP 零感知 | UI 只看到 `CapabilityEntry`，不知道 MCP 来自 `mcp.json`、Skill 来自 `omp skill list`。                                                    |
+| 不破坏用户的 OMP             | Registry 的 SQLite 是 Minds 自己的数据，不写 `~/.omp` 下的任何文件。回写通过 Mutator 走 OMP 官方接口。                                    |
+| 依赖方向                     | `apps/desktop` → `crates/registry` → (无 minds 内部依赖)。`crates/runtime-omp` 提供 trait 实现，在装配层注入。                            |
+| 不写 any                     | Registry API 全部强类型。SQLite 读出的 JSON 列通过 serde 反序列化为具体类型。                                                             |
+| 不从零重写成熟逻辑           | MCP 发现复用 `mcp::snapshot()`，Skill 发现复用 `skills::snapshot()`，Agent 发现复用 `agents::discover()`。Registry 是聚合层，不是替代层。 |
 
 ## 12. 开放问题
 

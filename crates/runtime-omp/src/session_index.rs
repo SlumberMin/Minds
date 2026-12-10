@@ -254,7 +254,16 @@ fn read_session(path: &Path) -> Option<(SessionSummary, usize)> {
                 }
                 match serde_json::from_str::<serde_json::Value>(&line) {
                     Ok(value) => {
-                        entry_count += 1;
+                        // The row the user reads says "N 条记录" and means
+                        // conversation turns, not file lines: a three-prompt
+                        // session also carries model changes, system-prompt
+                        // digests and reminders, which would otherwise read
+                        // as ~5× the messages actually exchanged. Only real
+                        // message records count.
+                        if value.get("type").and_then(serde_json::Value::as_str) == Some("message")
+                        {
+                            entry_count += 1;
+                        }
                         if first_user_text.is_none() {
                             first_user_text = first_user_message(&value);
                         }
@@ -432,7 +441,8 @@ mod tests {
         let report = index.refresh(&root);
         assert_eq!(report.sessions.len(), 1);
         assert_eq!(report.sessions[0].malformed_lines, 1);
-        assert_eq!(report.sessions[0].entry_count, 1);
+        // Not a message record, so it does not count toward the row's entries.
+        assert_eq!(report.sessions[0].entry_count, 0);
     }
 
     #[test]
@@ -489,7 +499,8 @@ mod tests {
 
         let report = index.refresh(&root);
         assert_eq!(report.re_read, 1);
-        assert_eq!(report.sessions[0].entry_count, 1);
+        // The appended line is not a message, so the visible count is unchanged.
+        assert_eq!(report.sessions[0].entry_count, 0);
     }
 
     #[test]

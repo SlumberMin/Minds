@@ -11,15 +11,15 @@
 
 ### Span 类型
 
-| Span Kind | `gen_ai.operation.name` | 用途 |
-|---|---|---|
-| Inference | `chat` / `generate_content` | LLM 补全调用 |
-| Embeddings | `embeddings` | 向量嵌入生成 |
-| Retrieval | `retrieval` | RAG / 知识检索 |
-| Execute Tool | `execute_tool` | 工具执行 |
-| Invoke Agent | `invoke_agent` | Agent 调用（内部或远程） |
-| Plan | `plan` | Agent 规划步骤 |
-| Memory | `memory` | 记忆操作 |
+| Span Kind    | `gen_ai.operation.name`     | 用途                     |
+| ------------ | --------------------------- | ------------------------ |
+| Inference    | `chat` / `generate_content` | LLM 补全调用             |
+| Embeddings   | `embeddings`                | 向量嵌入生成             |
+| Retrieval    | `retrieval`                 | RAG / 知识检索           |
+| Execute Tool | `execute_tool`              | 工具执行                 |
+| Invoke Agent | `invoke_agent`              | Agent 调用（内部或远程） |
+| Plan         | `plan`                      | Agent 规划步骤           |
+| Memory       | `memory`                    | 记忆操作                 |
 
 ### 关键属性
 
@@ -62,18 +62,18 @@ Session（可选，分组多个 Trace）
 
 ### Observation 类型（10 种）
 
-| 类型 | 用途 | LLM 特有数据 |
-|---|---|---|
-| `generation` | AI 模型生成 | model, tokens, cost, prompt/completion |
-| `span` | 通用工作单元 | — |
-| `event` | 时间点事件 | — |
-| `agent` | 使用工具的决策实体 | — |
-| `tool` | 单个动作（API 调用） | — |
-| `chain` | 步骤间链接 | — |
-| `retriever` | 数据检索 | — |
-| `evaluator` | 质量评估 | score, reasoning |
-| `embedding` | 嵌入生成 | model, tokens, cost |
-| `guardrail` | 内容安全检查 | blocked, reason |
+| 类型         | 用途                 | LLM 特有数据                           |
+| ------------ | -------------------- | -------------------------------------- |
+| `generation` | AI 模型生成          | model, tokens, cost, prompt/completion |
+| `span`       | 通用工作单元         | —                                      |
+| `event`      | 时间点事件           | —                                      |
+| `agent`      | 使用工具的决策实体   | —                                      |
+| `tool`       | 单个动作（API 调用） | —                                      |
+| `chain`      | 步骤间链接           | —                                      |
+| `retriever`  | 数据检索             | —                                      |
+| `evaluator`  | 质量评估             | score, reasoning                       |
+| `embedding`  | 嵌入生成             | model, tokens, cost                    |
+| `guardrail`  | 内容安全检查         | blocked, reason                        |
 
 ### 关键设计
 
@@ -219,12 +219,12 @@ CREATE TABLE span_content (
 
 ### 实施阶段
 
-| 阶段 | 内容 | 优先级 |
-|---|---|---|
-| 1. 核心记录 | Rust 类型 + SQLite + TraceRecorder + OMP translate 层埋点 | P0 |
-| 2. 可视化 | Trace 列表 + 瀑布时间线 + Span 详情 | P1 |
-| 3. 丰富化 | Approval span + 内容捕获 + Session 分组 + 搜索 | P2 |
-| 4. 分析 | Scoring + 聚合统计 + 对比视图 + 自动清理 | P3 |
+| 阶段        | 内容                                                      | 优先级 |
+| ----------- | --------------------------------------------------------- | ------ |
+| 1. 核心记录 | Rust 类型 + SQLite + TraceRecorder + OMP translate 层埋点 | P0     |
+| 2. 可视化   | Trace 列表 + 瀑布时间线 + Span 详情                       | P1     |
+| 3. 丰富化   | Approval span + 内容捕获 + Session 分组 + 搜索            | P2     |
+| 4. 分析     | Scoring + 聚合统计 + 对比视图 + 自动清理                  | P3     |
 
 ### 与现有代码的集成
 

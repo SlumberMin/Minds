@@ -8,24 +8,24 @@
 
 ### 1.1 已有能力（ADR-0012）
 
-| 能力 | 实现位置 | 成熟度 |
-|---|---|---|
-| 路径规则求值（glob / 目录前缀 / 首条命中 / fallback） | `crates/runtime/src/approval.rs` | 完全成熟，23 测试 |
-| 审批模式（read-only / ask-before-write / yolo） | `crates/runtime-omp/src/startup.rs` | 完全成熟 |
-| 预设 + 自定义规则表 | `settings.json` → `approvalPolicy` | 完全成熟 |
-| 生命周期 Hook（PermissionRequest 脚本） | `crates/runtime/src/hooks.rs` | 完全成熟 |
-| 宿主裁决 + 转发前复核 | `crates/runtime/src/approval.rs` | 完全成熟 |
-| Tauri 沙箱（workspace 包含、相对路径） | `crates/workspace/` | 完全成熟，36 测试 |
+| 能力                                                  | 实现位置                            | 成熟度            |
+| ----------------------------------------------------- | ----------------------------------- | ----------------- |
+| 路径规则求值（glob / 目录前缀 / 首条命中 / fallback） | `crates/runtime/src/approval.rs`    | 完全成熟，23 测试 |
+| 审批模式（read-only / ask-before-write / yolo）       | `crates/runtime-omp/src/startup.rs` | 完全成熟          |
+| 预设 + 自定义规则表                                   | `settings.json` → `approvalPolicy`  | 完全成熟          |
+| 生命周期 Hook（PermissionRequest 脚本）               | `crates/runtime/src/hooks.rs`       | 完全成熟          |
+| 宿主裁决 + 转发前复核                                 | `crates/runtime/src/approval.rs`    | 完全成熟          |
+| Tauri 沙箱（workspace 包含、相对路径）                | `crates/workspace/`                 | 完全成熟，36 测试 |
 
 ### 1.2 缺口
 
-| 缺口 | 影响 | 严重度 |
-|---|---|---|
-| **无细粒度权限维度** | 文件读/写/执行/网络/浏览器自动化/桌面自动化/MCP 工具共用同一套路径规则，无法区分"允许读但禁止写" | 高 |
-| **无会话级 / 项目级 Allowance** | 用户只能选"每次都问"或"永远允许"，缺少中间地带 | 高 |
-| **无审计追踪** | 无法回溯"某个权限决策何时发生、因为什么规则" | 中 |
-| **无 Capability Registry** | MCP / Skill / Agent / Hook 各有管理 UI，但无统一注册表声明所需权限 | 中 |
-| **无沙箱等级** | 工具执行没有分级（安全 / 需确认 / 危险），所有操作走同一审批路径 | 中 |
+| 缺口                            | 影响                                                                                             | 严重度 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ | ------ |
+| **无细粒度权限维度**            | 文件读/写/执行/网络/浏览器自动化/桌面自动化/MCP 工具共用同一套路径规则，无法区分"允许读但禁止写" | 高     |
+| **无会话级 / 项目级 Allowance** | 用户只能选"每次都问"或"永远允许"，缺少中间地带                                                   | 高     |
+| **无审计追踪**                  | 无法回溯"某个权限决策何时发生、因为什么规则"                                                     | 中     |
+| **无 Capability Registry**      | MCP / Skill / Agent / Hook 各有管理 UI，但无统一注册表声明所需权限                               | 中     |
+| **无沙箱等级**                  | 工具执行没有分级（安全 / 需确认 / 危险），所有操作走同一审批路径                                 | 中     |
 
 ---
 
@@ -336,13 +336,13 @@ pub enum CapabilityKind {
 
 ### 5.3 注册来源
 
-| 来源 | 发现方式 | 时机 |
-|---|---|---|
-| MCP Server | 解析 `~/.omp/agent/mcp.json` | 应用启动 + 设置变更时 |
-| Skill | `omp skill list --json` | 应用启动 + 设置变更时 |
-| Agent | 扫描用户/项目 `*.md` | 应用启动 + 文件变更时 |
-| Hook | `settings.json` → `approvalPolicy.hooks` | 设置变更时 |
-| BuiltinTool | 代码硬编码（文件读写、搜索等） | 编译期 |
+| 来源        | 发现方式                                 | 时机                  |
+| ----------- | ---------------------------------------- | --------------------- |
+| MCP Server  | 解析 `~/.omp/agent/mcp.json`             | 应用启动 + 设置变更时 |
+| Skill       | `omp skill list --json`                  | 应用启动 + 设置变更时 |
+| Agent       | 扫描用户/项目 `*.md`                     | 应用启动 + 文件变更时 |
+| Hook        | `settings.json` → `approvalPolicy.hooks` | 设置变更时            |
+| BuiltinTool | 代码硬编码（文件读写、搜索等）           | 编译期                |
 
 ### 5.4 与现有设置页的关系
 
@@ -595,45 +595,45 @@ pub struct ApprovalAttrs {
 
 ### 9.1 分步实施
 
-| 步骤 | 内容 | 依赖 | 工作量 |
-|---|---|---|---|
-| S1 | 定义 Rust 类型（`PermissionDimension` / `AllowanceScope` / `AuditEntry`） | 无 | 低 |
-| S2 | 创建 SQLite 表（`permission_audit` / `allowances` / `capabilities`） | S1 | 低 |
-| S3 | 实现 `PermissionEngine` 求值逻辑 + 单元测试 | S1, S2 | 中 |
-| S4 | 在现有审批流程中插入审计旁路（只记录不干预） | S3 | 低 |
-| S5 | 实现 Allowance CRUD（Rust 命令 + bridge 封装） | S3 | 中 |
-| S6 | 设置页权限管理 UI | S5 | 中 |
-| S7 | Capability Registry 发现逻辑（MCP / Skill / Agent） | S2 | 中 |
-| S8 | Capability 面板 UI | S7 | 中 |
-| S9 | 审批卡片增加 scope 选择 | S5 | 低 |
-| S10 | 审计日志导出 + 自动清理 | S4 | 低 |
+| 步骤 | 内容                                                                      | 依赖   | 工作量 |
+| ---- | ------------------------------------------------------------------------- | ------ | ------ |
+| S1   | 定义 Rust 类型（`PermissionDimension` / `AllowanceScope` / `AuditEntry`） | 无     | 低     |
+| S2   | 创建 SQLite 表（`permission_audit` / `allowances` / `capabilities`）      | S1     | 低     |
+| S3   | 实现 `PermissionEngine` 求值逻辑 + 单元测试                               | S1, S2 | 中     |
+| S4   | 在现有审批流程中插入审计旁路（只记录不干预）                              | S3     | 低     |
+| S5   | 实现 Allowance CRUD（Rust 命令 + bridge 封装）                            | S3     | 中     |
+| S6   | 设置页权限管理 UI                                                         | S5     | 中     |
+| S7   | Capability Registry 发现逻辑（MCP / Skill / Agent）                       | S2     | 中     |
+| S8   | Capability 面板 UI                                                        | S7     | 中     |
+| S9   | 审批卡片增加 scope 选择                                                   | S5     | 低     |
+| S10  | 审计日志导出 + 自动清理                                                   | S4     | 低     |
 
 ### 9.2 测试策略
 
-| 测试层 | 覆盖 |
-|---|---|
+| 测试层           | 覆盖                                                         |
+| ---------------- | ------------------------------------------------------------ |
 | 单元测试（Rust） | 求值算法（所有维度 × 所有 scope × 边界条件）、Allowance CRUD |
-| 集成测试 | 完整审批流程（请求 → 求值 → 审计 → 答复） |
-| 前端测试 | 权限面板渲染、Allowance 增删改、审计日志分页 |
-| 迁移测试 | 旧设置 → 新设置的迁移正确性 |
+| 集成测试         | 完整审批流程（请求 → 求值 → 审计 → 答复）                    |
+| 前端测试         | 权限面板渲染、Allowance 增删改、审计日志分页                 |
+| 迁移测试         | 旧设置 → 新设置的迁移正确性                                  |
 
 ### 9.3 风险
 
-| 风险 | 概率 | 影响 | 缓解 |
-|---|---|---|---|
-| 维度爆炸（用户被过多权限选项困扰） | 中 | 高 | 默认只有 3 个维度可见（文件读/写/命令执行），其余在"高级"中 |
-| Allowance 冲突（多条规则匹配） | 低 | 中 | 优先级硬编码：Deny > Global > Project > Session > Ask |
-| 审计日志膨胀 | 中 | 低 | 默认 90 天保留 + 可配置；大内容走引用表 |
-| Capability Registry 与现有面板数据不一致 | 中 | 中 | 渐进迁移：Registry 作为只读缓存，现有面板仍为权威源 |
+| 风险                                     | 概率 | 影响 | 缓解                                                        |
+| ---------------------------------------- | ---- | ---- | ----------------------------------------------------------- |
+| 维度爆炸（用户被过多权限选项困扰）       | 中   | 高   | 默认只有 3 个维度可见（文件读/写/命令执行），其余在"高级"中 |
+| Allowance 冲突（多条规则匹配）           | 低   | 中   | 优先级硬编码：Deny > Global > Project > Session > Ask       |
+| 审计日志膨胀                             | 中   | 低   | 默认 90 天保留 + 可配置；大内容走引用表                     |
+| Capability Registry 与现有面板数据不一致 | 中   | 中   | 渐进迁移：Registry 作为只读缓存，现有面板仍为权威源         |
 
 ---
 
 ## 10. 与现有 ADR 的关系
 
-| ADR | 关系 |
-|---|---|
+| ADR                        | 关系                                                                   |
+| -------------------------- | ---------------------------------------------------------------------- |
 | ADR-0012（审批裁决宿主化） | **扩展而非替换**。路径规则作为文件维度的子求值器保留；宿主裁决原则不变 |
-| ADR-0009（CSP） | 无冲突。网络访问维度是应用级策略，不影响 CSP |
-| ADR-0003（增量迁移） | 三步迁移路径符合增量迁移原则 |
+| ADR-0009（CSP）            | 无冲突。网络访问维度是应用级策略，不影响 CSP                           |
+| ADR-0003（增量迁移）       | 三步迁移路径符合增量迁移原则                                           |
 
 本设计需要新增 ADR，建议在实施 S1 前完成 ADR 起草。

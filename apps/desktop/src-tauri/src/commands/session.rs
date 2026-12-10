@@ -257,14 +257,19 @@ pub fn close_session(
 
 /// Delete a session from disk.
 ///
-/// Closes the session first if it is open, then removes its directory. The
-/// runtime owns the session files; this is a convenience for the user who
-/// wants to clean up old conversations. Refuses to delete a session that is
-/// still open — close it first.
+/// Closes the session first if it is open, then removes its file. The file is
+/// looked up through the index, not the id: OMP may rewrite a live session
+/// file in place with a *new* header id (observed when a still-running runtime
+/// is disposed after the user deleted everything else), so the header id no
+/// longer matches the file name the id came from — matching by name made that
+/// row undeletable ("会话不存在" forever). The index caches each summary with
+/// its path, so deletion follows what the list actually shows. The cwd
+/// directory stays: it may hold other conversations.
 #[tauri::command]
 pub fn delete_session(
     sessions: State<'_, SessionManager>,
     pending: State<'_, crate::approval::PendingApprovals>,
+    index: State<'_, crate::session::SessionIndexState>,
     session_id: String,
 ) -> Result<(), String> {
     if sessions.open_sessions().contains(&session_id) {
@@ -273,14 +278,16 @@ pub fn delete_session(
             .close(&session_id)
             .map_err(|e| format!("无法关闭会话：{e}"))?;
     }
-    let Some(root) = minds_runtime_omp::session_index::default_sessions_root() else {
-        return Err("找不到会话目录".into());
-    };
-    let dir = root.join(&session_id);
-    if !dir.exists() {
-        return Err("会话不存在".into());
-    }
-    std::fs::remove_dir_all(&dir).map_err(|e| format!("删除失败：{e}"))
+    let file = index
+        .with_report(|report| {
+            report
+                .sessions
+                .iter()
+                .find(|session| session.id == session_id)
+                .map(|session| session.path.clone())
+        })
+        .ok_or_else(|| "会话不存在".to_string())?;
+    std::fs::remove_file(&file).map_err(|e| format!("删除失败：{e}"))
 }
 
 /// Sessions the shell still holds open, so the renderer can reconcile its view

@@ -18,13 +18,13 @@ Y Combinator 支持的 TypeScript/React 开源库，用于构建 AI 聊天界面
 
 ```json
 {
-  "messages": [
-    { "id": "m1", "parentId": null, "role": "user" },
-    { "id": "m2", "parentId": "m1", "role": "assistant" },
-    { "id": "m3", "parentId": "m2", "role": "user" },
-    { "id": "m3b", "parentId": "m2", "role": "user" }
-  ],
-  "headId": "m3"
+	"messages": [
+		{ "id": "m1", "parentId": null, "role": "user" },
+		{ "id": "m2", "parentId": "m1", "role": "assistant" },
+		{ "id": "m3", "parentId": "m2", "role": "user" },
+		{ "id": "m3b", "parentId": "m2", "role": "user" }
+	],
+	"headId": "m3"
 }
 ```
 
@@ -47,11 +47,11 @@ Y Combinator 支持的 TypeScript/React 开源库，用于构建 AI 聊天界面
 
 **Part 类型三类：**
 
-| 类别 | 类型 | 用途 |
-|---|---|---|
-| 内容 | `text`, `image`, `file` | 人或模型读取的内容 |
+| 类别     | 类型                                                | 用途                            |
+| -------- | --------------------------------------------------- | ------------------------------- |
+| 内容     | `text`, `image`, `file`                             | 人或模型读取的内容              |
 | 模型输出 | `reasoning`, `source`, `tool-call`, `generative-ui` | 思考、引用、工具调用、生成式 UI |
-| 自定义 | `data` | 应用特定，按 `name` 键控 |
+| 自定义   | `data`                                              | 应用特定，按 `name` 键控        |
 
 **对 Minds 优先级：HIGH** — 当前自定义 Markdown 解析器产出扁平文本模型，Parts 模型可启用工具 UI、推理显示、生成式 UI。
 
@@ -68,6 +68,7 @@ Y Combinator 支持的 TypeScript/React 开源库，用于构建 AI 聊天界面
 使用 `@tanstack/react-virtual`。关键洞察：**虚拟化行，不是消息**。一个 Agent 回合常是一条消息含推理 + 数百工具调用。
 
 `createThreadRowsSelector` 将 thread 扁平化为行：
+
 - `"message"` 行：每条 user/system 消息
 - `"part"` 行：assistant 消息的每个顶层 part 分组
 - `"turn-end"` 行：每回合结束标记
@@ -84,11 +85,11 @@ running → requires-action → complete / incomplete
 
 三种人机交互机制：
 
-| 机制 | 暂停点 | 回答方式 |
-|---|---|---|
-| Human tool | 无执行器，UI 提供结果 | `addResult(result)` |
-| Interrupt | 前端 `execute` 等待 `human(payload)` | `resume(value)` |
-| Approval gate | Runtime 暂停工具调用 | `respondToApproval({approved})` |
+| 机制          | 暂停点                               | 回答方式                        |
+| ------------- | ------------------------------------ | ------------------------------- |
+| Human tool    | 无执行器，UI 提供结果                | `addResult(result)`             |
+| Interrupt     | 前端 `execute` 等待 `human(payload)` | `resume(value)`                 |
+| Approval gate | Runtime 暂停工具调用                 | `respondToApproval({approved})` |
 
 **对 Minds 优先级：HIGH** — 比当前交互卡片更结构化。
 
@@ -113,6 +114,7 @@ running → requires-action → complete / incomplete
 ### 生成式 UI
 
 两种模式：
+
 1. **present 工具**：模型从预定义组件词汇表中发送 JSON 树（35 种默认组件）
 2. **Spec 模式**：模型构建 UI 为 JSON Patch 流
 
@@ -131,24 +133,24 @@ running → requires-action → complete / incomplete
 
 ## 4. 不适合 Minds 的部分
 
-| 方面 | 原因 |
-|---|---|
-| Runtime 抽象层 | Minds 有自己的 OMP runtime contract |
-| 完整组件库 | Minds 有自己的设计系统和 token |
-| CLI 脚手架 | Tauri 桌面应用不需要 |
-| 框架适配器 | Minds 通过 OMP 连接 |
-| `"use generative"` 编译指令 | Next.js/Vite 特定，过于复杂 |
+| 方面                        | 原因                                |
+| --------------------------- | ----------------------------------- |
+| Runtime 抽象层              | Minds 有自己的 OMP runtime contract |
+| 完整组件库                  | Minds 有自己的设计系统和 token      |
+| CLI 脚手架                  | Tauri 桌面应用不需要                |
+| 框架适配器                  | Minds 通过 OMP 连接                 |
+| `"use generative"` 编译指令 | Next.js/Vite 特定，过于复杂         |
 
 ---
 
 ## 5. 实施建议
 
-| 模式 | 优先级 | 工作量 | 改进 |
-|---|---|---|---|
-| 行级虚拟化 | HIGH | 高 | 长对话性能 |
-| 消息分支（树模型） | HIGH | 中 | 编辑/重新生成不丢数据 |
-| Parts-based 消息模型 | HIGH | 中 | 启用工具 UI、推理显示 |
-| 工具调用状态生命周期 | HIGH | 低 | 更好的工具调用渲染 |
-| "留收据" UX | MEDIUM-HIGH | 低 | 决策后交互卡片 UX |
-| `content-visibility: auto` | MEDIUM | 低 | 屏外消息性能 |
-| 生成式 UI 词汇表 | MEDIUM | 高 | Agent 组合交互组件 |
+| 模式                       | 优先级      | 工作量 | 改进                  |
+| -------------------------- | ----------- | ------ | --------------------- |
+| 行级虚拟化                 | HIGH        | 高     | 长对话性能            |
+| 消息分支（树模型）         | HIGH        | 中     | 编辑/重新生成不丢数据 |
+| Parts-based 消息模型       | HIGH        | 中     | 启用工具 UI、推理显示 |
+| 工具调用状态生命周期       | HIGH        | 低     | 更好的工具调用渲染    |
+| "留收据" UX                | MEDIUM-HIGH | 低     | 决策后交互卡片 UX     |
+| `content-visibility: auto` | MEDIUM      | 低     | 屏外消息性能          |
+| 生成式 UI 词汇表           | MEDIUM      | 高     | Agent 组合交互组件    |

@@ -26,14 +26,14 @@ OpenHands 的研究揭示了成熟的后台任务架构（参见 [12-openhands-d
 
 Minds 已有部分基础设施可以复用：
 
-| 已有 | 位置 | 可复用点 |
-|---|---|---|
-| Supervisor 状态机 | `crates/runtime/src/supervisor.rs` | 崩溃重启、generation 计数、backoff 策略 |
-| RuntimeAdapter trait | `crates/runtime/src/adapter.rs` | submit/query/shutdown 接口 |
-| 领域事件 | `crates/runtime/src/domain.rs` | RuntimeEvent 枚举（TurnStarted, ToolCall, TurnYielded 等） |
-| EventPump | `crates/runtime/src/pump.rs` | 批量事件转发、背压控制 |
-| Hook 系统 | `crates/runtime/src/hooks.rs` | 生命周期事件（SessionStart, PreToolUse 等） |
-| 审批系统 | `crates/runtime/src/approval.rs` + `crates/runtime/src/domain.rs` | UiRequest::Approval 流程 |
+| 已有                 | 位置                                                              | 可复用点                                                   |
+| -------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------- |
+| Supervisor 状态机    | `crates/runtime/src/supervisor.rs`                                | 崩溃重启、generation 计数、backoff 策略                    |
+| RuntimeAdapter trait | `crates/runtime/src/adapter.rs`                                   | submit/query/shutdown 接口                                 |
+| 领域事件             | `crates/runtime/src/domain.rs`                                    | RuntimeEvent 枚举（TurnStarted, ToolCall, TurnYielded 等） |
+| EventPump            | `crates/runtime/src/pump.rs`                                      | 批量事件转发、背压控制                                     |
+| Hook 系统            | `crates/runtime/src/hooks.rs`                                     | 生命周期事件（SessionStart, PreToolUse 等）                |
+| 审批系统             | `crates/runtime/src/approval.rs` + `crates/runtime/src/domain.rs` | UiRequest::Approval 流程                                   |
 
 **缺失的：**
 
@@ -1010,12 +1010,12 @@ impl TaskCenter {
 
 Task Center 与 Capability Registry 是正交的两个系统：
 
-| | Capability Registry | Task Center |
-|---|---|---|
-| 管理什么 | 能力（工具、服务、配置） | 执行（任务、运行、步骤） |
-| 核心操作 | 安装/启用/禁用/更新 | 创建/执行/暂停/恢复 |
-| 生命周期 | 长期存在，跨会话 | 有明确的开始和结束 |
-| 持久化 | 能力元数据 + 状态 | 任务 + 运行 + 事件 + 检查点 |
+|          | Capability Registry      | Task Center                 |
+| -------- | ------------------------ | --------------------------- |
+| 管理什么 | 能力（工具、服务、配置） | 执行（任务、运行、步骤）    |
+| 核心操作 | 安装/启用/禁用/更新      | 创建/执行/暂停/恢复         |
+| 生命周期 | 长期存在，跨会话         | 有明确的开始和结束          |
+| 持久化   | 能力元数据 + 状态        | 任务 + 运行 + 事件 + 检查点 |
 
 两者的交叉点：
 

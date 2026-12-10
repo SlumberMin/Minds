@@ -71,6 +71,14 @@ export function SessionRow({
 		}
 	};
 
+	// A confirm that was armed but never completed should not linger armed
+	// forever: the next click on the trash can would delete without warning.
+	useEffect(() => {
+		if (!confirmDelete) return;
+		const timer = window.setTimeout(() => setConfirmDelete(false), 4000);
+		return () => window.clearTimeout(timer);
+	}, [confirmDelete]);
+
 	useEffect(() => {
 		if (editing) inputRef.current?.select();
 	}, [editing]);
@@ -141,6 +149,11 @@ export function SessionRow({
 	return (
 		<li className="minds-enter group relative" style={staggerStyle(staggerIndex)}>
 			{menu.element}
+			{error && (
+				<p role="alert" className="px-2 pb-1 text-2xs text-destructive">
+					{error}
+				</p>
+			)}
 			<button
 				type="button"
 				aria-current={active ? "true" : undefined}
@@ -173,7 +186,7 @@ export function SessionRow({
 				<span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
 					<span className="truncate font-mono">{cwdLabel(session.cwd)}</span>
 					<span aria-hidden="true">·</span>
-					<span className="shrink-0">{session.entryCount} 条记录</span>
+					<span className="shrink-0">{session.entryCount} 条对话</span>
 					<span aria-hidden="true">·</span>
 					<span className="shrink-0">{formatSessionTime(session.timestamp)}</span>
 				</span>

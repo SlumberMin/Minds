@@ -4,20 +4,138 @@
 
 ---
 
+## 2026-12-10 · 模式扫描：类似今天 bug 的同类隐患
+
+用户让"分析类似错误的地方"。按今天三个根因模式扫了一遍——**"信号到达但被丢弃"、"id 推导路径"、"错误静默不可见"**——大部分路径已被今天修的三项覆盖，剩下的要么有回退、要么是设计取舍：
+
+- **`session_exists`（open.rs:271）** 仍按文件名尾缀匹配。OMP 重写文件后返回 false，但代价只是**跳过预热复用走冷启动**（多 1 秒），不丢数据不走错路。属于"正确但慢一点"，暂不修。
+- **hooks spawn 失败** 返回 `HookVerdict { system_message: "hook X could not start: …" }`，信息没丢；但 UI 对 `Passthrough` 决策放行请求时**不消费 `system_message`**，用户看不到。需要渲染层补一个可见的 notice——这是真正的遗漏，但优先级低于今天修完的三项。
+- **`translate_agent_event` 末尾 `other => Vec::new()`** 把未来 OMP 新增的 agent 事件类型**无声丢弃**。曾试图改成发 `Unknown` 通知，结果把 OMP 正常的生命周期帧（`AgentStart`、`TurnEnd`、`AutoCompaction*`…）全刷到对话顶部，制造了比"丢失信号"更严重的噪音。撤回——这里沉默是对的：新事件该被消费时加 arm 比丢信号更容易发现（编译期提醒），而噪音一旦出来用户就看见了。
+- **索引缓存 / 分支树 / 离线历史 / 搜索** 的路径都来自 `index.summary.path` → 按 path 缓存、按 mtime 失效 → **重写 id 后自动刷新，全部安全**。
+- **checkpoint** 按工作区 + 相对路径归档，不涉及会话 id → **不受影响**。
+- **前端 `catch(() => ...)` 点** 看了 10 处左右，多数是"副产物失败回退"且把状态写回了（图片读取失败写 error、列表加载失败降级到空）。**没有新的静默吞错**。
+
+168 个 omp 测试、clippy、fmt 全绿。
+
+## 2026-12-10 · 切换模型后徽章不更新
+
+> 合并说明：主仓库提交 `a546c2b` 已在 `translate_agent_event` 中实现模型切换后的状态刷新，合并后沿用上游实现，保留以下实机排查记录。
+
+用户实机报告：模型切换了（后续回答确实是新模型的），顶栏徽章还显示旧的「smart · AWS Quick」。
+
+### 根因
+
+OMP 协议里 `model_changed` 是**空通知**——只说「模型变了」，不说变成了什么；值要从 `get_state` 读。适配器只在**绑定会话时**调 `announce_model`（读 state、发 `ModelChanged`），而运行中的切换通知到达 `run_session` 的帧循环后被原样丢弃（`translate_agent_event` 对 `ModelChanged` 返回空），`announce_model` 从未再次执行。于是徽章永远停在绑定时刻的模型。`announce_model` 自己的文档注释写着「Called at bind time and after a change」——后半句一直没有兑现。
+
+### 修复
+
+`run_session` 的帧循环里识别 `ModelChanged` 通知，到达即调 `announce_model(&client, &events)` 再照常翻译该帧。放在调用侧而不是 `handle_frame` 里：后者只返回事件向量、拿不到 sender，塞进去要改签名——顺手的事不如放对的地方。
+
+### 验证（CDP 对真机，dev 自动重编译后）
+
+三轮切换徽章全部跟随：`→ neko/gpt-6.2-sol` → 徽章 `gpt-6.2-sol`；`→ magpie/glm-5.3-flash` → 徽章 `GLM-5.3-Flash · routing group`；切回原模型 → 徽章恢复 `smart · AWS Quick`。会话文件里的 `model_change` 记录（3 条，与三轮一一对应）证实切换确实生效过——只是此前 UI 不知道。168 个 omp 测试通过，clippy/fmt 干净，`bun run check` exit 0。
+
+## 2026-12-10 · 删光会话后出现删不掉的「未命名会话」
+
+用户实机报告：删光所有会话后列表冒出一个未知会话，删除无效；顶栏出现没设置过的 `src-tauri` 工作区。
+
+### 时间线还原（对磁盘与会话文件逐条核对）
+
+用户删光会话时，**还有一个开着的 OMP 进程**。它在退出（dispose）时做了一件事：把退出时刻的活动会话文件**整个重写**——原对话内容全部消失，只留 `session_activation` + `session_exit` 两条 custom 记录，并写入一个**新 header**：新 id（`01a26031…`）、cwd 指向那个 OMP 进程自己的工作目录 `E:\minds\Minds\apps\desktop\src-tauri`。而**文件名还是旧 id**（`…_c8add09e….jsonl`）。三个症状由此全部解释：
+
+1. **删不掉**：`delete_session` 按文件名尾缀 `<header-id>.jsonl` 找文件，id 已换写，永远匹配不上 → 「会话不存在」。修法：删除改为查索引按**摘要自带的磁盘路径**删（索引本来就存了 path），不再用 id 猜文件名。实测 `deleted-ok`，幽灵行消失。
+2. **src-tauri 工作区**：不是用户设置的。OMP 预热/遗留进程的 cwd 恰好是 `src-tauri`（从 Minds 仓库里启动的开发进程），它的会话就写进按该 cwd 命名的目录；顶栏选择器如实显示了会话 cwd 的文件夹名。属 OMP 自身行为，Minds 如实转述，无需修。
+3. **「会话不存在」红字**：上一轮加的行内删除错误显示——在旧实现下每次删除都失败，报错如实出现。根修后不再触发；显示机制保留（错误必须可见）。
+
+另外核实：只有 activation/exit、没有 `session` 头的文件（如 `--E--minds-Minds-apps-desktop-src-tauri--` 下那个）已被索引正确跳过，不进列表——探针确认。
+
+### 发现
+
+- **OMP 会话文件是「身份可变」的**：文件名里的 id 只是初始记录，header id 才是运行时身份，且 OMP 会在退出时重写。凡按 id 定位磁盘文件的逻辑（删除、打开、恢复）都必须走索引缓存的真实路径，不能从 id 推导文件名。`session_exists`（open.rs）同样按文件名尾缀匹配，对重写过的文件会误判「不存在」——目前只影响预热复用的边界场景，留待观察。
+
+### 验证
+
+`cargo clippy -p minds-desktop -D warnings`、fmt、桌面壳测试通过；`bun run check` exit 0（设计三件套 0 违规、arch 0 违规）。
+
+## 2026-12-10 · 会话删除无效 + 右键菜单错位
+
+用户实机报告：最近任务栏的删除键是摆设；右键会话时内容被「往下拉」。两个都是真机才暴露的缺陷。
+
+### 删除键无效
+
+`delete_session` 执行 `sessions/<session_id>` 的 `remove_dir_all`，但磁盘布局是
+`<root>/<cwd-mangled>/<timestamp>_<uuid>.jsonl`——目录名是工作区路径的变形，UUID 只出现在**文件名**里。`root.join(uuid)` 这个目录永远不存在，命令对每个会话都答「会话不存在」。而 `SessionRow` 的 `catch` 只 `setError`，错误文本**只在重命名编辑态渲染**，删除失败完全不可见——所以看起来像按钮坏了。
+
+修复：命令改为按文件名尾缀扫目录找到会话**文件**并 `remove_file`（cwd 目录下还有别的会话，删目录会殃及无辜——原实现就算路径对了也是危险的）；行内补渲染删除失败的原因；二次点击确认加了 4 秒自动复位，避免武装过的确认永不过期。
+
+### 右键菜单错位（「往下拉」）
+
+CDP 实测钉死：点击 y=353 的行，菜单渲染在 y=696.875——**差值恰是行的文档坐标**。根因是 containing block：`<li>` 上的 `minds-enter` 动画 `fill: both` 在播完后留下终态 `transform: matrix(1,0,0,1,0,0)`（不再是 `none`），加上侧栏的 `backdrop-filter`，两者都让 `position: fixed` 的菜单以**该元素**为定位基准——菜单坐标被当成了行内局部坐标，行在文档中越靠下，菜单就被推得越远，视觉上正是「行把对话拉下去」。
+
+修复：菜单经 `createPortal` 挂到 `document.body`（新增 `ContextMenuPortalProvider` 包在应用根），从源头脱离一切 transform/filter 祖先；坐标与视口 clamp 从此按它们假设的坐标系工作。四个 `useContextMenu` 调用方（会话行、消息、工具调用、文件树）自动受益。
+
+### 验证（CDP 对真机）
+
+- 右键底部行（y=623）：菜单 y=631（=点击处）、完整在视口内、挂载于 `BODY`，Escape 正常关闭；修复前同一位置菜单渲染在 696.875。
+- 用应用自己的 IPC 调 `delete_session`：一次性测试会话文件真实从磁盘消失，测试残留已清理。
+- `bun run check` exit 0；vitest 51 文件 / 383 用例；`cargo clippy -p minds-desktop -D warnings`、fmt、全量测试通过。
+
+### 发现
+
+- **动画的终态也是布局事实**：`fill: both`/`forwards` 让 keyframe 的 `transform` 永久生效，任何 `position: fixed` 的后代都会被它捕获。浮层组件要么 portal 出去，要么在容器上避免留 transform。
+- 失败静默是「按钮像摆设」的直接原因：命令层的每个错误都必须有用户可见的落点，`catch` 里只写 state 不渲染等于没写。
+
+## 2026-12-10 · Git 面板路径解析三缺陷
+
+复核 08-minds-audit 的未修项时，确认 §六「已修」清单属实（历史 O(n²)、SessionIndex 单例、memo、能力位均已落地），但 12-09 复审点名的 **Git 路径解析家族**没有修，且都被现有的解析测试漏掉——测试 fixture 是照错误理解手写的。三处一起修，都在 `crates/git`：
+
+### 缺陷一：重命名的路径读成 `R100`
+
+porcelain v2 的 `2`（重命名/复制）记录在哈希与路径之间多一个相似度字段（`R100`、`C75`），`1` 记录没有。`parse_change` 对两者用同一套字段数（跳 6 个取路径），于是重命名一律把 `R100` 当成文件名列出。`u`（未合并）记录多一个第三阶段的哈希，同理读错。实锤来自临时仓库的真实输出：`2 R. N... … 6178… R100 plain-renamed.txt`。修复：`1`/`2`/`u` 各按自己的字段数切，路径取切完固定字段后的全部余项（路径可能含空格，不能按第 N 个空格猜）。旧的 rename 测试 fixture 没有 `R100` 字段——真实 git 从不发那种形状——已改为真实形状并新增三个测试（score 跳过、空格路径、未合并三阶段）。
+
+### 缺陷二：含空格的路径被截断
+
+路径取的是「第 N 个空格后的字段」，`two words/file with space.txt` 被读成 `two`。同上修复：路径是固定字段之后的余项。
+
+### 缺陷三：子目录工作区暂存 fatal
+
+`stage`/`unstage`/`discard`/`diff` 给 pathspec 前面拼 `rev-parse --show-prefix`。但 `git -C <工作区>` 下 pathspec 本来就相对工作区解析，拼接两次后变成 `module/module/part.txt`，`git add` 直接报错。这次排查的最大发现是**两个路径空间被一段被误读的实验搅混了**（见下），最终用 Python 逐 flag 二分定位：**git 2.53 Windows 下 `status --porcelain=v2 -z` 的路径相对仓库根，而 `diff`/`add`/`reset`/`ls-files` 的 pathspec 相对 cwd（即工作区）**——所以 status 路径需要 rebase（保留），pathspec 不能拼前缀（删除）。修复后双探针验证：仓库根工作区（重命名 + 空格路径 + 干净文件 diff + 暂存空格路径）、子目录工作区（`part.txt` 暂存成功、不再标 outside）。
+
+顺带修了 `diff()` 的兜底：两个 diff 都为空时无条件走 `untracked_diff`，干净的已跟踪文件被整份渲染成新增。现在先 `ls-files --error-unmatch` 判定未跟踪才走那条路；探针确认干净文件返回空 diff。新增 `crates/git/tests/live_paths.rs`（`#[ignore]` + `MINDS_GIT_PROBE_DIR` 指向真实仓库），单测 10 → 14。
+
+### 排查过程中的弯路
+
+- **一次「探针证明 A、另一次证明非 A」的往返**：先在子目录仓库看到 status 输出 `part.txt`（以为 `-z` 也是 cwd 空间），删了 rebase；随后库探针又输出 `module/part.txt`。浪费在探针本身：bash heredoc 把 Rust 源码里的 `r"\\?\"` 转义成 3 字符，strip_verbatim「失效」的假象把视线引向了路径前缀。改用 `char::from_u32(92)` 拼字面量后，两个观测的矛盾仍然存在，最后才发现真正的变量是 `-z` 这个 flag——同一个 `git status --porcelain=v2`，带不带 `-z` 输出两个空间。教训：**探针代码本身也要可信**；先怀疑自己的工具，再怀疑被测对象。
+- 写探针时还引入过一处 `fn strip_verbatim` 签名重复（未闭合括号），由编译错误兜住，无碍。
+
+### 验证
+
+| 检查                                                    | 结果                                    |
+| ------------------------------------------------------- | --------------------------------------- |
+| `bun run check:all`                                     | 通过（exit 0）                          |
+| minds-git 单测                                          | 14 通过（新增 5 个解析测试，改造 2 个） |
+| 双 live 探针                                            | 根工作区 + 子目录工作区均通过           |
+| clippy `-D warnings` / fmt                              | 通过                                    |
+| 前端 typecheck/lint/vitest/设计三件套/arch/runtime-lock | 全绿（237 文件 0 违规）                 |
+
+### 下一步
+
+08-minds-audit §五「P1 — 公开前」剩余：登录流程与图片附件的产品决定；「无 Provider 启动失败分类」改造成 CI 可跑的冒烟。
+
 ## 2026-12-10 · Phase 2 架构升级设计方案（8 份）
 
 完成优化计划第十七节全部设计文档：
 
-| 文档 | 内容 |
-|---|---|
-| [16-架构演进](../research/16-architecture-evolution.md) | 当前/目标架构图 + RuntimeAdapter 五步演进（能力协商/Trace/多会话/后台/Pause） |
-| [17-Capability Registry](../research/17-capability-registry-design.md) | 统一能力注册表（10 种 CapabilityKind + 信任等级 + 权限声明） |
-| [18-后台任务](../research/18-background-task-design.md) | Task→Run→Step→Event→Checkpoint 事件源架构 + 9 态状态机 |
-| [19-模型路由](../research/19-model-router-design.md) | 5 种路由策略 + 预算控制 + Fallback 链 + 成本估算 |
-| [20-上下文编译](../research/20-context-compiler-design.md) | 六层上下文模型 + Repo Map + 记忆系统 + 编译管线 |
-| [21-权限与沙箱](../research/21-permission-sandbox-design.md) | 8 维权限 + 5 级作用域 + 审计追踪 + 三阶段迁移 |
-| [22-性能优化](../research/22-performance-optimization.md) | 行级虚拟化 + 文件树虚拟化 + 启动优化 + 内存泄漏检测 |
-| [23-开发路线图](../research/23-development-roadmap.md) | 7 阶段（A-G）+ 6 里程碑 + 关键路径 A→B→F |
+| 文档                                                                   | 内容                                                                          |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [16-架构演进](../research/16-architecture-evolution.md)                | 当前/目标架构图 + RuntimeAdapter 五步演进（能力协商/Trace/多会话/后台/Pause） |
+| [17-Capability Registry](../research/17-capability-registry-design.md) | 统一能力注册表（10 种 CapabilityKind + 信任等级 + 权限声明）                  |
+| [18-后台任务](../research/18-background-task-design.md)                | Task→Run→Step→Event→Checkpoint 事件源架构 + 9 态状态机                        |
+| [19-模型路由](../research/19-model-router-design.md)                   | 5 种路由策略 + 预算控制 + Fallback 链 + 成本估算                              |
+| [20-上下文编译](../research/20-context-compiler-design.md)             | 六层上下文模型 + Repo Map + 记忆系统 + 编译管线                               |
+| [21-权限与沙箱](../research/21-permission-sandbox-design.md)           | 8 维权限 + 5 级作用域 + 审计追踪 + 三阶段迁移                                 |
+| [22-性能优化](../research/22-performance-optimization.md)              | 行级虚拟化 + 文件树虚拟化 + 启动优化 + 内存泄漏检测                           |
+| [23-开发路线图](../research/23-development-roadmap.md)                 | 7 阶段（A-G）+ 6 里程碑 + 关键路径 A→B→F                                      |
 
 ---
 
@@ -26,6 +144,7 @@
 四线并行研究 Goose / OpenHands / Agent Trace / assistant-ui，综合提取可操作建议。
 
 **关键发现：**
+
 - **Goose**：oi-kit 状态机 + Operation 组合模式；工具审批作为独立 Operation；MCP 白名单安全模型
 - **OpenHands**：11 态执行状态机；LLM 事件 vs 内部事件分离；Append-only EventLog；Pause/Resume API
 - **Agent Trace**（OTel + Langfuse + Phoenix）：10 种 SpanKind（含 Minds 特有的 Approval）；SQLite 存储；瀑布时间线 UI
@@ -42,6 +161,7 @@
 四线并行审计：项目结构 / Rust crate / 前端功能 / 文档设计。输出完整审计报告。
 
 **关键发现：**
+
 - 代码质量异常优秀：零 `any`、零 TODO、~536 Rust 测试 + 51 TS 测试、IPC 100% 防御性校验
 - 架构干净：分层正确、依赖方向正确、安全模型严密
 - 最大缺口：Agent Trace（无结构化执行追踪）、响应式布局（设计 4 断点 vs 代码 8 处 @media）、后台任务（生命周期绑定对话窗口）
@@ -57,14 +177,14 @@
 
 从 ui-moments 再吸收六个交互配方，改写到 Minds motion token：
 
-| 组件              | 集成位置                         | 说明                                   |
-| ----------------- | -------------------------------- | -------------------------------------- |
-| Ink Switch        | `packages/ui/.../switch.tsx`     | 开关升级：墨水扩散 + knob 挤压 + 溅射  |
-| Paper Plane Send  | `features/conversation/composer` | 发送按钮：纸飞机飞出 + 标签切换       |
-| Hold to Confirm   | `packages/ui` 新组件             | 长按确认按钮（暂未找到合适集成点）     |
-| Download Ring     | `features/setup/setup-wizard`    | 替换引擎下载进度条                     |
-| Breath Orb        | `features/conversation/conversation-view` | 替换三点加载指示器         |
-| Tide Progress     | `packages/ui` 新组件             | Canvas 水波容积进度（待集成）          |
+| 组件             | 集成位置                                  | 说明                                  |
+| ---------------- | ----------------------------------------- | ------------------------------------- |
+| Ink Switch       | `packages/ui/.../switch.tsx`              | 开关升级：墨水扩散 + knob 挤压 + 溅射 |
+| Paper Plane Send | `features/conversation/composer`          | 发送按钮：纸飞机飞出 + 标签切换       |
+| Hold to Confirm  | `packages/ui` 新组件                      | 长按确认按钮（暂未找到合适集成点）    |
+| Download Ring    | `features/setup/setup-wizard`             | 替换引擎下载进度条                    |
+| Breath Orb       | `features/conversation/conversation-view` | 替换三点加载指示器                    |
+| Tide Progress    | `packages/ui` 新组件                      | Canvas 水波容积进度（待集成）         |
 
 新增文件：`hold-to-confirm.tsx`、`download-ring.tsx`、`breath-orb.tsx`、`tide-progress.tsx`、`send-animation.ts`。
 motion.css 增加约 200 行动效样式；所有组件 `prefers-reduced-motion` 降级。

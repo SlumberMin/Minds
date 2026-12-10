@@ -1,4 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+/**
+ * The mount point for context menus: `document.body`.
+ *
+ * A `position: fixed` element only escapes the document flow when no ancestor
+ * has a transform, filter or `backdrop-filter` — each of those makes the
+ * ancestor the containing block. The session rows carry `minds-enter`, whose
+ * `fill: both` leaves a finished `transform` behind, and the sidebar carries a
+ * `backdrop-filter`; a menu rendered inside them was positioned in *that
+ * element's* coordinates, so a row's menu opened hundreds of pixels below the
+ * click. Portaling to the body puts the menu back under the viewport, which is
+ * what its coordinates — and the viewport clamp — assume.
+ */
+const MenuPortalContext = createContext<HTMLElement | null>(null);
+
+/**
+ * Registers the portal target. The app root calls this once; everything below
+ * it can open context menus and they all land on the body.
+ */
+export function ContextMenuPortalProvider({ children }: { children: React.ReactNode }) {
+	const [host, setHost] = useState<HTMLElement | null>(null);
+	useEffect(() => {
+		setHost(document.body);
+	}, []);
+	return <MenuPortalContext.Provider value={host}>{children}</MenuPortalContext.Provider>;
+}
 
 /**
  * The shell's own right-click menu (issue #8).
@@ -60,7 +87,9 @@ export function useContextMenu() {
 		});
 	}, []);
 
-	const element = menu ? <ContextMenu menu={menu} onClose={close} /> : null;
+	const host = useContext(MenuPortalContext);
+	const element =
+		menu && host ? createPortal(<ContextMenu menu={menu} onClose={close} />, host) : null;
 	return { openAt, element };
 }
 

@@ -110,17 +110,17 @@ graph TB
 
 **当前架构的关键约束：**
 
-| 维度 | 现状 |
-|------|------|
-| 活跃会话 | 同一时刻只有一个 OMP 进程 |
-| RuntimeAdapter 实现 | 仅 OmpAdapter + SyntheticAdapter |
-| 事件存储 | 内存中，进程退出即丢失 |
-| 能力管理 | MCP/Skills/Agents/Hooks 各自独立，无统一注册 |
-| 后台任务 | 不支持，所有执行绑定到前台 UI |
-| 模型路由 | 由 OMP 进程内部控制，Minds 仅透传 |
-| 权限粒度 | 路径级审批（PathRuleSet），无能力级权限 |
-| Bridge 模块 | 26 个文件，约 68 个 Tauri 命令 |
-| Supervisor | 单进程管理：代数 + 退避 + 槽位 |
+| 维度                | 现状                                         |
+| ------------------- | -------------------------------------------- |
+| 活跃会话            | 同一时刻只有一个 OMP 进程                    |
+| RuntimeAdapter 实现 | 仅 OmpAdapter + SyntheticAdapter             |
+| 事件存储            | 内存中，进程退出即丢失                       |
+| 能力管理            | MCP/Skills/Agents/Hooks 各自独立，无统一注册 |
+| 后台任务            | 不支持，所有执行绑定到前台 UI                |
+| 模型路由            | 由 OMP 进程内部控制，Minds 仅透传            |
+| 权限粒度            | 路径级审批（PathRuleSet），无能力级权限      |
+| Bridge 模块         | 26 个文件，约 68 个 Tauri 命令               |
+| Supervisor          | 单进程管理：代数 + 退避 + 槽位               |
 
 ### 1.2 目标架构
 
@@ -226,13 +226,13 @@ graph LR
 
 各 Phase 的交付物与依赖关系：
 
-| Phase | 交付物 | 前置依赖 | 预计复杂度 |
-|-------|--------|----------|-----------|
-| 1 - Agent Trace | `crates/agent-trace` + `packages/agent-trace`，Adapter 发射 trace span，SQLite 存储 | 无（可独立开工） | 中 |
-| 2 - Capability Registry | `crates/capability-registry`，统一 MCP/Skills/Plugins/Hooks/Agents 注册，细粒度权限 | Phase 1（trace 记录权限决策） | 高 |
-| 3 - Task Center | `crates/task-center`，Task→Run→Step→Event→Checkpoint 模型，后台执行支持 | Phase 1 + 2（trace + 权限） | 高 |
-| 4 - Model Router | `crates/model-router`，provider/model/routing/fallback/budget；`crates/context-compiler` | Phase 2（能力注册提供模型元数据） | 中 |
-| 5 - 多会话并发 | SessionManager 扩展，Pause/Resume 协议，多 Adapter 并发 | Phase 1 + 3（trace + 后台任务） | 高 |
+| Phase                   | 交付物                                                                                   | 前置依赖                          | 预计复杂度 |
+| ----------------------- | ---------------------------------------------------------------------------------------- | --------------------------------- | ---------- |
+| 1 - Agent Trace         | `crates/agent-trace` + `packages/agent-trace`，Adapter 发射 trace span，SQLite 存储      | 无（可独立开工）                  | 中         |
+| 2 - Capability Registry | `crates/capability-registry`，统一 MCP/Skills/Plugins/Hooks/Agents 注册，细粒度权限      | Phase 1（trace 记录权限决策）     | 高         |
+| 3 - Task Center         | `crates/task-center`，Task→Run→Step→Event→Checkpoint 模型，后台执行支持                  | Phase 1 + 2（trace + 权限）       | 高         |
+| 4 - Model Router        | `crates/model-router`，provider/model/routing/fallback/budget；`crates/context-compiler` | Phase 2（能力注册提供模型元数据） | 中         |
+| 5 - 多会话并发          | SessionManager 扩展，Pause/Resume 协议，多 Adapter 并发                                  | Phase 1 + 3（trace + 后台任务）   | 高         |
 
 ---
 
@@ -253,12 +253,14 @@ pub trait RuntimeAdapter: Send {
 ```
 
 配套组件：
+
 - **Supervisor**：单进程管理，`GenerationCounter` 标记代数，`Backoff` 指数退避，`SessionSlots` 独占槽位
 - **EventPump**：16ms 批处理，可合并事件（文本 delta、工具输出 delta），背压通过 ack 机制调节间隔
 - **OmpAdapter**（`crates/runtime-omp`）：唯一的实际实现，走 `omp --mode rpc-ui` 协议
 - **SyntheticAdapter**（`crates/runtime-synthetic`）：测试用，不启动进程
 
 关键限制：
+
 1. 同一时刻只能有一个活跃 Adapter 实例
 2. Adapter 无法报告自身能力子集（Capabilities 在 Descriptor 中静态声明）
 3. 无 trace 集成，事件流不持久化
@@ -562,6 +564,7 @@ async fn trace_get_span(
 ```
 
 **迁移路径**：
+
 1. 新增 `TraceSink` trait 和 `NoopTraceSink`（零影响）
 2. 在 `RuntimeAdapter` 上添加 `set_trace_sink` 和 `event_to_trace`（默认实现，零影响）
 3. 实现 `crates/agent-trace` 的 SQLite TraceSink
@@ -774,33 +777,28 @@ async fn submit_command_v2(
 // 新增 bridge 模块：apps/desktop/src/bridge/session-manager.ts
 
 export interface ActiveSessionDto {
-    sessionId: string;
-    adapterId: string;
-    phase: "stopped" | "running" | "restarting" | "failed";
-    uptime: number;
-    label: string | null;
+	sessionId: string;
+	adapterId: string;
+	phase: "stopped" | "running" | "restarting" | "failed";
+	uptime: number;
+	label: string | null;
 }
 
 export function listActiveSessions(): Promise<ActiveSessionDto[]> {
-    return invoke("sessions_list_active");
+	return invoke("sessions_list_active");
 }
 
-export function spawnSession(
-    sessionId: string,
-    runtimeKind?: string,
-): Promise<void> {
-    return invoke("sessions_spawn", { sessionId, runtimeKind });
+export function spawnSession(sessionId: string, runtimeKind?: string): Promise<void> {
+	return invoke("sessions_spawn", { sessionId, runtimeKind });
 }
 
-export function stopSession(
-    sessionId: string,
-    force?: boolean,
-): Promise<void> {
-    return invoke("sessions_stop", { sessionId, force });
+export function stopSession(sessionId: string, force?: boolean): Promise<void> {
+	return invoke("sessions_stop", { sessionId, force });
 }
 ```
 
 **迁移路径**：
+
 1. 新增 `SessionManager` 和 `SupervisorHandle`（新代码，不影响现有逻辑）
 2. 新增 Tauri 命令（`sessions_*` 前缀）
 3. 前端添加 session-manager bridge
@@ -985,6 +983,7 @@ async fn task_cancel(
 ```
 
 **迁移路径**：
+
 1. `ExecutionMode` 和 `set_execution_mode` 添加到 trait（默认返回 Unsupported，零影响）
 2. OmpAdapter 实现后台模式（OMP 本身支持无 TTY 运行）
 3. 实现 `crates/task-center`
@@ -1095,6 +1094,7 @@ async fn session_resume(
 ```
 
 **迁移路径**：
+
 1. 新增 `PauseResult`/`ResumeResult` 类型和 trait 方法（默认实现，零影响）
 2. Supervisor 添加 `Paused` phase
 3. OmpAdapter 实现暂停/恢复（通过 OMP 的信号机制或协议扩展）
@@ -1210,13 +1210,13 @@ graph LR
     style E fill:#96a,stroke:#333,color:#fff
 ```
 
-| 优先级 | 变更 | 独立可施工 | 风险 | 预估工作量 |
-|--------|------|-----------|------|-----------|
-| P0 | 能力协商 | 是 | 低（纯添加，默认实现） | 2-3 天 |
-| P0 | Trace 集成 | 是 | 中（需 SQLite schema 设计） | 5-7 天 |
-| P1 | 多并发会话 | 是 | 高（并发安全、资源管理） | 7-10 天 |
-| P2 | 后台执行 | 需 P0 + P1 | 中（依赖 trace + 会话管理） | 5-7 天 |
-| P2 | 暂停/恢复 | 需 P1 | 中（协议设计需与 OMP 对齐） | 3-5 天 |
+| 优先级 | 变更       | 独立可施工 | 风险                        | 预估工作量 |
+| ------ | ---------- | ---------- | --------------------------- | ---------- |
+| P0     | 能力协商   | 是         | 低（纯添加，默认实现）      | 2-3 天     |
+| P0     | Trace 集成 | 是         | 中（需 SQLite schema 设计） | 5-7 天     |
+| P1     | 多并发会话 | 是         | 高（并发安全、资源管理）    | 7-10 天    |
+| P2     | 后台执行   | 需 P0 + P1 | 中（依赖 trace + 会话管理） | 5-7 天     |
+| P2     | 暂停/恢复  | 需 P1      | 中（协议设计需与 OMP 对齐） | 3-5 天     |
 
 ### 2.11 不变量与约束
 
@@ -1233,20 +1233,20 @@ graph LR
 
 每个变更的测试要求：
 
-| 变更 | 单元测试 | 集成测试 | 迁移测试 |
-|------|---------|---------|---------|
-| 能力协商 | NegotiatedCapabilities 序列化、supports() 逻辑 | OmpAdapter 报告真实能力 | 现有测试全部通过 |
-| Trace 集成 | TraceSpan 转换逻辑、NoopTraceSink | SQLite 读写、EventPump trace 输出 | 无 trace sink 时行为不变 |
-| 多并发会话 | SessionManager CRUD、并发安全 | 两个 OMP 进程并行运行 | 单会话命令继续工作 |
-| 后台执行 | ExecutionMode 切换、TaskCenter 状态机 | 后台任务完成回调 | 前台模式行为不变 |
-| 暂停/恢复 | PauseResult/ResumeResult、phase 转换 | OMP 暂停/恢复实际效果 | 不支持暂停的 Adapter 返回默认值 |
+| 变更       | 单元测试                                       | 集成测试                          | 迁移测试                        |
+| ---------- | ---------------------------------------------- | --------------------------------- | ------------------------------- |
+| 能力协商   | NegotiatedCapabilities 序列化、supports() 逻辑 | OmpAdapter 报告真实能力           | 现有测试全部通过                |
+| Trace 集成 | TraceSpan 转换逻辑、NoopTraceSink              | SQLite 读写、EventPump trace 输出 | 无 trace sink 时行为不变        |
+| 多并发会话 | SessionManager CRUD、并发安全                  | 两个 OMP 进程并行运行             | 单会话命令继续工作              |
+| 后台执行   | ExecutionMode 切换、TaskCenter 状态机          | 后台任务完成回调                  | 前台模式行为不变                |
+| 暂停/恢复  | PauseResult/ResumeResult、phase 转换           | OMP 暂停/恢复实际效果             | 不支持暂停的 Adapter 返回默认值 |
 
 ### 2.13 风险与缓解
 
-| 风险 | 影响 | 缓解措施 |
-|------|------|---------|
-| OMP 不支持后台模式 | 变更 4 无法完全实施 | 通过 `supports_background()` 检测，降级为前台模式 |
-| 多会话内存压力 | 系统资源耗尽 | `SessionManagerConfig.max_concurrent_sessions` 硬限制 |
-| Trace 数据增长 | SQLite 文件过大 | 自动清理策略：保留 N 天，超出的归档或压缩 |
-| 暂停/恢复与 OMP 协议不兼容 | 变更 5 受阻 | 先调研 OMP 的信号机制；不兼容则仅支持 "逻辑暂停"（停止发送新命令） |
-| 并发 Adapter 的事件路由混乱 | UI 显示错乱 | 每个 Session 有独立的 EventPump 和事件通道，通过 session_id 隔离 |
+| 风险                        | 影响                | 缓解措施                                                           |
+| --------------------------- | ------------------- | ------------------------------------------------------------------ |
+| OMP 不支持后台模式          | 变更 4 无法完全实施 | 通过 `supports_background()` 检测，降级为前台模式                  |
+| 多会话内存压力              | 系统资源耗尽        | `SessionManagerConfig.max_concurrent_sessions` 硬限制              |
+| Trace 数据增长              | SQLite 文件过大     | 自动清理策略：保留 N 天，超出的归档或压缩                          |
+| 暂停/恢复与 OMP 协议不兼容  | 变更 5 受阻         | 先调研 OMP 的信号机制；不兼容则仅支持 "逻辑暂停"（停止发送新命令） |
+| 并发 Adapter 的事件路由混乱 | UI 显示错乱         | 每个 Session 有独立的 EventPump 和事件通道，通过 session_id 隔离   |

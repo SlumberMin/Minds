@@ -74,8 +74,7 @@ fn unstage_keeps_the_worktree_edit() {
     minds_git::unstage(&root, &["a.txt".to_string()]).expect("unstage");
     let state = minds_git::status(&root).expect("status");
     assert!(!state.changes[0].staged, "index back to HEAD");
-    let text =
-        std::fs::read_to_string(Path::new(&root).join("a.txt")).expect("read worktree file");
+    let text = std::fs::read_to_string(Path::new(&root).join("a.txt")).expect("read worktree file");
     assert_eq!(text, "changed\n", "worktree edit untouched");
 }
 
@@ -113,15 +112,27 @@ fn discard_restores_tracked_files_and_refuses_untracked_ones() {
 fn switching_branches_requires_a_clean_tree() {
     let root = scratch_repo("switch");
     let git = |args: &[&str]| {
-        Command::new("git").arg("-C").arg(&root).args(args).output().expect("git");
+        Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .expect("git");
     };
     git(&["branch", "feature"]);
-    assert!(minds_git::branches(&root).expect("branches").contains(&"feature".to_string()));
+    assert!(
+        minds_git::branches(&root)
+            .expect("branches")
+            .contains(&"feature".to_string())
+    );
     std::fs::write(root.join("a.txt"), "dirty\n").expect("edit");
     assert!(minds_git::switch_branch(&root, "feature").is_err());
     minds_git::discard(&root, &["a.txt".to_string()]).expect("discard");
     minds_git::switch_branch(&root, "feature").expect("switch");
-    assert_eq!(minds_git::status(&root).expect("status").branch.as_deref(), Some("feature"));
+    assert_eq!(
+        minds_git::status(&root).expect("status").branch.as_deref(),
+        Some("feature")
+    );
     assert!(minds_git::switch_branch(&root, "--orphan").is_err());
     let _ = std::fs::remove_dir_all(&root);
 }

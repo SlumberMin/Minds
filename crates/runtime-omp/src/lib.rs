@@ -873,6 +873,13 @@ fn translate_agent_event(
                 .events
         }
         other => {
+            // Intentionally dropped: OMP sends many lifecycle frames
+            // (AgentStart/End, TurnStart/End, MessageEnd, AutoCompaction*,
+            // CacheWarming*, …) the adapter has nothing UI-visible to do with.
+            // A Warning notice here would spam the transcript with the same
+            // five discriminants every session — which is exactly what the user
+            // saw at 22:17. A new event type that *should* drive the UI gets a
+            // new `match` arm; silence is the safe default, not a bug.
             let _ = other;
             Vec::new()
         }

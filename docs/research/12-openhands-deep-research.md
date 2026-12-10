@@ -10,25 +10,26 @@ OpenHands 是一个开源 AI Agent 平台，由 All Hands AI 维护。项目经�
 
 ### 1.1 仓库结构
 
-| 仓库 | 职责 | 技术栈 |
-|---|---|---|
-| **OpenHands/OpenHands** (Agent Canvas) | 前端 Web 应用 | TypeScript, React, Zustand, TanStack Query |
-| **OpenHands/software-agent-sdk** | 后端 SDK（4 个子包） | Python, Pydantic, FastAPI, WebSocket |
-| **OpenHands/openhands-typescript-client** | TypeScript 客户端库 | TypeScript |
-| **OpenHands/automation** | 定时/事件触发自动化 | 独立服务 |
+| 仓库                                      | 职责                 | 技术栈                                     |
+| ----------------------------------------- | -------------------- | ------------------------------------------ |
+| **OpenHands/OpenHands** (Agent Canvas)    | 前端 Web 应用        | TypeScript, React, Zustand, TanStack Query |
+| **OpenHands/software-agent-sdk**          | 后端 SDK（4 个子包） | Python, Pydantic, FastAPI, WebSocket       |
+| **OpenHands/openhands-typescript-client** | TypeScript 客户端库  | TypeScript                                 |
+| **OpenHands/automation**                  | 定时/事件触发自动化  | 独立服务                                   |
 
 ### 1.2 SDK 四包架构
 
 software-agent-sdk 内含四个 Python 包：
 
-| 包 | 职责 |
-|---|---|
-| `openhands.sdk` | 核心：Agent、Conversation、Event、LLM、Tool 抽象 |
-| `openhands.tools` | 预置工具（Terminal、FileEditor 等） |
-| `openhands.workspace` | 执行环境抽象（Local / Docker / Remote） |
-| `openhands.agent_server` | 服务端：FastAPI + WebSocket，OpenAI 兼容 API |
+| 包                       | 职责                                             |
+| ------------------------ | ------------------------------------------------ |
+| `openhands.sdk`          | 核心：Agent、Conversation、Event、LLM、Tool 抽象 |
+| `openhands.tools`        | 预置工具（Terminal、FileEditor 等）              |
+| `openhands.workspace`    | 执行环境抽象（Local / Docker / Remote）          |
+| `openhands.agent_server` | 服务端：FastAPI + WebSocket，OpenAI 兼容 API     |
 
 两种部署模式：
+
 - **Local**：SDK + tools，单进程，直接在本机执行
 - **Production**：全部 4 包，Docker 沙箱隔离，Agent Server 提供远程 API
 
@@ -76,6 +77,7 @@ Event (Pydantic BaseModel, 不可变)
 ### 2.3 EventLog
 
 EventLog 是事件的追加式存储，提供高效查询：
+
 - 按类型过滤（如"所有 ActionEvent"）
 - 按 source 过滤
 - 按 LLM 可见性过滤
@@ -96,6 +98,7 @@ Conversation(agent, workspace, ...)
 ### 3.2 ConversationState
 
 Pydantic 模型，包含：
+
 - **EventLog**：完整事件历史
 - **execution_status**：当前执行状态
 - **agent_config**：Agent 配置（LLM、tools、MCP）
@@ -132,6 +135,7 @@ AgentState 枚举：
 ### 3.5 持久化
 
 目录结构：
+
 ```
 conversations/
   <conversation-id>/
@@ -143,6 +147,7 @@ conversations/
 ```
 
 设计要点：
+
 - 事件增量追加（一事件一文件），不需要重写整个历史
 - base_state 每次变更覆盖写入（原子性）
 - 恢复时事件可惰性加载
@@ -160,6 +165,7 @@ BaseWorkspace (抽象基类)
 ```
 
 核心操作：
+
 - `execute_command()` → `CommandResult(stdout, stderr, exit_code, timeout, duration)`
 - `file_upload()` / `file_download()` → `FileOperationResult`
 - Context manager（`__enter__` / `__exit__`）管理生命周期
@@ -172,18 +178,19 @@ OpenHands 的 Workspace 抽象主要解决"同一 Agent 在本地开发和生产
 
 ### 5.1 技术栈
 
-| 层 | 技术 |
-|---|---|
-| 框架 | React + TypeScript |
-| 状态管理 | Zustand（29 个 store） |
-| 数据获取 | TanStack Query + Service 层抽象 |
+| 层       | 技术                             |
+| -------- | -------------------------------- |
+| 框架     | React + TypeScript               |
+| 状态管理 | Zustand（29 个 store）           |
+| 数据获取 | TanStack Query + Service 层抽象  |
 | 实时通信 | WebSocket（Agent Server → 前端） |
-| REST API | 会话 CRUD |
-| 构建 | Vite |
+| REST API | 会话 CRUD                        |
+| 构建     | Vite                             |
 
 ### 5.2 Store 结构
 
 关键 store：
+
 - `conversation-store`：会话 UI 状态（标签页、模式、面板可见性、待发消息）
 - `conversation-state-store`：按 conversation ID 隔离的 ExecutionStatus
 - `event-message-store`：已提交事件 ID 追踪
@@ -196,6 +203,7 @@ OpenHands 的 Workspace 抽象主要解决"同一 Agent 在本地开发和生产
 ### 5.3 API 服务层
 
 76 个 API 文件，按功能域组织：
+
 - `conversation-service/`：会话 CRUD + 消息发送
 - `event-service/`：事件查询
 - `runtime-service/`：运行时管理
@@ -208,6 +216,7 @@ OpenHands 的 Workspace 抽象主要解决"同一 Agent 在本地开发和生产
 ### 5.4 前端边界
 
 Agent Canvas 明确**不负责**：
+
 - 执行 Agent（交给 Agent Server）
 - 管理沙箱（交给 Workspace）
 - 存储凭证（交给后端）
@@ -221,6 +230,7 @@ Agent Canvas 明确**不负责**：
 基于 OpenTelemetry (OTEL)，支持任意 OTLP 兼容后端（Laminar、MLflow、Honeycomb、Jaeger 等）。
 
 自动追踪：
+
 - `agent.step`：Agent 每步执行
 - `tool.execute`：工具调用（含输入/输出）
 - `llm.completion`：LLM API 调用
@@ -246,6 +256,7 @@ conversation (root span, session_id = conversation UUID)
 ### 6.3 自动属性
 
 每个 span 自动附加：
+
 - `conversation_id`：会话 UUID
 - `tool_name`：工具名称
 - `action.kind`：动作类型
@@ -254,6 +265,7 @@ conversation (root span, session_id = conversation UUID)
 ### 6.4 配置方式
 
 零代码启用——设置环境变量即自动开启追踪：
+
 - `LMNR_PROJECT_API_KEY`：Laminar（AI 专用可观测平台）
 - `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`：通用 OTLP 后端
 
@@ -262,6 +274,7 @@ conversation (root span, session_id = conversation UUID)
 ## 7. 自动化（Automation）
 
 独立服务，支持：
+
 - **定时触发**：cron 表达式调度 Agent 执行
 - **事件触发**：特定事件（如 GitHub webhook）触发 Agent
 - 每个自动化任务关联一个 Agent 配置和工作区
@@ -270,38 +283,38 @@ conversation (root span, session_id = conversation UUID)
 
 ### 8.1 高优先级可吸收（P0-P1）
 
-| 机制 | 来源 | Minds 落点 | 优先级 |
-|---|---|---|---|
-| **事件类型层次** | SDK Event 系统 | `packages/core/events/` 或 `crates/runtime/` | **P0** |
-| **LLM 可见 vs 内部事件分离** | LLMConvertibleEvent 设计 | 事件入 LLM 上下文前的过滤层 | **P0** |
-| **Source 与 Role 分离** | Event.source vs LLM role | 适配器层映射 | **P0** |
-| **追加式 EventLog** | ConversationState + EventLog | 会话持久化与审计 | **P1** |
-| **执行状态机** | AgentState 枚举 | `crates/runtime/` 状态管理 | **P0** |
-| **暂停/恢复机制** | conversation.pause() / run() | 长任务管理 | **P1** |
-| **按 conversation ID 隔离的前端状态** | conversation-state-store | Zustand store 设计 | **P1** |
-| **OTEL 自动追踪** | Observability 系统 | `crates/tracing/` | **P1** |
-| **Trace 层次结构** | conversation → run → step → tool/llm | 工具调用记录与回放 | **P1** |
+| 机制                                  | 来源                                 | Minds 落点                                   | 优先级 |
+| ------------------------------------- | ------------------------------------ | -------------------------------------------- | ------ |
+| **事件类型层次**                      | SDK Event 系统                       | `packages/core/events/` 或 `crates/runtime/` | **P0** |
+| **LLM 可见 vs 内部事件分离**          | LLMConvertibleEvent 设计             | 事件入 LLM 上下文前的过滤层                  | **P0** |
+| **Source 与 Role 分离**               | Event.source vs LLM role             | 适配器层映射                                 | **P0** |
+| **追加式 EventLog**                   | ConversationState + EventLog         | 会话持久化与审计                             | **P1** |
+| **执行状态机**                        | AgentState 枚举                      | `crates/runtime/` 状态管理                   | **P0** |
+| **暂停/恢复机制**                     | conversation.pause() / run()         | 长任务管理                                   | **P1** |
+| **按 conversation ID 隔离的前端状态** | conversation-state-store             | Zustand store 设计                           | **P1** |
+| **OTEL 自动追踪**                     | Observability 系统                   | `crates/tracing/`                            | **P1** |
+| **Trace 层次结构**                    | conversation → run → step → tool/llm | 工具调用记录与回放                           | **P1** |
 
 ### 8.2 中优先级可吸收（P2）
 
-| 机制 | 来源 | Minds 落点 | 优先级 |
-|---|---|---|---|
-| **持久化目录结构** | base_state.json + events/ | 会话存储方案 | **P2** |
-| **自动持久化（`__setattr__` 触发）** | ConversationState | Rust 侧可用 property setter 或 watcher | **P2** |
-| **Condenser（上下文压缩）** | CondensationRequest/Summary | 与 OMP compaction 协同 | **P2** |
-| **AgentErrorEvent vs ConversationErrorEvent** | 错误分层 | 错误处理策略 | **P2** |
-| **Service 层抽象** | api/ 目录结构 | bridge/ 或 packages/ 的 API 组织 | **P2** |
+| 机制                                          | 来源                        | Minds 落点                             | 优先级 |
+| --------------------------------------------- | --------------------------- | -------------------------------------- | ------ |
+| **持久化目录结构**                            | base_state.json + events/   | 会话存储方案                           | **P2** |
+| **自动持久化（`__setattr__` 触发）**          | ConversationState           | Rust 侧可用 property setter 或 watcher | **P2** |
+| **Condenser（上下文压缩）**                   | CondensationRequest/Summary | 与 OMP compaction 协同                 | **P2** |
+| **AgentErrorEvent vs ConversationErrorEvent** | 错误分层                    | 错误处理策略                           | **P2** |
+| **Service 层抽象**                            | api/ 目录结构               | bridge/ 或 packages/ 的 API 组织       | **P2** |
 
 ### 8.3 不适合直接移植
 
-| 机制 | 原因 |
-|---|---|
-| **Docker Workspace** | Minds 通过 OMP 官方二进制运行，不需要自建沙箱 |
-| **Agent Server（FastAPI）** | Minds 是桌面应用，Rust 侧直接管理 runtime 进程 |
-| **WebSocket 实时推送** | Minds 用 Tauri IPC（命令 + 事件），不走网络协议 |
-| **Python Pydantic 模型** | Minds 后端是 Rust，需要重新实现类型系统 |
-| **TanStack Query** | Minds 的数据获取模式不同（本地 IPC，非远程 API） |
-| **多用户/多租户** | Minds 是单用户桌面应用 |
+| 机制                        | 原因                                             |
+| --------------------------- | ------------------------------------------------ |
+| **Docker Workspace**        | Minds 通过 OMP 官方二进制运行，不需要自建沙箱    |
+| **Agent Server（FastAPI）** | Minds 是桌面应用，Rust 侧直接管理 runtime 进程   |
+| **WebSocket 实时推送**      | Minds 用 Tauri IPC（命令 + 事件），不走网络协议  |
+| **Python Pydantic 模型**    | Minds 后端是 Rust，需要重新实现类型系统          |
+| **TanStack Query**          | Minds 的数据获取模式不同（本地 IPC，非远程 API） |
+| **多用户/多租户**           | Minds 是单用户桌面应用                           |
 
 ## 9. 重点深入：事件模型设计
 
@@ -390,21 +403,22 @@ OMP Runtime (RPC frames)
 ### 10.3 后台任务
 
 OpenHands 的 Automation 服务提供定时/事件触发的 Agent 执行。Minds 目前不需要完整的自动化服务，但应考虑：
+
 - 允许 Agent 在后台继续执行（用户切换到其他会话）
 - 后台任务的资源限制（CPU、内存、token 预算）
 - 任务完成通知（系统通知 / 声音 / 角标）
 
 ## 11. 与 Goose 研究的对照
 
-| 维度 | Goose (oi-kit) | OpenHands | Minds 选择 |
-|---|---|---|---|
-| 事件模型 | Operation trait + 状态机转换 | Pydantic Event 层次 | 借鉴 OH 的 LLM 可见/内部分层 |
-| 状态管理 | Rust 状态机（编译期保证） | Python 运行时状态 | Rust 实现，借鉴 OH 状态机设计 |
-| 持久化 | 无内建（依赖外部） | 内建 EventLog + base_state | 采用 OH 的追加式 EventLog |
-| 可观测性 | 无内建 | OpenTelemetry 全链路 | 采用 OH 的 OTEL 方案 |
-| 暂停/恢复 | 审批等待（状态机内建） | 显式 pause()/run() API | 结合两者：内建状态机 + 显式 API |
-| 前端 | Electron 薄客户端 | React + WebSocket | Tauri + IPC（更接近 Goose 的薄客户端思路） |
-| 沙箱 | 无（直接执行） | Docker 隔离 | OMP 提供，不需要自建 |
+| 维度      | Goose (oi-kit)               | OpenHands                  | Minds 选择                                 |
+| --------- | ---------------------------- | -------------------------- | ------------------------------------------ |
+| 事件模型  | Operation trait + 状态机转换 | Pydantic Event 层次        | 借鉴 OH 的 LLM 可见/内部分层               |
+| 状态管理  | Rust 状态机（编译期保证）    | Python 运行时状态          | Rust 实现，借鉴 OH 状态机设计              |
+| 持久化    | 无内建（依赖外部）           | 内建 EventLog + base_state | 采用 OH 的追加式 EventLog                  |
+| 可观测性  | 无内建                       | OpenTelemetry 全链路       | 采用 OH 的 OTEL 方案                       |
+| 暂停/恢复 | 审批等待（状态机内建）       | 显式 pause()/run() API     | 结合两者：内建状态机 + 显式 API            |
+| 前端      | Electron 薄客户端            | React + WebSocket          | Tauri + IPC（更接近 Goose 的薄客户端思路） |
+| 沙箱      | 无（直接执行）               | Docker 隔离                | OMP 提供，不需要自建                       |
 
 ## 12. 总结与建议
 
@@ -420,12 +434,12 @@ OpenHands 的 Automation 服务提供定时/事件触发的 Agent 执行。Minds
 
 ### 12.2 优先级路线图
 
-| 阶段 | 吸收内容 |
-|---|---|
-| Phase 1 | 事件类型定义、执行状态机、EventLog 基础 |
+| 阶段    | 吸收内容                                      |
+| ------- | --------------------------------------------- |
+| Phase 1 | 事件类型定义、执行状态机、EventLog 基础       |
 | Phase 2 | 暂停/恢复、按会话隔离的前端状态、OTEL tracing |
-| Phase 3 | 持久化（EventLog 存储方案）、Condenser 集成 |
-| Phase 4 | 自动化（后台任务调度） |
+| Phase 3 | 持久化（EventLog 存储方案）、Condenser 集成   |
+| Phase 4 | 自动化（后台任务调度）                        |
 
 ### 12.3 不吸收
 

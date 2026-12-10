@@ -17,17 +17,17 @@ Goose 是 Block (Square) 旗下的开源 AI Agent 项目，现归属 Linux Found
 
 ### 2.1 技术栈
 
-| 层 | 技术 |
-|---|---|
-| Agent Runtime | Rust（oi-kit-agent 状态机 + Operation 组合） |
-| MCP 协议 | `rmcp` v3.9.0（Rust MCP SDK，支持 stdio / streamable HTTP / UDS） |
-| Model Providers | oi-kit-providers（85+ provider，含本地 llama.cpp 推理） |
-| Desktop App | **Electron 45** + React 19 + TypeScript 6 + Vite 8 + Tailwind 4 |
-| UI 组件 | Radix UI + shadcn/ui 风格（CVA + tailwind-merge） |
-| 前后端通信 | **ACP (Agent Client Protocol)** — goose binary 作为子进程，Desktop 通过 ACP 与之通信 |
-| 包管理 | Rust workspace (Cargo) + pnpm workspace (UI) |
-| i18n | react-intl + formatjs |
-| 测试 | vitest (单元/集成) + Playwright (E2E) |
+| 层              | 技术                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------ |
+| Agent Runtime   | Rust（oi-kit-agent 状态机 + Operation 组合）                                         |
+| MCP 协议        | `rmcp` v3.9.0（Rust MCP SDK，支持 stdio / streamable HTTP / UDS）                    |
+| Model Providers | oi-kit-providers（85+ provider，含本地 llama.cpp 推理）                              |
+| Desktop App     | **Electron 45** + React 19 + TypeScript 6 + Vite 8 + Tailwind 4                      |
+| UI 组件         | Radix UI + shadcn/ui 风格（CVA + tailwind-merge）                                    |
+| 前后端通信      | **ACP (Agent Client Protocol)** — goose binary 作为子进程，Desktop 通过 ACP 与之通信 |
+| 包管理          | Rust workspace (Cargo) + pnpm workspace (UI)                                         |
+| i18n            | react-intl + formatjs                                                                |
+| 测试            | vitest (单元/集成) + Playwright (E2E)                                                |
 
 ### 2.2 顶层目录结构
 
@@ -69,6 +69,7 @@ buzz/                   # 社区自动化（GitHub issue → Nostr 频道）
 ```
 
 Desktop 本身是一个**薄客户端**：
+
 - 启动 goose binary 作为子进程
 - 通过 `@agentclientprotocol/sdk` 与之通信
 - 所有 agent 逻辑（推理、工具执行、MCP、审批）都在 Rust 进程中
@@ -93,12 +94,14 @@ pub struct StateMachine<'a, S, E = ConversationEffect> {
 ```
 
 运行循环：
+
 1. `run()` 加载 session → 调用 `step()` → 得到 `StepResult`（包含 effects）
 2. 通过 `EffectHandler::apply_effects()` 持久化 effects
 3. 根据 `RunStatus` 决定继续、yield（等待外部输入）、或取消
 4. 取消时有完整的 `finalize()` 流程：向未完成的 tool call 写入 "interrupted" 响应
 
 关键类型参数：
+
 - `S: MachineSession` — 会话（包含 Conversation）
 - `E: MachineEffect` — 效果类型（默认 `ConversationEffect`：AppendMessage / ReplaceConversation / PatchToolRequestMeta 等）
 
@@ -123,6 +126,7 @@ pub trait Operation<S, E> {
 ```
 
 返回值：
+
 - `NotApplicable` — 跳过此 Operation
 - `Applied(StepResult)` — 产生了效果，包含 `RunStatus`:
   - `Continuing` — 继续循环
@@ -131,21 +135,21 @@ pub trait Operation<S, E> {
 
 ### 3.3 内置 Operations
 
-| Operation | 文件 | 职责 |
-|---|---|---|
-| `ToolOperation` | `tool.rs` | 广告工具给 LLM、执行 pending 的 tool calls |
-| `ToolApprovalOperation` | `tool_approval.rs` | 工具审批拦截（Allow/Deny/Ask） |
-| `SubagentOperation` | `subagent.rs` | 子 Agent 启动、监控、结果收集 |
-| `Inference` (trait) | `inference.rs` | 调用 LLM provider |
-| `MaxTurnsOperation` | `max_turns.rs` | 限制最大轮次 |
-| `EmptyResponseOperation` | `empty_response.rs` | 处理 LLM 空响应 |
-| `ExitOnError` | `exit_on_error.rs` | 错误时退出 |
-| `FinalOutput` | `final_output.rs` | 提取最终输出 |
-| `SteerOperation` | `steer.rs` | 用户引导/干预 |
-| `SlashCommand` | `slash_command.rs` | 斜杠命令处理 |
-| `Compaction` | `compaction/` | 上下文压缩 |
-| `ToolVisibility` | `tool_visibility.rs` | 控制工具可见性 |
-| `UnhandledToolCalls` | `unhandled_tool_calls.rs` | 处理未匹配的工具调用 |
+| Operation                | 文件                      | 职责                                       |
+| ------------------------ | ------------------------- | ------------------------------------------ |
+| `ToolOperation`          | `tool.rs`                 | 广告工具给 LLM、执行 pending 的 tool calls |
+| `ToolApprovalOperation`  | `tool_approval.rs`        | 工具审批拦截（Allow/Deny/Ask）             |
+| `SubagentOperation`      | `subagent.rs`             | 子 Agent 启动、监控、结果收集              |
+| `Inference` (trait)      | `inference.rs`            | 调用 LLM provider                          |
+| `MaxTurnsOperation`      | `max_turns.rs`            | 限制最大轮次                               |
+| `EmptyResponseOperation` | `empty_response.rs`       | 处理 LLM 空响应                            |
+| `ExitOnError`            | `exit_on_error.rs`        | 错误时退出                                 |
+| `FinalOutput`            | `final_output.rs`         | 提取最终输出                               |
+| `SteerOperation`         | `steer.rs`                | 用户引导/干预                              |
+| `SlashCommand`           | `slash_command.rs`        | 斜杠命令处理                               |
+| `Compaction`             | `compaction/`             | 上下文压缩                                 |
+| `ToolVisibility`         | `tool_visibility.rs`      | 控制工具可见性                             |
+| `UnhandledToolCalls`     | `unhandled_tool_calls.rs` | 处理未匹配的工具调用                       |
 
 **优先级：P0** — 这套 Operation 组合模式是 Goose 最核心的设计。Minds 目前的 Runtime Adapter 是 trait-based 的，但缺少这种可组合的 Operation 管道。建议参考。
 
@@ -184,6 +188,7 @@ pub enum ExtensionConfig {
 ```
 
 关键设计点：
+
 - **环境变量安全**：`Envs` 有 31 个黑名单变量（PATH, LD_PRELOAD, PYTHONPATH 等），防止通过 env 劫持
 - **Secret 解析**：`env_keys` 从 secret store（如 keyring）解析，不直接写在配置里
 - **变量替换**：`${VAR}` 和 `$VAR` 语法，支持在 cmd/uri/headers 中引用
@@ -192,6 +197,7 @@ pub enum ExtensionConfig {
 ### 4.2 内置 MCP 服务器 (goose-mcp)
 
 `crates/goose-mcp/` 提供多个 bundled MCP server：
+
 - `computer-controller` — 屏幕控制（截屏、点击、输入）
 - `document-tools` — PDF/DOCX/Spreadsheet 操作
 - `memory-server` — 持久化记忆
@@ -205,6 +211,7 @@ Feature flags 控制编译：`bundled-mcp = ["autovisualiser", "computer-control
 `oi-kit-agent/src/extension/registry.rs` — 管理已注册 extension 的生命周期。
 
 **对 Minds 的启示**：
+
 - Goose 的 extension 配置格式与 Minds 的 mcp.json 类似，但多了 `available_tools` 白名单和 `env_keys` secret 解析。
 - 环境变量黑名单是好主意，Minds 可以考虑。
 - Goose 用 `rmcp` 作为 MCP SDK，Minds 也应该用同一个库（已在 Cargo.toml 中）。
@@ -224,6 +231,7 @@ pub trait ToolProvider<S> {
 ```
 
 `ToolOperation` 聚合多个 `ToolProvider`：
+
 - 内置工具通过 `with_sync_tool::<T>()` / `with_async_tool::<T>()` 注册
 - 外部工具通过 `with_provider(Arc<dyn ToolProvider>)` 注册（MCP server 就是一个 ToolProvider）
 - 工具名必须全局唯一，重复注册会报错
@@ -382,6 +390,7 @@ pub enum AgentEvent {
 ## 11. ACP (Agent Client Protocol)
 
 Goose Desktop 通过 ACP 与 goose binary 通信。ACP 是一个基于 JSON-RPC 的协议：
+
 - 客户端（Desktop）发送 prompt、审批响应、取消命令
 - 服务端（goose binary）流式返回消息、工具活动、审批请求
 - 支持通过 `goose acp` 命令启动
@@ -390,17 +399,17 @@ Goose Desktop 通过 ACP 与 goose binary 通信。ACP 是一个基于 JSON-RPC 
 
 ## 12. 关键设计决策总结
 
-| 决策 | Goose 的做法 | Minds 的做法 | 差异分析 |
-|---|---|---|---|
-| Desktop 框架 | Electron + 子进程 ACP | Tauri 2 (Rust 原生) | Minds 更轻量，无需 IPC 间接层 |
-| Agent 架构 | 状态机 + Operation 组合 | Runtime Adapter trait | Goose 更灵活可组合 |
-| MCP SDK | rmcp (Rust) | 通过 OMP CLI 间接 | Minds 应直接用 rmcp |
-| 工具审批 | 独立 Operation，yield 状态机 | Path rules + hooks | Goose 更解耦 |
-| 子 Agent | Operation + Stream | 无 | Goose 有完整实现 |
-| 配置格式 | YAML/JSON extension config | mcp.json | 类似，Goose 多了白名单 |
-| Provider | 直连 85+ provider | 通过 OMP 间接 | 架构差异大 |
-| 上下文管理 | 独立 crate + compaction | 无 | Minds 需要此能力 |
-| 事件系统 | AgentEvent 枚举 | 无结构化追踪 | Minds 急需 |
+| 决策         | Goose 的做法                 | Minds 的做法          | 差异分析                      |
+| ------------ | ---------------------------- | --------------------- | ----------------------------- |
+| Desktop 框架 | Electron + 子进程 ACP        | Tauri 2 (Rust 原生)   | Minds 更轻量，无需 IPC 间接层 |
+| Agent 架构   | 状态机 + Operation 组合      | Runtime Adapter trait | Goose 更灵活可组合            |
+| MCP SDK      | rmcp (Rust)                  | 通过 OMP CLI 间接     | Minds 应直接用 rmcp           |
+| 工具审批     | 独立 Operation，yield 状态机 | Path rules + hooks    | Goose 更解耦                  |
+| 子 Agent     | Operation + Stream           | 无                    | Goose 有完整实现              |
+| 配置格式     | YAML/JSON extension config   | mcp.json              | 类似，Goose 多了白名单        |
+| Provider     | 直连 85+ provider            | 通过 OMP 间接         | 架构差异大                    |
+| 上下文管理   | 独立 crate + compaction      | 无                    | Minds 需要此能力              |
+| 事件系统     | AgentEvent 枚举              | 无结构化追踪          | Minds 急需                    |
 
 ## 13. 对 Minds 的建议（按优先级）
 
@@ -428,25 +437,25 @@ Goose Desktop 通过 ACP 与 goose binary 通信。ACP 是一个基于 JSON-RPC 
 
 ## 14. 不适用于 Minds 的部分
 
-| Goose 特性 | 不适用原因 |
-|---|---|
-| Electron 桌面框架 | Minds 用 Tauri 2，更轻量 |
-| ACP 协议层 | Tauri 直接在 Rust 侧运行，无需 IPC |
-| OMP 间接调用 | Goose 直连 provider，Minds 通过 OMP |
-| Python/Kotlin 绑定 | Minds 是纯 Rust + TypeScript |
-| Buzz 社区自动化 | 与 agent 核心无关 |
-| Custom Distros | Minds 不需要品牌定制分发 |
-| WASM 支持 | Minds 是桌面应用，不需要 WASM |
+| Goose 特性         | 不适用原因                          |
+| ------------------ | ----------------------------------- |
+| Electron 桌面框架  | Minds 用 Tauri 2，更轻量            |
+| ACP 协议层         | Tauri 直接在 Rust 侧运行，无需 IPC  |
+| OMP 间接调用       | Goose 直连 provider，Minds 通过 OMP |
+| Python/Kotlin 绑定 | Minds 是纯 Rust + TypeScript        |
+| Buzz 社区自动化    | 与 agent 核心无关                   |
+| Custom Distros     | Minds 不需要品牌定制分发            |
+| WASM 支持          | Minds 是桌面应用，不需要 WASM       |
 
 ## 15. 值得直接参考的代码文件
 
-| 文件 | 参考价值 |
-|---|---|
-| `crates/oi-kit-agent/src/machine.rs` | 状态机核心循环设计 |
-| `crates/oi-kit-agent/src/operation.rs` | Operation trait + Effect 类型系统 |
-| `crates/oi-kit-agent/src/tool_approval.rs` | 声明式审批 Operation |
-| `crates/oi-kit-agent/src/tool.rs` | ToolProvider 抽象 + 工具执行 |
-| `crates/oi-kit-agent/src/subagent.rs` | 子 Agent 作为 Operation |
-| `crates/oi-kit-agent/src/extension.rs` | Extension 配置模型 + 安全 |
-| `crates/oi-kit-agent/src/events.rs` | AgentEvent 枚举设计 |
-| `crates/oi-kit-agent/src/compaction/` | 上下文压缩策略 |
+| 文件                                       | 参考价值                          |
+| ------------------------------------------ | --------------------------------- |
+| `crates/oi-kit-agent/src/machine.rs`       | 状态机核心循环设计                |
+| `crates/oi-kit-agent/src/operation.rs`     | Operation trait + Effect 类型系统 |
+| `crates/oi-kit-agent/src/tool_approval.rs` | 声明式审批 Operation              |
+| `crates/oi-kit-agent/src/tool.rs`          | ToolProvider 抽象 + 工具执行      |
+| `crates/oi-kit-agent/src/subagent.rs`      | 子 Agent 作为 Operation           |
+| `crates/oi-kit-agent/src/extension.rs`     | Extension 配置模型 + 安全         |
+| `crates/oi-kit-agent/src/events.rs`        | AgentEvent 枚举设计               |
+| `crates/oi-kit-agent/src/compaction/`      | 上下文压缩策略                    |
