@@ -19,6 +19,8 @@
 
 ## 2026-12-10 · 切换模型后徽章不更新
 
+> 合并说明：主仓库提交 `a546c2b` 已在 `translate_agent_event` 中实现模型切换后的状态刷新，合并后沿用上游实现，保留以下实机排查记录。
+
 用户实机报告：模型切换了（后续回答确实是新模型的），顶栏徽章还显示旧的「smart · AWS Quick」。
 
 ### 根因
@@ -119,6 +121,106 @@ porcelain v2 的 `2`（重命名/复制）记录在哈希与路径之间多一�
 ### 下一步
 
 08-minds-audit §五「P1 — 公开前」剩余：登录流程与图片附件的产品决定；「无 Provider 启动失败分类」改造成 CI 可跑的冒烟。
+
+## 2026-12-10 · Phase 2 架构升级设计方案（8 份）
+
+完成优化计划第十七节全部设计文档：
+
+| 文档                                                                   | 内容                                                                          |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [16-架构演进](../research/16-architecture-evolution.md)                | 当前/目标架构图 + RuntimeAdapter 五步演进（能力协商/Trace/多会话/后台/Pause） |
+| [17-Capability Registry](../research/17-capability-registry-design.md) | 统一能力注册表（10 种 CapabilityKind + 信任等级 + 权限声明）                  |
+| [18-后台任务](../research/18-background-task-design.md)                | Task→Run→Step→Event→Checkpoint 事件源架构 + 9 态状态机                        |
+| [19-模型路由](../research/19-model-router-design.md)                   | 5 种路由策略 + 预算控制 + Fallback 链 + 成本估算                              |
+| [20-上下文编译](../research/20-context-compiler-design.md)             | 六层上下文模型 + Repo Map + 记忆系统 + 编译管线                               |
+| [21-权限与沙箱](../research/21-permission-sandbox-design.md)           | 8 维权限 + 5 级作用域 + 审计追踪 + 三阶段迁移                                 |
+| [22-性能优化](../research/22-performance-optimization.md)              | 行级虚拟化 + 文件树虚拟化 + 启动优化 + 内存泄漏检测                           |
+| [23-开发路线图](../research/23-development-roadmap.md)                 | 7 阶段（A-G）+ 6 里程碑 + 关键路径 A→B→F                                      |
+
+---
+
+## 2026-12-10 · Phase 1 开源项目深度研究
+
+四线并行研究 Goose / OpenHands / Agent Trace / assistant-ui，综合提取可操作建议。
+
+**关键发现：**
+
+- **Goose**：oi-kit 状态机 + Operation 组合模式；工具审批作为独立 Operation；MCP 白名单安全模型
+- **OpenHands**：11 态执行状态机；LLM 事件 vs 内部事件分离；Append-only EventLog；Pause/Resume API
+- **Agent Trace**（OTel + Langfuse + Phoenix）：10 种 SpanKind（含 Minds 特有的 Approval）；SQLite 存储；瀑布时间线 UI
+- **assistant-ui**：行级虚拟化（非消息级）；消息分支树模型；Parts-based 消息结构；工具调用状态生命周期
+
+**产出：** [Goose](../research/11-goose-deep-research.md) · [OpenHands](../research/12-openhands-deep-research.md) · [Agent Trace](../research/13-agent-trace-research.md) · [assistant-ui](../research/14-assistant-ui-research.md) · [技术对照表](../research/15-phase1-technology-comparison.md)
+
+**路线图：** 基础设施（Trace + 状态枚举）→ 可视化（瀑布时间线 + 虚拟化）→ 丰富化（Pause/Resume + 分支）→ 高级（子 Agent + 生成式 UI）
+
+---
+
+## 2026-12-10 · Phase 0 全面审计
+
+四线并行审计：项目结构 / Rust crate / 前端功能 / 文档设计。输出完整审计报告。
+
+**关键发现：**
+
+- 代码质量异常优秀：零 `any`、零 TODO、~536 Rust 测试 + 51 TS 测试、IPC 100% 防御性校验
+- 架构干净：分层正确、依赖方向正确、安全模型严密
+- 最大缺口：Agent Trace（无结构化执行追踪）、响应式布局（设计 4 断点 vs 代码 8 处 @media）、后台任务（生命周期绑定对话窗口）
+- 文档成熟度 8.5/10：27 研究文档 / 55+ 参考项目 / 15 ADR
+
+**下一步建议：** P1 Agent Trace 基础设施 → 消息列表虚拟化 → 响应式布局落地
+
+→ [审计报告](../research/10-phase0-comprehensive-audit.md)
+
+---
+
+## 2026-12-10 · ui-moments 第二批组件集成
+
+从 ui-moments 再吸收六个交互配方，改写到 Minds motion token：
+
+| 组件             | 集成位置                                  | 说明                                  |
+| ---------------- | ----------------------------------------- | ------------------------------------- |
+| Ink Switch       | `packages/ui/.../switch.tsx`              | 开关升级：墨水扩散 + knob 挤压 + 溅射 |
+| Paper Plane Send | `features/conversation/composer`          | 发送按钮：纸飞机飞出 + 标签切换       |
+| Hold to Confirm  | `packages/ui` 新组件                      | 长按确认按钮（暂未找到合适集成点）    |
+| Download Ring    | `features/setup/setup-wizard`             | 替换引擎下载进度条                    |
+| Breath Orb       | `features/conversation/conversation-view` | 替换三点加载指示器                    |
+| Tide Progress    | `packages/ui` 新组件                      | Canvas 水波容积进度（待集成）         |
+
+新增文件：`hold-to-confirm.tsx`、`download-ring.tsx`、`breath-orb.tsx`、`tide-progress.tsx`、`send-animation.ts`。
+motion.css 增加约 200 行动效样式；所有组件 `prefers-reduced-motion` 降级。
+
+---
+
+## 2026-12-10 · OMP 系统提示词深度定制
+
+研究 Claude Code v2.1.2/v2.1.34 及 6 篇中外论文，对 `SYSTEM_TEMPLATE.md` 做最终微调（去重、合并 Delivery→Critical、压缩 Verify），并重构人格定制体系。
+
+### 人格六层组合
+
+OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合六层独立文件：
+
+| 层     | 文件                 | 作用                                     |
+| ------ | -------------------- | ---------------------------------------- |
+| 基础   | `IDENTITY.md`        | Claude Code 核心哲学（5 行压缩）         |
+| 风格   | `styles/<name>.md`   | 沟通风格 + Good/Bad 示例                 |
+| 偏好   | `PREFERENCES.md`     | 输出/错误/压缩/工具/emoji/解释/建议/注释 |
+| 审查   | `REVIEW_LEVEL.md`    | 代码审查严格度                           |
+| 反谄媚 | `ANTI_SYCOPHANCY.md` | 禁 4 类套话 + 纠正>附和                  |
+| 语言   | `LANGUAGE.md`        | 跟随用户 · 技术词不翻译                  |
+
+最终 PERSONALITY.md: 31 行 / ~350 tokens（OMP 默认 ~500，Claude Code ~800）。
+
+### 其他改动
+
+- 新建 `styles/concise.md`（原来脚本引用但不存在）
+- 恢复 `APPEND_SYSTEM.md`（追加到系统提示词末尾）
+- 五个风格预设全部加 Good/Bad 示例（examples > rules）
+
+### 文档
+
+- `docs/research/09-system-prompt-optimization.md` — 八条原则 + 五层文件结构 + Claude Code 设计要点
+
+---
 
 ## 2026-12-10 · 自定义提供商模型不显示 + 会话删除
 

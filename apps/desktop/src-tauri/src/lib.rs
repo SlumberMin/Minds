@@ -283,6 +283,8 @@ pub fn run() {
             commands::skills::skills_set_ignored,
             commands::agents::agents_snapshot,
             commands::agents::agents_set_disabled,
+            commands::personality::personality_snapshot,
+            commands::personality::personality_save,
             commands::terminal::open_terminal,
             commands::terminal::write_terminal,
             commands::terminal::resize_terminal,

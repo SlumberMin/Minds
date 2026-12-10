@@ -11,6 +11,7 @@ import { LoginSection } from "./login-section";
 import { McpSection } from "./mcp-section";
 import { ModelsSection } from "./models-section";
 import { PathRulesSection } from "./path-rules-section";
+import { PersonalitySection } from "./personality-section";
 import { SettingsList } from "./settings-list";
 import { SkillsSection } from "./skills-section";
 
@@ -45,7 +46,12 @@ export function GroupContent({
 			)}
 			{group === "extensions" && <McpSection />}
 			{group === "skills" && <SkillsSection />}
-			{group === "assistants" && <AgentsSection />}
+			{group === "assistants" && (
+				<>
+					<PersonalitySection />
+					<AgentsSection />
+				</>
+			)}
 			{group === "permissions" && (
 				<>
 					<ApprovalSection runtimeConfig={approvalConfig} />

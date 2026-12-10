@@ -550,20 +550,6 @@ fn run_session(
         // Frames from the runtime.
         match frames.try_recv() {
             Ok(event) => {
-                // A model change arrives as an empty notification: it says the
-                // model changed without saying to what, and the value lives in
-                // `get_state`. Answering the trigger here — read the state and
-                // publish it — is what keeps the header badge honest; dropping
-                // the notification left the badge on the previous model after
-                // every switch.
-                if matches!(
-                    &event,
-                    omp_rpc::Event::Notification(omp_rpc::RpcNotification::RpcAgentEvent(
-                        omp_rpc::RpcAgentEvent::ModelChanged(_),
-                    ))
-                ) {
-                    announce_model(&client, &events);
-                }
                 let translated = handle_frame(&client, &mut translator, event);
                 for domain_event in translated {
                     if events.send(domain_event).is_err() {
@@ -639,7 +625,7 @@ pub fn handle_frame(
     match event {
         Event::Notification(notification) => match notification {
             RpcNotification::RpcAgentEvent(agent_event) => {
-                translate_agent_event(translator, agent_event)
+                translate_agent_event(client, translator, agent_event)
             }
             RpcNotification::PromptResult(result) => {
                 let status = translate::map_prompt_status(result.status);
@@ -775,6 +761,7 @@ fn announce_message_tool_calls(
 }
 
 fn translate_agent_event(
+    client: &omp_rpc::Client,
     translator: &mut translate::Translator,
     event: omp_rpc::RpcAgentEvent,
 ) -> Vec<RuntimeEvent> {
@@ -788,8 +775,20 @@ fn translate_agent_event(
         // `ModelChangedEvent` is an empty notification: it says the model
         // changed without saying to what. The value comes from `get_state`,
         // which is the only place the runtime reports it.
-        // The empty notification is the trigger; the value comes from state.
-        RpcAgentEvent::ModelChanged(_) => Vec::new(),
+        // Fetch the new model and emit it so the UI updates.
+        RpcAgentEvent::ModelChanged(_) => {
+            let Ok(state) = client.call(&omp_rpc::GetStateCommand {}) else {
+                return Vec::new();
+            };
+            let Some(model) = state.model else {
+                return Vec::new();
+            };
+            vec![RuntimeEvent::ModelChanged {
+                provider: model.provider,
+                model_id: model.id,
+                model_name: model.name,
+            }]
+        }
         RpcAgentEvent::MessageUpdate(update) => {
             let message_id = update.message_id.unwrap_or_else(|| "streaming".into());
             use omp_rpc::AssistantMessageEvent;

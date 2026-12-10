@@ -1,3 +1,4 @@
+import { DownloadRing } from "@minds/ui";
 import type { ApprovalMode, DetectedRuntime, WizardState } from "../model/wizard-state";
 import { requiresExtraConfirmation } from "../model/wizard-state";
 import { InstallCommandBlock } from "./install-command-block";
@@ -128,21 +129,13 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					description="下载完成后会自动校验并试运行一次。"
 					onBack={props.onBack}
 				>
-					<div
-						role="progressbar"
-						aria-valuemin={0}
-						aria-valuemax={100}
-						aria-valuenow={Math.round((state.progress ?? 0) * 100)}
-						className="h-1 w-full overflow-hidden rounded-full bg-border"
-					>
-						<div
-							className="h-full bg-primary transition-[width] duration-300 motion-reduce:transition-none"
-							style={{ width: `${Math.round((state.progress ?? 0) * 100)}%` }}
+					<div className="flex flex-col items-center gap-3">
+						<DownloadRing
+							progress={state.progress}
+							state={state.progress === null ? "idle" : state.progress >= 1 ? "done" : "loading"}
+							label={state.progress === null ? "准备中…" : `${Math.round(state.progress * 100)}%`}
 						/>
 					</div>
-					<p className="mt-2 text-2xs text-muted-foreground">
-						{state.progress === null ? "准备中…" : `${Math.round(state.progress * 100)}%`}
-					</p>
 				</WizardFrame>
 			);
 

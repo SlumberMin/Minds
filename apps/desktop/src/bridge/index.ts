@@ -65,6 +65,13 @@ export {
 	mcpUpsertServer,
 } from "./mcp";
 export {
+	type PersonalityPrefs,
+	type PersonalitySaveInput,
+	type PersonalitySnapshot,
+	personalitySave,
+	personalitySnapshot,
+} from "./personality";
+export {
 	detectRuntime,
 	downloadRuntime,
 	type MaterialInfo,
