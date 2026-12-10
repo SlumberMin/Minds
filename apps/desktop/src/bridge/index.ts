@@ -86,6 +86,7 @@ export { onSessionsChanged, SESSIONS_CHANGED } from "./session-events";
 export {
 	type BranchNode,
 	type BranchTree,
+	deleteSession,
 	forkSession,
 	listOpenSessions,
 	listSessions,

@@ -1,6 +1,6 @@
-import { GitBranch, Pencil } from "lucide-react";
+import { GitBranch, Pencil, Trash2 } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { renameSession, type SessionSummaryDto } from "../../../bridge";
+import { deleteSession, renameSession, type SessionSummaryDto } from "../../../bridge";
 import { useContextMenu } from "../../../components/context-menu";
 import { cwdLabel, formatSessionTime } from "../model/session-list-store";
 
@@ -14,6 +14,8 @@ interface SessionRowProps {
 	onRenamed: () => void;
 	/** Opens this session's branch structure. */
 	onShowBranches: () => void;
+	/** Called after the session was deleted, so the list can re-read the index. */
+	onDeleted: () => void;
 	/** Position in the entrance stagger; capped by the caller's list. */
 	staggerIndex?: number;
 }
@@ -36,18 +38,37 @@ export function SessionRow({
 	onOpen,
 	onRenamed,
 	onShowBranches,
+	onDeleted,
 	staggerIndex = 0,
 }: SessionRowProps) {
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(session.title);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
+	const [confirmDelete, setConfirmDelete] = useState(false);
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const menu = useContextMenu();
 	const startRename = (): void => {
 		setDraft(session.title);
 		setError(null);
 		setEditing(true);
+	};
+	const handleDelete = async (): Promise<void> => {
+		if (!confirmDelete) {
+			setConfirmDelete(true);
+			return;
+		}
+		setBusy(true);
+		setError(null);
+		try {
+			await deleteSession(session.id);
+			onDeleted();
+		} catch (failure) {
+			setError(failure instanceof Error ? failure.message : String(failure));
+			setConfirmDelete(false);
+		} finally {
+			setBusy(false);
+		}
 	};
 
 	useEffect(() => {
@@ -134,6 +155,7 @@ export function SessionRow({
 						{ label: "打开", run: onOpen },
 						{ label: "重命名", run: startRename },
 						{ label: "查看分支", run: onShowBranches },
+						{ label: confirmDelete ? "确认删除" : "删除", run: handleDelete },
 					])
 				}
 			>
@@ -176,6 +198,15 @@ export function SessionRow({
 					onClick={onShowBranches}
 				>
 					<GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
+				</button>
+				<button
+					type="button"
+					aria-label={confirmDelete ? `确认删除「${session.title}」` : `删除「${session.title}」`}
+					title={confirmDelete ? "再次点击确认删除" : "删除"}
+					className={`minds-pressable flex size-6 items-center justify-center rounded-md bg-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${confirmDelete ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-destructive"}`}
+					onClick={() => void handleDelete()}
+				>
+					<Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
 				</button>
 			</div>
 		</li>

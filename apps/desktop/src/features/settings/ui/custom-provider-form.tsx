@@ -2,6 +2,7 @@ import { Button } from "@minds/ui";
 import { useState } from "react";
 import { isTauriHost } from "../../../bridge";
 import { addCustomProvider } from "../../../bridge/settings";
+import { useModelsStore } from "../../conversation/model/models-store";
 
 /**
  * Add an OpenAI / Anthropic compatible provider. The host inserts it into
@@ -52,6 +53,9 @@ export function CustomProviderForm() {
 			});
 			setMessage({ ok: true, text: "已写入 AI 引擎的模型配置。新会话即可选用这些模型。" });
 			setApiKey("");
+			// Refresh the model catalog so the header picker sees the new
+			// provider without restarting the app.
+			void useModelsStore.getState().load();
 		} catch (error) {
 			setMessage({ ok: false, text: error instanceof Error ? error.message : String(error) });
 		} finally {

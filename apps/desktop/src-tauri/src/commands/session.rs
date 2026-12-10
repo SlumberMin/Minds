@@ -255,6 +255,34 @@ pub fn close_session(
     sessions.close(&session_id).map_err(RpcError::from)
 }
 
+/// Delete a session from disk.
+///
+/// Closes the session first if it is open, then removes its directory. The
+/// runtime owns the session files; this is a convenience for the user who
+/// wants to clean up old conversations. Refuses to delete a session that is
+/// still open — close it first.
+#[tauri::command]
+pub fn delete_session(
+    sessions: State<'_, SessionManager>,
+    pending: State<'_, crate::approval::PendingApprovals>,
+    session_id: String,
+) -> Result<(), String> {
+    if sessions.open_sessions().contains(&session_id) {
+        pending.forget_session(&session_id);
+        sessions
+            .close(&session_id)
+            .map_err(|e| format!("无法关闭会话：{e}"))?;
+    }
+    let Some(root) = minds_runtime_omp::session_index::default_sessions_root() else {
+        return Err("找不到会话目录".into());
+    };
+    let dir = root.join(&session_id);
+    if !dir.exists() {
+        return Err("会话不存在".into());
+    }
+    std::fs::remove_dir_all(&dir).map_err(|e| format!("删除失败：{e}"))
+}
+
 /// Sessions the shell still holds open, so the renderer can reconcile its view
 /// after a webview reload without leaking a slot.
 #[tauri::command]

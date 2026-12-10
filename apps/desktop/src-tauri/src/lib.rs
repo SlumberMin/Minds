@@ -239,6 +239,7 @@ pub fn run() {
             commands::session::login_providers,
             commands::session::ack_batch,
             commands::session::close_session,
+            commands::session::delete_session,
             commands::session::list_open_sessions,
             commands::session::session_snapshot,
             commands::session::replay_session_batches,

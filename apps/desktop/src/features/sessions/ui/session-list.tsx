@@ -24,11 +24,12 @@ function liveLabelOf(phase: string, isActive: boolean): string | null {
 }
 
 /**
- * Read-only list of sessions the runtime has on disk, grouped by day.
+ * List of sessions the runtime has on disk, grouped by day.
  *
- * Rows are not deletable: the index is a viewer over files Minds does not own.
- * A session with unreadable lines is shown as degraded rather than hidden, so a
- * corrupt file is visible instead of silently absent.
+ * Rows can be deleted (with confirmation): the shell removes the session
+ * directory and re-reads the index. A session with unreadable lines is shown
+ * as degraded rather than hidden, so a corrupt file is visible instead of
+ * silently absent.
  */
 export function SessionList({ activeId, onOpen, onShowBranches }: SessionListProps) {
 	const phase = useSessionListStore((state) => state.phase);
@@ -123,6 +124,7 @@ export function SessionList({ activeId, onOpen, onShowBranches }: SessionListPro
 								onOpen={() => onOpen(session)}
 								onRenamed={() => void load()}
 								onShowBranches={() => onShowBranches(session)}
+								onDeleted={() => void load()}
 							/>
 						))}
 					</ul>

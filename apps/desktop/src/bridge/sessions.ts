@@ -219,6 +219,21 @@ export async function renameSession(sessionId: string, name: string): Promise<vo
 	}
 }
 
+/**
+ * Delete a session from disk.
+ *
+ * Closes it first if it is open, then removes the session directory. The
+ * runtime owns the files; this is a convenience for cleaning up old
+ * conversations.
+ */
+export async function deleteSession(sessionId: string): Promise<void> {
+	try {
+		await invoke("delete_session", { sessionId });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
 /** Mirror of `SearchHit` in crates/runtime-omp/src/search.rs. */
 export interface SearchHit {
 	sessionId: string;

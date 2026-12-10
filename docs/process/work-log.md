@@ -4,6 +4,23 @@
 
 ---
 
+## 2026-12-10 · 自定义提供商模型不显示 + 会话删除
+
+用户报告两个问题：添加自定义提供商后首页选不到新模型；历史会话无法删除。
+
+### 模型不显示
+
+根因：`read_models` 用 `serde_json` 解析 `models.yml`，但 OMP 写的文件是 YAML 格式（混合 JSON 和 YAML 语法），JSON 解析器遇到未加引号的键就失败返回空。`omp switch` 能看见是因为 OMP 用 YAML 解析器。
+
+修复：改用 `serde_yml` 解析。JSON 是 YAML 的子集，所以两种格式都能读。同时在自定义提供商表单保存后主动刷新模型 store，让 header 的模型选择器立即看到新提供商。
+
+### 会话删除
+
+之前没有实现。新增：
+- Rust 命令 `delete_session`：先关闭会话（如果开着），再删除 `~/.omp/agent/sessions/<id>/` 目录
+- Bridge 函数 `deleteSession`
+- 会话行增加删除按钮（悬停显示）和右键菜单项，需要点击两次确认
+
 ## 2026-12-09 · 提交增量与界面复审
 
 以 `main@44a1f6a` 对照上次交接后的 25 笔提交。本机全量检查和 Windows 调试构建通过，检查了 1440×900 工作台和 960×600 设置预览。记录了跨平台 Snap 权限、合法模型被报成零、放弃改动前快照写失败三个发布阻断项，并明确正式安装包的验收路径。[提交与发布复审](../research/08-minds-audit.md#2026-12-09-提交增量与发布复审) · [界面交接](../design/interface-redesign-proposal.md#258-当前界面复审) · [机制增量](../research/07-mechanisms-to-adopt.md#后续提交中的机制增量)

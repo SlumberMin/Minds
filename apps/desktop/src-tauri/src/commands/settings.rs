@@ -156,38 +156,40 @@ pub struct ModelSnapshot {
 
 /// Read providers and models from `models.yml`.
 ///
-/// That file is JSON despite its extension — verified by parsing it — and holds
-/// providers, models and their limits, which is everything the page shows. No
-/// CLI call is needed, so this is a file read.
+/// That file is YAML (a JSON object is valid YAML) and holds providers, models
+/// and their limits, which is everything the page shows. No CLI call is needed,
+/// so this is a file read. A YAML parser is used because OMP may write the file
+/// in either JSON or YAML style, and a JSON parser would reject the latter.
 fn read_models(directory: &Path) -> Option<ModelSnapshot> {
     let raw = std::fs::read_to_string(directory.join("models.yml")).ok()?;
-    let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    let providers = parsed.get("providers")?.as_object()?;
+    let parsed: serde_yml::Value = serde_yml::from_str(&raw).ok()?;
+    let providers = parsed.get("providers")?.as_mapping()?;
 
     let mut models = Vec::new();
     let mut summaries = Vec::new();
-    for (name, provider) in providers {
+    for (name_key, provider) in providers {
+        let name = name_key.as_str().unwrap_or_default().to_string();
         let display_name = provider
             .get("name")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or(name)
+            .and_then(serde_yml::Value::as_str)
+            .unwrap_or(&name)
             .to_string();
         let list = provider
             .get("models")
-            .and_then(serde_json::Value::as_array)
+            .and_then(serde_yml::Value::as_sequence)
             .cloned()
             .unwrap_or_default();
 
         for model in &list {
             let id = model
                 .get("id")
-                .and_then(serde_json::Value::as_str)
+                .and_then(serde_yml::Value::as_str)
                 .unwrap_or_default()
                 .to_string();
             let strings = |key: &str| -> Vec<String> {
                 model
                     .get(key)
-                    .and_then(serde_json::Value::as_array)
+                    .and_then(serde_yml::Value::as_sequence)
                     .map(|items| {
                         items
                             .iter()
@@ -202,16 +204,16 @@ fn read_models(directory: &Path) -> Option<ModelSnapshot> {
                 selector: format!("{name}/{id}"),
                 name: model
                     .get("name")
-                    .and_then(serde_json::Value::as_str)
+                    .and_then(serde_yml::Value::as_str)
                     .unwrap_or(&id)
                     .to_string(),
                 context_window: model
                     .get("contextWindow")
-                    .and_then(serde_json::Value::as_i64),
-                max_tokens: model.get("maxTokens").and_then(serde_json::Value::as_i64),
+                    .and_then(serde_yml::Value::as_i64),
+                max_tokens: model.get("maxTokens").and_then(serde_yml::Value::as_i64),
                 reasoning: model
                     .get("reasoning")
-                    .and_then(serde_json::Value::as_bool)
+                    .and_then(serde_yml::Value::as_bool)
                     .unwrap_or(false),
                 thinking: strings("thinking"),
                 input: strings("input"),
