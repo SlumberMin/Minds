@@ -2066,6 +2066,7 @@ dependencies = [
 name = "minds-runtime-omp"
 version = "0.1.2"
 dependencies = [
+ "minds-agent-trace",
  "minds-runtime",
  "omp-rpc",
  "serde",

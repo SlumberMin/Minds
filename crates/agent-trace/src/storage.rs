@@ -414,12 +414,6 @@ pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, Storag
     Ok(spans)
 }
 
-/// Build a [`SpanContent`] from a value, choosing inline or ref based on size.
-pub fn make_content(value: serde_json::Value) -> SpanContent {
-    let source = crate::classify_content(&value);
-    SpanContent { source, value }
-}
-
 fn status_to_str(status: TraceStatus) -> &'static str {
     match status {
         TraceStatus::Running => "running",

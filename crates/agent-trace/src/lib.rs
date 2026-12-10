@@ -15,6 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod recorder;
 pub mod storage;
 
 pub type TraceId = String;
@@ -297,6 +298,12 @@ pub fn classify_content(value: &serde_json::Value) -> ContentSource {
     } else {
         ContentSource::Ref
     }
+}
+
+/// Build a [`SpanContent`] from a value, choosing inline or ref based on size.
+pub fn make_content(value: serde_json::Value) -> SpanContent {
+    let source = classify_content(&value);
+    SpanContent { source, value }
 }
 
 #[cfg(test)]

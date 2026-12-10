@@ -11,13 +11,15 @@
 ### 已完成
 
 - **A1 · Agent Trace 数据模型**：新建 `crates/agent-trace/`，定义 `Trace`、`Span`、`SpanKind`（10 种，含 Minds 特有的 `Approval`）、`SpanBuilder`、`SpanContent`（inline/ref 分流）等类型。6 个单元测试。
+- **A2 · Agent Trace SQLite 存储**：`storage.rs` 实现 traces/spans/span_content 三表 + 迁移 + CRUD，大内容自动 offload 到 span_content 表。6 个单元测试。
+- **A3 · TraceRecorder**：`recorder.rs` 实现旁路记录器，支持 begin/finish trace、agent/generation/tool span 生命周期管理，未关闭 span 自动回收。4 个单元测试。
 - **A5 · 执行状态枚举**：在 `crates/runtime/src/domain.rs` 新增 `ExecutionState`（11 态：Idle / Starting / Running / AwaitingInput / AwaitingApproval / Paused / Stopped / Finished / Failed / RateLimited / Disconnected），含 `is_active` / `is_waiting_on_user` / `is_resumable` / `is_terminal` 谓词方法。5 个单元测试。
 - **A6/A7 · MCP 安全增强**：新建 `crates/runtime-omp/src/security.rs`，实现工具白名单过滤（`filter_tools`）和环境变量黑名单（`filter_env_vars`、`sanitize_server_entry`），覆盖 SECRET / PASSWORD / TOKEN / API_KEY 等 9 种模式。6 个单元测试。
 
 ### 编译与测试
 
-- `cargo check -p minds-agent-trace -p minds-runtime -p minds-runtime-omp` 全绿
-- 281 个测试通过（17 个新增）
+- `cargo check` 全绿，零警告
+- 291 个测试通过（27 个新增）
 
 ### 下一步
 
