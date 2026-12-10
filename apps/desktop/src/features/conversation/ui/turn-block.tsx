@@ -31,6 +31,10 @@ export function TurnBlock({ block, live, onOpenPath }: TurnBlockProps) {
 		<section
 			aria-label={block.turn ? `第 ${block.number} 回合` : undefined}
 			className="flex flex-col gap-3"
+			style={{
+				contentVisibility: "auto",
+				containIntrinsicSize: "auto 300px",
+			}}
 		>
 			{block.turn && <TurnHeader turn={block.turn} number={block.number} live={live} />}
 			{block.items.map((item) => (
