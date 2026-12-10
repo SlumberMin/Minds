@@ -205,7 +205,14 @@
 	grid-template-columns: 200px 1fr 80px;
 	align-items: center;
 	min-height: 28px;
+	border: none;
 	border-bottom: 1px solid var(--border-subtle);
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	width: 100%;
+	text-align: left;
+	cursor: pointer;
 	font-size: 12px;
 }
 
@@ -308,4 +315,105 @@
 
 .waterfall__bar:hover .waterfall__tooltip {
 	opacity: 1;
+}
+
+.waterfall__row--selected {
+	background: var(--selected);
+}
+
+.trace-detail__body {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+
+.trace-detail__panel {
+	flex: none;
+	width: 360px;
+	border-left: 1px solid var(--border-subtle);
+	overflow-y: auto;
+}
+
+/* Span detail panel */
+.span-detail {
+	padding: 16px;
+	font-size: 12px;
+}
+
+.span-detail__header {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 16px;
+}
+
+.span-detail__header h4 {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 600;
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.span-detail__section {
+	margin-bottom: 16px;
+}
+
+.span-detail__section--error {
+	padding: 10px;
+	border-radius: 6px;
+	background: color-mix(in oklab, var(--error) 10%, transparent);
+	border: 1px solid color-mix(in oklab, var(--error) 30%, transparent);
+}
+
+.span-detail__row {
+	display: flex;
+	gap: 8px;
+	padding: 4px 0;
+}
+
+.span-detail__label {
+	flex: none;
+	width: 70px;
+	color: var(--text-muted);
+}
+
+.span-detail__value {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--font-mono);
+	font-size: 11px;
+}
+
+.span-detail__block {
+	margin-bottom: 12px;
+}
+
+.span-detail__block-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	margin-bottom: 4px;
+}
+
+.span-detail__block-content {
+	margin: 0;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: var(--background-secondary);
+	border: 1px solid var(--border-subtle);
+	font-family: var(--font-mono);
+	font-size: 11px;
+	line-height: 1.5;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
+	max-height: 200px;
+	overflow-y: auto;
 }

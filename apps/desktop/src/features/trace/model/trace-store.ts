@@ -11,16 +11,19 @@ interface TraceStore {
 	traces: TraceSummary[];
 	selectedTraceId: string | null;
 	selectedTrace: TraceDetail | null;
+	selectedSpanId: string | null;
 	loading: boolean;
 	error: string | null;
 	refresh: () => Promise<void>;
 	selectTrace: (traceId: string | null) => Promise<void>;
+	selectSpan: (spanId: string | null) => void;
 }
 
 export const useTraceStore = create<TraceStore>()((set, get) => ({
 	traces: [],
 	selectedTraceId: null,
 	selectedTrace: null,
+	selectedSpanId: null,
 	loading: false,
 	error: null,
 
@@ -35,7 +38,7 @@ export const useTraceStore = create<TraceStore>()((set, get) => ({
 	},
 
 	selectTrace: async (traceId) => {
-		set({ selectedTraceId: traceId, selectedTrace: null });
+		set({ selectedTraceId: traceId, selectedTrace: null, selectedSpanId: null });
 		if (traceId === null) return;
 		try {
 			const detail = await loadTrace(traceId);
@@ -49,4 +52,6 @@ export const useTraceStore = create<TraceStore>()((set, get) => ({
 			}
 		}
 	},
+
+	selectSpan: (spanId) => set({ selectedSpanId: spanId }),
 }));

@@ -1,10 +1,11 @@
 /**
  * Trace detail with waterfall timeline: horizontal bars positioned by time,
- * nested by parent_id, colored by SpanKind.
+ * nested by parent_id, colored by SpanKind. Clicking a span opens a detail panel.
  */
 
 import type { SpanData, SpanKind } from "../../../bridge/trace";
 import { useTraceStore } from "../model/trace-store";
+import { SpanDetailPanel } from "./span-detail-panel";
 
 function kindLabel(kind: SpanKind): string {
 	return kind.kind;
@@ -91,11 +92,24 @@ function TimeAxis({ traceStart, traceEnd }: { traceStart: number; traceEnd: numb
 	);
 }
 
-function WaterfallRow({ layout }: { layout: SpanLayout }) {
+function WaterfallRow({
+	layout,
+	selected,
+	onClick,
+}: {
+	layout: SpanLayout;
+	selected: boolean;
+	onClick: () => void;
+}) {
 	const { span, depth, leftPct, widthPct } = layout;
 
 	return (
-		<div className="waterfall__row" style={{ paddingLeft: `${depth * 16 + 8}px` }}>
+		<button
+			type="button"
+			className={`waterfall__row ${selected ? "waterfall__row--selected" : ""}`}
+			style={{ paddingLeft: `${depth * 16 + 8}px` }}
+			onClick={onClick}
+		>
 			<div className="waterfall__row-label">
 				<span className={`span-row__kind ${kindClass(span.kind)}`}>{kindLabel(span.kind)}</span>
 				<span className="waterfall__row-name">{span.name}</span>
@@ -114,12 +128,12 @@ function WaterfallRow({ layout }: { layout: SpanLayout }) {
 			<div className="waterfall__row-duration">
 				{formatDurationUs(span.startedAt, span.finishedAt)}
 			</div>
-		</div>
+		</button>
 	);
 }
 
 export function TraceDetail() {
-	const { selectedTrace } = useTraceStore();
+	const { selectedTrace, selectedSpanId, selectSpan } = useTraceStore();
 
 	if (selectedTrace === null) {
 		return <div className="trace-detail__empty">选择一个 trace 查看详情</div>;
@@ -128,6 +142,7 @@ export function TraceDetail() {
 	const { trace, spans } = selectedTrace;
 	const traceEnd = trace.finishedAt ?? Math.max(...spans.map((s) => s.finishedAt ?? s.startedAt));
 	const layouts = computeLayout(spans, trace.startedAt, traceEnd);
+	const selectedSpan = selectedSpanId ? spans.find((s) => s.id === selectedSpanId) : null;
 
 	return (
 		<div className="trace-detail">
@@ -141,13 +156,25 @@ export function TraceDetail() {
 				</span>
 				<span className="trace-detail__count">{spans.length} spans</span>
 			</header>
-			<div className="waterfall">
-				<TimeAxis traceStart={trace.startedAt} traceEnd={traceEnd} />
-				<div className="waterfall__rows">
-					{layouts.map((layout) => (
-						<WaterfallRow key={layout.span.id} layout={layout} />
-					))}
+			<div className="trace-detail__body">
+				<div className="waterfall">
+					<TimeAxis traceStart={trace.startedAt} traceEnd={traceEnd} />
+					<div className="waterfall__rows">
+						{layouts.map((layout) => (
+							<WaterfallRow
+								key={layout.span.id}
+								layout={layout}
+								selected={layout.span.id === selectedSpanId}
+								onClick={() => selectSpan(layout.span.id)}
+							/>
+						))}
+					</div>
 				</div>
+				{selectedSpan && (
+					<aside className="trace-detail__panel">
+						<SpanDetailPanel span={selectedSpan} />
+					</aside>
+				)}
 			</div>
 		</div>
 	);
