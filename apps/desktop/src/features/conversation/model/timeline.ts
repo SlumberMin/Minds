@@ -45,8 +45,9 @@ export function isFailedCall(call: ToolCallEntry): boolean {
  * Whether a call may be folded into a group row.
  *
  * Two rules from the design: a failure is always visible, and anything still
- * running is never collapsed — a group that hides work in progress reads as a
- * progress bar, and a group that hides a failure reads as success.
+ * running or waiting for action is never collapsed — a group that hides work
+ * in progress reads as a progress bar, and a group that hides a failure reads
+ * as success.
  */
 export function isGroupable(call: ToolCallEntry): boolean {
 	return call.phase === "finished" && !isFailedCall(call);

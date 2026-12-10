@@ -9,7 +9,7 @@ import type { JsonValue, ToolCallEvent } from "@minds/runtime-contract";
 export interface ToolCallEntry {
 	id: string;
 	tool: string;
-	phase: "started" | "updated" | "finished";
+	phase: "started" | "updated" | "requires-action" | "finished";
 	output: string;
 	exitCode: number | null;
 	error: string | null;
@@ -39,6 +39,13 @@ export interface ToolCallEntry {
 	 * that can put them back into one readable order.
 	 */
 	seq: number;
+	/**
+	 * The approval request id, when this tool call is waiting for user action.
+	 *
+	 * Links the tool call to its pending approval in the UI, so the row can
+	 * show a "waiting for approval" state and navigate to the approval card.
+	 */
+	pendingRequestId: string | null;
 }
 
 /**
@@ -73,6 +80,7 @@ export function updateToolCall(
 					finishedAt: null,
 					turnId,
 					seq,
+					pendingRequestId: null,
 				};
 
 	const updated: ToolCallEntry = {
@@ -90,6 +98,8 @@ export function updateToolCall(
 		error: event.error === undefined ? existing.error : event.error,
 		startedAt: existing.startedAt ?? (event.phase === "started" ? stamp : null),
 		finishedAt: event.phase === "finished" ? stamp : existing.finishedAt,
+		pendingRequestId:
+			event.phase === "requires-action" ? existing.pendingRequestId : existing.pendingRequestId,
 	};
 
 	if (index >= 0) {

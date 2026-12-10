@@ -1,4 +1,4 @@
-import { Check, CircleAlert, X } from "lucide-react";
+import { Check, CircleAlert, Pause, X } from "lucide-react";
 import type { ToolCallEntry } from "../model/tool-call-state";
 import { formatDuration, toolDuration, toolTarget } from "../model/tool-target";
 
@@ -14,14 +14,15 @@ import { formatDuration, toolDuration, toolTarget } from "../model/tool-target";
  * border inside the first.
  */
 export function ToolCallRow({ call }: { call: ToolCallEntry }) {
-	const running = call.phase !== "finished";
+	const waiting = call.phase === "requires-action";
+	const running = call.phase === "started" || call.phase === "updated";
 	const failed = call.phase === "finished" && (call.error !== null || (call.exitCode ?? 0) !== 0);
 	const target = toolTarget(call.input);
 	const duration = toolDuration(call.startedAt, call.finishedAt);
 
 	return (
 		<div className="flex items-center gap-1.5 text-2xs">
-			<StatusMark running={running} failed={failed} />
+			<StatusMark running={running} waiting={waiting} failed={failed} />
 			<span className="shrink-0 font-mono text-foreground">{call.tool}</span>
 			{target && (
 				<span className="min-w-0 flex-1 truncate font-mono text-muted-foreground" title={target}>
@@ -40,6 +41,7 @@ export function ToolCallRow({ call }: { call: ToolCallEntry }) {
 			{call.exitCode !== null && call.exitCode !== 0 && (
 				<span className="shrink-0 font-mono text-muted-foreground">exit {call.exitCode}</span>
 			)}
+			{waiting && <span className="shrink-0 text-muted-foreground">等待审批</span>}
 			{running && <span className="shrink-0 text-muted-foreground">运行中</span>}
 		</div>
 	);
@@ -48,11 +50,19 @@ export function ToolCallRow({ call }: { call: ToolCallEntry }) {
 /**
  * Status as shape, not colour.
  *
- * A running call is an outlined dot, a finished one a check, a failed one a
- * cross. Colour is added on top, never alone — the state has to survive a
- * monochrome display and a screen reader alike.
+ * A running call is an outlined dot, a waiting call a pause icon, a finished
+ * one a check, a failed one a cross. Colour is added on top, never alone —
+ * the state has to survive a monochrome display and a screen reader alike.
  */
-function StatusMark({ running, failed }: { running: boolean; failed: boolean }) {
+function StatusMark({
+	running,
+	waiting,
+	failed,
+}: {
+	running: boolean;
+	waiting: boolean;
+	failed: boolean;
+}) {
 	if (running) {
 		return (
 			<span
@@ -60,6 +70,9 @@ function StatusMark({ running, failed }: { running: boolean; failed: boolean }) 
 				className="size-1.5 shrink-0 rounded-full border border-muted-foreground motion-safe:animate-pulse"
 			/>
 		);
+	}
+	if (waiting) {
+		return <Pause size={12} strokeWidth={2} className="shrink-0 text-muted-foreground" />;
 	}
 	if (failed) {
 		return <CircleAlert size={12} strokeWidth={2} className="shrink-0 text-destructive" />;

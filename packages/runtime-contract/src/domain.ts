@@ -92,7 +92,7 @@ export interface MessagePatch {
 	status?: "streaming" | "complete" | "error";
 }
 
-export type ToolCallPhase = "started" | "updated" | "finished";
+export type ToolCallPhase = "started" | "updated" | "requires-action" | "finished";
 
 export interface ToolCallEvent {
 	callId: ToolCallId;

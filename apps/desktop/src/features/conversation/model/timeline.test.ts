@@ -23,6 +23,7 @@ function call(overrides: Partial<ToolCallEntry> & { id: string; seq: number }): 
 		startedAt: 100,
 		finishedAt: 300,
 		turnId: "t1",
+		pendingRequestId: null,
 		...overrides,
 	};
 }
