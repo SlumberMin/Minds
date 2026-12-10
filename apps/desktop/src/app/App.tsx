@@ -10,13 +10,11 @@ import { ConversationView } from "../features/conversation/ui/conversation-view"
 import { RequestModalHost } from "../features/conversation/ui/request-modal";
 import { useEngineStore } from "../features/engine/model/engine-store";
 import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
-import { tourSeen, WelcomeTour } from "../features/onboarding/ui/welcome-tour";
-import { CommandPalette } from "../features/palette/ui/command-palette";
+import { tourSeen } from "../features/onboarding/ui/welcome-tour";
 import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
 import { useSettingsFocusStore } from "../features/settings/model/settings-focus";
 import { installCommand } from "../features/setup/model/wizard-state";
 import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
-import { SetupWizard } from "../features/setup/ui/setup-wizard";
 import { useShellStore } from "../features/shell/model/shell-store";
 import { useLayoutTier } from "../features/shell/model/use-layout-tier";
 import { useSidebarResize } from "../features/shell/model/use-sidebar-resize";
@@ -54,6 +52,21 @@ const SettingsView = lazy(async () => {
 const TraceView = lazy(async () => {
 	const module = await import("../features/trace/ui/trace-view");
 	return { default: module.TraceView };
+});
+
+const CommandPalette = lazy(async () => {
+	const module = await import("../features/palette/ui/command-palette");
+	return { default: module.CommandPalette };
+});
+
+const SetupWizard = lazy(async () => {
+	const module = await import("../features/setup/ui/setup-wizard");
+	return { default: module.SetupWizard };
+});
+
+const WelcomeTour = lazy(async () => {
+	const module = await import("../features/onboarding/ui/welcome-tour");
+	return { default: module.WelcomeTour };
 });
 
 /** A fresh UUID — OMP refuses non-UUID session ids. */
@@ -142,9 +155,7 @@ export function App() {
 
 	useEffect(() => {
 		if (!completed || !runtimeId) return;
-		// A webview reload leaves the shell holding the previous session with
-		// its runtime still running. Taking that back beats opening a fresh
-		// session the user never asked for.
+		// Recover existing session on webview reload.
 		void (async () => {
 			const recovered = await recoverExisting().catch(() => false);
 			if (!recovered && !useConversationStore.getState().sessionId) {
@@ -178,10 +189,7 @@ export function App() {
 		setView("settings");
 	};
 
-	// Commands are registered once; the palette reads the registry at open time.
-	// Mark the document when a real OS material is behind the window, so the body
-	// can be transparent. Without the class the body stays opaque, which is the
-	// correct fallback rather than a see-through hole onto the desktop.
+	// Mark document when native window material is active.
 	useEffect(() => {
 		if (!isTauriHost) return;
 		let cancelled = false;
@@ -196,8 +204,6 @@ export function App() {
 		};
 	}, []);
 
-	// The glass overlay: the shell answers what it asks for, and never opens it
-	// on its own.
 	useGlassOverlay({ runtimeId, switchTo });
 	useShellCommands({ runtimeId, setPaletteOpen, setView, startNewTask });
 	useShellShortcuts({ paletteOpen, setPaletteOpen, setView });
@@ -207,7 +213,7 @@ export function App() {
 		return () => document.removeEventListener("contextmenu", shellContextMenu);
 	}, []);
 
-	/** A path in a tool call opens where the user can see it: the workspace. */
+	/** Open path in workspace. */
 	const handleOpenPath = useCallback(
 		(path: string, kind: "file" | "diff" | "checks") => {
 			void openTarget(path, kind);
@@ -216,10 +222,7 @@ export function App() {
 		[openTarget],
 	);
 
-	// Choosing a folder from the header never jumps views. In the workspace it
-	// switches the folder shown; in a conversation a session cannot move, so it
-	// starts a new task in that folder — the header then names the folder the
-	// new task really runs in.
+	/** Handle workspace selection from header. */
 	const handleOpenWorkspace = useCallback(
 		(id: string) => {
 			setActiveWorkspace(id);
@@ -230,7 +233,9 @@ export function App() {
 
 	return (
 		<div className="workbench-shell flex h-full bg-background text-foreground">
-			<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+			<Suspense fallback={null}>
+				<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+			</Suspense>
 			<RequestModalHost />
 			<NavRail
 				active={view}
@@ -272,18 +277,14 @@ export function App() {
 					onShowPending={() => setPanelMode("auto")}
 				/>
 
-				{/* The context panel sits beside whatever view is open, so a blocked
-				    agent can be answered from the workspace and from settings too —
-				    not only from the transcript. `relative` is what it floats
-				    against when the window is too narrow for a fourth column. */}
+				{/* Context panel floats beside the active view. */}
 				<div className="relative flex min-h-0 flex-1">
 					{!completed ? (
 						<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
 							<SetupShell />
 						</main>
 					) : null}
-					{/* Kept mounted once visited, so open files, buffers and the terminal
-					    survive a trip to the transcript or settings (handoff §25.1). */}
+					{/* Kept mounted once visited for handoff. */}
 					{completed && workspaceVisited && (
 						<div className={view === "workspace" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
 							<ViewBoundary title="工作区加载失败。">
@@ -354,18 +355,10 @@ function shellContextMenu(event: MouseEvent): void {
 	event.preventDefault();
 }
 
-/**
- * Owns the wizard's store subscriptions. Split out so the app shell does not
- * re-render on every wizard tick.
- *
- * Detection runs whenever the machine enters the `detecting` step — including
- * when the user navigates back to it — otherwise that step would sit on
- * "正在查找…" forever after a back navigation.
- */
+/** Setup wizard shell with tour. Split out to isolate wizard subscriptions. */
 function SetupShell() {
 	const state = useWizardStore();
 	const runDetection = useWizardStore((store) => store.runDetection);
-	// First run: the tutorial comes before detection starts.
 	const [touring, setTouring] = useState(() => !tourSeen());
 	const detecting = state.step === "detecting" && !touring;
 
@@ -374,21 +367,29 @@ function SetupShell() {
 		void runDetection();
 	}, [detecting, runDetection]);
 
-	if (touring) return <WelcomeTour onDone={() => setTouring(false)} />;
+	if (touring) {
+		return (
+			<Suspense fallback={<div className="flex flex-1 items-center justify-center">加载中…</div>}>
+				<WelcomeTour onDone={() => setTouring(false)} />
+			</Suspense>
+		);
+	}
 	return (
-		<SetupWizard
-			state={state}
-			platform={state.platform}
-			installCommandFor={installCommand}
-			onRetryDetection={() => void runDetection()}
-			onBeginDownload={state.beginDownload}
-			onAcceptInstalled={state.acceptInstalled}
-			onCopyCommand={state.copyInstallCommand}
-			onProviderContinue={state.resolveProvider}
-			onChooseMode={state.setApprovalMode}
-			onFinish={state.finish}
-			onBack={state.goBack}
-			onRetry={state.retry}
-		/>
+		<Suspense fallback={<div className="flex flex-1 items-center justify-center">加载中…</div>}>
+			<SetupWizard
+				state={state}
+				platform={state.platform}
+				installCommandFor={installCommand}
+				onRetryDetection={() => void runDetection()}
+				onBeginDownload={state.beginDownload}
+				onAcceptInstalled={state.acceptInstalled}
+				onCopyCommand={state.copyInstallCommand}
+				onProviderContinue={state.resolveProvider}
+				onChooseMode={state.setApprovalMode}
+				onFinish={state.finish}
+				onBack={state.goBack}
+				onRetry={state.retry}
+			/>
+		</Suspense>
 	);
 }
