@@ -17,6 +17,7 @@
 ### 会话删除
 
 之前没有实现。新增：
+
 - Rust 命令 `delete_session`：先关闭会话（如果开着），再删除 `~/.omp/agent/sessions/<id>/` 目录
 - Bridge 函数 `deleteSession`
 - 会话行增加删除按钮（悬停显示）和右键菜单项，需要点击两次确认
