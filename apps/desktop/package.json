@@ -14,6 +14,7 @@
 	"dependencies": {
 		"@minds/runtime-contract": "workspace:*",
 		"@minds/ui": "workspace:*",
+		"@tanstack/react-virtual": "^3.14.34",
 		"@tauri-apps/api": "2.13.0",
 		"lucide-react": "1.88.0",
 		"motion": "15.0.2",

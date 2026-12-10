@@ -6,6 +6,7 @@ import { useTimelineWindow } from "../model/message-window";
 import { Composer } from "./composer";
 import { FollowScroll } from "./follow-scroll";
 import { type OpenPathHandler, TurnBlock } from "./turn-block";
+import { VirtualizedTranscript } from "./virtualized-transcript";
 
 /**
  * The runtime is booting.
@@ -170,6 +171,13 @@ export function ConversationView({
 					) : (
 						<EmptyState />
 					)
+				) : transcript.blocks.length > 100 ? (
+					<VirtualizedTranscript
+						blocks={transcript.blocks}
+						live={live}
+						revision={revision}
+						onOpenPath={onOpenPath}
+					/>
 				) : (
 					<>
 						{transcript.hidden > 0 && (
