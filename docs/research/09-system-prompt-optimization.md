@@ -35,7 +35,7 @@
 OMP 模板只有 `{{ personality }}` 一个注入点。用 `omp-style.sh` 组合五层为单层：
 
 ```
-IDENTITY.md          ← 身份（我是谁）
+IDENTITY.md          ← Claude Code 原版工作哲学（基础层）
 styles/<name>.md     ← 风格（怎么说话 + Good/Bad 示例）
 PREFERENCES.md       ← 偏好（emoji/解释深度/主动建议/注释语言）
 ANTI_SYCOPHANCY.md   ← 反谄媚（绝不做）
@@ -47,7 +47,7 @@ LANGUAGE.md          ← 语言（用什么语言）
 | 文件 | 作用 | 可独立编辑 |
 |------|------|-----------|
 | `SYSTEM_TEMPLATE.md` | 替换整个系统模板（Jinja） | ✓ |
-| `IDENTITY.md` | 角色定义（学 Claude Code：三句话） | ✓ |
+| `IDENTITY.md` | Claude Code 原版工作哲学（10 条核心原则） | ✓ |
 | `PREFERENCES.md` | 个人偏好开关 | ✓ |
 | `ANTI_SYCOPHANCY.md` | 禁止谄媚规则 | ✓ |
 | `LANGUAGE.md` | 语言偏好 | ✓ |
@@ -73,3 +73,9 @@ omp-style <style>    # 切换风格并组合
 4. **v2.1.34 删了 "Professional objectivity"** — 说明反谄媚可以内嵌到身份层而非独立大段
 5. **行动导向** — 大量 "doing tasks" 指令，不空谈
 6. **Good/Bad 示例** — 每个风格预设都配正反例，examples > rules
+
+## 分层逻辑
+
+默认 = Claude Code 极端简洁（IDENTITY + concise），不做任何优化。
+优化版 = 在基础上叠加反谄媚 + 偏好 + 语言规则。
+其他风格 = 保持 Claude Code 身份，换沟通方式。
