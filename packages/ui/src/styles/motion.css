@@ -787,7 +787,9 @@
 	.minds-dl-ring,
 	.minds-dl-check-icon,
 	.minds-leaf {
+		/* biome-ignore lint/complexity/noImportantStyles: reduced-motion must override all component transitions */
 		transition-duration: 1ms !important;
+		/* biome-ignore lint/complexity/noImportantStyles: reduced-motion must override all component transitions */
 		transition-delay: 0ms !important;
 	}
 }
