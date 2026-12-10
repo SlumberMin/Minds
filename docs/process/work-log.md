@@ -4,6 +4,55 @@
 
 ---
 
+## 2026-12-11 · MTS 研究阶段完成
+
+完成 Minds Tool System（MTS）研究阶段：六项目审计 + 现有代码盘点 + 架构设计 + P0 实施计划。
+
+### 已完成
+
+- **六项目研究**：Zed、Goose、OpenHands、Windows MCP Server、desk-mcp、OpenClaw + MCP 协议
+- **现有代码审计**：HostTool 机制、审批引擎、Agent-Trace、Workspace、Terminal、MCP 配置等 12 个模块盘点
+- **架构设计文档**（`docs/research/25-mts-architecture.md`）：
+  - Crate 分层（tool-system / tool-desktop / tool-developer / tool-media / tool-system-info）
+  - ToolManifest 统一工具定义
+  - ToolRegistry + 渐进发现（模式 A 完整注册 → 模式 B 搜索加载）
+  - 分层权限（硬编码 > 注解 > 用户规则 > 全局策略 > 会话覆盖）
+  - ToolResult + Artifact 系统
+  - OMP HostTool 桥接方案
+  - Desktop Tools STA 线程单例 + 断路器
+  - Tool Pack 与第三方扩展生态
+  - Tool / Script / Skill / Recipe 职责区分
+- **P0 实施计划**（`docs/research/26-mts-p0-implementation-plan.md`）：8 步 4.5 天
+
+### 关键设计决策
+
+- **HostTool 而非 MCP Server**：减少 IPC 开销，宿主直接执行
+- **注解即策略**：readOnlyHint 自动放行，destructiveHint 必须确认
+- **STA 线程单例**：所有 COM/UIA 操作序列化到单个 STA 线程
+- **复用审批引擎**：扩展现有 approval.rs，不重写
+- **渐进发现**：初期 < 25 工具完整注册，后期引入 Tool Search
+
+### 高价值模式（从参考项目提取）
+
+| 模式 | 来源 | 应用 |
+|------|------|------|
+| `Result<Output, Output>` 让错误也结构化 | Zed | ToolResult 的 Error 变体 |
+| 注解驱动权限 | Windows MCP Server | ToolAnnotations → PermissionDecision |
+| 五层策略组合 | OpenClaw | 硬编码 → 注解 → 用户 → 全局 → 会话 |
+| STA `Desktop.Do()` 序列化 | Windows MCP Server | tool-desktop 的 StaExecutor |
+| 断路器 + 冷却 | desk-mcp | UIA 操作超时保护 |
+| 紧凑树格式 | desk-mcp | UI Tree > 50% token 节省 |
+| 工具分组 `group:*` | OpenClaw | 批量管理工具集 |
+| Recipe（YAML 工作流） | Goose | 未来 P5+ 复用 |
+| SKILL.md 兼容 | Zed + Goose | 与 Agent Skills 规范兼容 |
+
+### 下一步
+
+- P0 实施：新建 `crates/tool-system/`，8 步 4.5 天
+- 首批工具：screenshot、git_status、find_files 等 18 个（P1）
+
+---
+
 ## 2026-12-11 · Claude 工具链内置 + 消息模型演进 + 自动更新
 
 完成 B5-B8 消息模型演进、自动更新系统、PowerShell 7 偏好、工具调用失败防护，以及 Claude 工具链内置。
