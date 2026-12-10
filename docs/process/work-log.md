@@ -4,6 +4,23 @@
 
 ---
 
+## 2026-12-10 · Phase 2 架构升级设计方案（8 份）
+
+完成优化计划第十七节全部设计文档：
+
+| 文档 | 内容 |
+|---|---|
+| [16-架构演进](../research/16-architecture-evolution.md) | 当前/目标架构图 + RuntimeAdapter 五步演进（能力协商/Trace/多会话/后台/Pause） |
+| [17-Capability Registry](../research/17-capability-registry-design.md) | 统一能力注册表（10 种 CapabilityKind + 信任等级 + 权限声明） |
+| [18-后台任务](../research/18-background-task-design.md) | Task→Run→Step→Event→Checkpoint 事件源架构 + 9 态状态机 |
+| [19-模型路由](../research/19-model-router-design.md) | 5 种路由策略 + 预算控制 + Fallback 链 + 成本估算 |
+| [20-上下文编译](../research/20-context-compiler-design.md) | 六层上下文模型 + Repo Map + 记忆系统 + 编译管线 |
+| [21-权限与沙箱](../research/21-permission-sandbox-design.md) | 8 维权限 + 5 级作用域 + 审计追踪 + 三阶段迁移 |
+| [22-性能优化](../research/22-performance-optimization.md) | 行级虚拟化 + 文件树虚拟化 + 启动优化 + 内存泄漏检测 |
+| [23-开发路线图](../research/23-development-roadmap.md) | 7 阶段（A-G）+ 6 里程碑 + 关键路径 A→B→F |
+
+---
+
 ## 2026-12-10 · Phase 1 开源项目深度研究
 
 四线并行研究 Goose / OpenHands / Agent Trace / assistant-ui，综合提取可操作建议。
