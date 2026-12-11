@@ -15,7 +15,7 @@
   - `capture_window`：按标题截取窗口
   - `capture_region`：截取指定矩形区域
   - 所有截图保存为 PNG，使用 image crate 编码
-  
+
 - **输入工具**（3 个）：
   - `key_press`：模拟按键和组合键（如 ctrl+c）
   - `mouse_click`：模拟鼠标点击（左/右/中键，支持双击）
@@ -100,17 +100,17 @@ MTS 核心功能已全部完成。后续可选方向：
 
 ### 高价值模式（从参考项目提取）
 
-| 模式 | 来源 | 应用 |
-|------|------|------|
-| `Result<Output, Output>` 让错误也结构化 | Zed | ToolResult 的 Error 变体 |
-| 注解驱动权限 | Windows MCP Server | ToolAnnotations → PermissionDecision |
-| 五层策略组合 | OpenClaw | 硬编码 → 注解 → 用户 → 全局 → 会话 |
-| STA `Desktop.Do()` 序列化 | Windows MCP Server | tool-desktop 的 StaExecutor |
-| 断路器 + 冷却 | desk-mcp | UIA 操作超时保护 |
-| 紧凑树格式 | desk-mcp | UI Tree > 50% token 节省 |
-| 工具分组 `group:*` | OpenClaw | 批量管理工具集 |
-| Recipe（YAML 工作流） | Goose | 未来 P5+ 复用 |
-| SKILL.md 兼容 | Zed + Goose | 与 Agent Skills 规范兼容 |
+| 模式                                    | 来源               | 应用                                 |
+| --------------------------------------- | ------------------ | ------------------------------------ |
+| `Result<Output, Output>` 让错误也结构化 | Zed                | ToolResult 的 Error 变体             |
+| 注解驱动权限                            | Windows MCP Server | ToolAnnotations → PermissionDecision |
+| 五层策略组合                            | OpenClaw           | 硬编码 → 注解 → 用户 → 全局 → 会话   |
+| STA `Desktop.Do()` 序列化               | Windows MCP Server | tool-desktop 的 StaExecutor          |
+| 断路器 + 冷却                           | desk-mcp           | UIA 操作超时保护                     |
+| 紧凑树格式                              | desk-mcp           | UI Tree > 50% token 节省             |
+| 工具分组 `group:*`                      | OpenClaw           | 批量管理工具集                       |
+| Recipe（YAML 工作流）                   | Goose              | 未来 P5+ 复用                        |
+| SKILL.md 兼容                           | Zed + Goose        | 与 Agent Skills 规范兼容             |
 
 ### 下一步
 
@@ -131,14 +131,14 @@ MTS 核心功能已全部完成。后续可选方向：
 
 ### P3 集成测试（6 个）
 
-| 测试 | 验证内容 |
-|------|----------|
-| `e2e_tool_registration_and_execution` | 注册 → 执行 → 结果 |
-| `e2e_permission_check` | readOnlyHint 自动放行 |
-| `e2e_trace_recording` | Trace 记录不 panic |
-| `e2e_audit_persistence` | 审计落库 → 查询 |
-| `e2e_schema_validation` | 参数校验 |
-| `e2e_omp_bridge_conversion` | ToolManifest → HostTool |
+| 测试                                  | 验证内容                |
+| ------------------------------------- | ----------------------- |
+| `e2e_tool_registration_and_execution` | 注册 → 执行 → 结果      |
+| `e2e_permission_check`                | readOnlyHint 自动放行   |
+| `e2e_trace_recording`                 | Trace 记录不 panic      |
+| `e2e_audit_persistence`               | 审计落库 → 查询         |
+| `e2e_schema_validation`               | 参数校验                |
+| `e2e_omp_bridge_conversion`           | ToolManifest → HostTool |
 
 ### 测试结果
 
@@ -149,13 +149,13 @@ MTS 核心功能已全部完成。后续可选方向：
 
 ### 新增 UIA 工具
 
-| 工具 | 功能 | 权限 |
-|------|------|------|
-| `ui_tree` | 获取 UI 元素树 | ReadOnly |
-| `ui_find` | 按名称/ID 查找元素 | ReadOnly |
-| `ui_click` | 点击/调用元素 | Destructive |
-| `ui_type` | 输入文本到元素 | Destructive |
-| `ui_get_value` | 获取元素值/文本 | ReadOnly |
+| 工具           | 功能               | 权限        |
+| -------------- | ------------------ | ----------- |
+| `ui_tree`      | 获取 UI 元素树     | ReadOnly    |
+| `ui_find`      | 按名称/ID 查找元素 | ReadOnly    |
+| `ui_click`     | 点击/调用元素      | Destructive |
+| `ui_type`      | 输入文本到元素     | Destructive |
+| `ui_get_value` | 获取元素值/文本    | ReadOnly    |
 
 ### 实现细节
 
@@ -178,19 +178,19 @@ MTS 核心功能已全部完成。后续可选方向：
 
 ### Win32 桌面工具
 
-| 工具 | API | 功能 |
-|------|-----|------|
-| `list_windows` | EnumWindows | 列出所有可见窗口 |
-| `get_active_window` | GetForegroundWindow | 获取前台窗口 |
-| `get_display_info` | EnumDisplayMonitors | 获取显示器信息 |
-| `memory_usage` | GlobalMemoryStatusEx | 获取内存使用情况 |
-| `list_processes` | CreateToolhelp32Snapshot | 列出进程 |
+| 工具                | API                      | 功能             |
+| ------------------- | ------------------------ | ---------------- |
+| `list_windows`      | EnumWindows              | 列出所有可见窗口 |
+| `get_active_window` | GetForegroundWindow      | 获取前台窗口     |
+| `get_display_info`  | EnumDisplayMonitors      | 获取显示器信息   |
+| `memory_usage`      | GlobalMemoryStatusEx     | 获取内存使用情况 |
+| `list_processes`    | CreateToolhelp32Snapshot | 列出进程         |
 
 ### 构建工具
 
-| 工具 | 功能 | 支持 |
-|------|------|------|
-| `run_tests` | 运行测试 | cargo / npm / bun / pytest |
+| 工具          | 功能     | 支持                               |
+| ------------- | -------- | ---------------------------------- |
+| `run_tests`   | 运行测试 | cargo / npm / bun / pytest         |
 | `check_types` | 类型检查 | cargo check / tsc / mypy / pyright |
 
 ### 技术要点
@@ -207,26 +207,26 @@ MTS 核心功能已全部完成。后续可选方向：
 
 ### tool-developer（跨平台）
 
-| 工具 | 功能 |
-|------|------|
-| `git_status` | 显示工作树状态 |
-| `git_diff` | 显示变更差异 |
-| `find_files` | 按文件名模式搜索 |
-| `search_code` | 正则搜索文件内容 |
-| `file_info` | 文件元信息 + SHA-256 |
-| `image_info` | 图片尺寸/格式 |
-| `image_resize` | 调整图片尺寸 |
+| 工具           | 功能                 |
+| -------------- | -------------------- |
+| `git_status`   | 显示工作树状态       |
+| `git_diff`     | 显示变更差异         |
+| `find_files`   | 按文件名模式搜索     |
+| `search_code`  | 正则搜索文件内容     |
+| `file_info`    | 文件元信息 + SHA-256 |
+| `image_info`   | 图片尺寸/格式        |
+| `image_resize` | 调整图片尺寸         |
 
 ### tool-desktop（Windows）
 
-| 工具 | 功能 | 状态 |
-|------|------|------|
-| `list_windows` | 列出可见窗口 | stub |
-| `get_active_window` | 获取活动窗口 | stub |
-| `get_display_info` | 获取显示器信息 | stub |
-| `system_info` | 系统信息 | 简化实现 |
-| `memory_usage` | 内存使用 | stub |
-| `list_processes` | 进程列表 | stub |
+| 工具                | 功能           | 状态     |
+| ------------------- | -------------- | -------- |
+| `list_windows`      | 列出可见窗口   | stub     |
+| `get_active_window` | 获取活动窗口   | stub     |
+| `get_display_info`  | 获取显示器信息 | stub     |
+| `system_info`       | 系统信息       | 简化实现 |
+| `memory_usage`      | 内存使用       | stub     |
+| `list_processes`    | 进程列表       | stub     |
 
 ### 测试
 
@@ -265,12 +265,12 @@ crates/
 
 ### 测试结果
 
-| Crate | 测试数 |
-|-------|--------|
-| tool-system | 46 |
-| tool-developer | 9 |
-| tool-desktop | 7 |
-| **总计** | **62** |
+| Crate          | 测试数 |
+| -------------- | ------ |
+| tool-system    | 46     |
+| tool-developer | 9      |
+| tool-desktop   | 7      |
+| **总计**       | **62** |
 
 全部通过，零 clippy 代码警告（仅剩依赖版本重复的无害警告）。
 
@@ -286,13 +286,13 @@ crates/
 
 ### 实现的 Win32 工具
 
-| 工具 | API | 功能 |
-|------|-----|------|
-| `list_windows` | EnumWindows | 列出所有可见窗口 |
-| `get_active_window` | GetForegroundWindow | 获取前台窗口 |
-| `get_display_info` | EnumDisplayMonitors | 获取显示器信息 |
-| `memory_usage` | GlobalMemoryStatusEx | 获取内存使用情况 |
-| `list_processes` | CreateToolhelp32Snapshot | 列出进程 |
+| 工具                | API                      | 功能             |
+| ------------------- | ------------------------ | ---------------- |
+| `list_windows`      | EnumWindows              | 列出所有可见窗口 |
+| `get_active_window` | GetForegroundWindow      | 获取前台窗口     |
+| `get_display_info`  | EnumDisplayMonitors      | 获取显示器信息   |
+| `memory_usage`      | GlobalMemoryStatusEx     | 获取内存使用情况 |
+| `list_processes`    | CreateToolhelp32Snapshot | 列出进程         |
 
 ### 技术细节
 
@@ -313,9 +313,9 @@ crates/
 
 ### 新增工具
 
-| 工具 | 功能 | 支持 |
-|------|------|------|
-| `run_tests` | 运行测试 | cargo / npm / bun / pytest |
+| 工具          | 功能     | 支持                               |
+| ------------- | -------- | ---------------------------------- |
+| `run_tests`   | 运行测试 | cargo / npm / bun / pytest         |
 | `check_types` | 类型检查 | cargo check / tsc / mypy / pyright |
 
 ### 实现细节
@@ -333,15 +333,15 @@ crates/
 
 ### 新增工具
 
-| 工具 | 功能 | 权限 |
-|------|------|------|
-| `git_status` | 显示工作树状态 | ReadOnly |
-| `git_diff` | 显示变更差异 | ReadOnly |
-| `find_files` | 按文件名模式搜索 | ReadOnly |
-| `search_code` | 正则搜索文件内容 | ReadOnly |
-| `file_info` | 获取文件详细信息 | ReadOnly |
-| `image_info` | 获取图片尺寸/格式 | ReadOnly |
-| `image_resize` | 调整图片尺寸 | Destructive |
+| 工具           | 功能              | 权限        |
+| -------------- | ----------------- | ----------- |
+| `git_status`   | 显示工作树状态    | ReadOnly    |
+| `git_diff`     | 显示变更差异      | ReadOnly    |
+| `find_files`   | 按文件名模式搜索  | ReadOnly    |
+| `search_code`  | 正则搜索文件内容  | ReadOnly    |
+| `file_info`    | 获取文件详细信息  | ReadOnly    |
+| `image_info`   | 获取图片尺寸/格式 | ReadOnly    |
+| `image_resize` | 调整图片尺寸      | Destructive |
 
 ### 实现细节
 
@@ -379,17 +379,17 @@ crates/tool-developer/
 
 ### P0 核心基础设施（tool-system）
 
-| 步骤 | 模块 | 内容 | 测试 |
-|------|------|------|------|
-| 1 | `manifest.rs` | ToolManifest、ToolCategory（9 种）、Platform、ExecutorRef（5 种）、ToolAnnotations（7 个 hint）、ExecutionPolicy、ToolPack | 4 |
-| 2 | `registry.rs` | ToolRegistry（HashMap 存储）、ToolContext、ToolGroups（8 个默认分组）、register/get/search/available/expand_group | 10 |
-| 3 | `result.rs` | ToolResult、ToolStatus（Success/Error/Cancelled/TimedOut）、ToolContent（Text/Json/Image/File/Resource） | 5 |
-| 4 | `artifact.rs` | Artifact、ArtifactStore（temp/permanent 双目录）、create_temp/create_permanent/create_from_path/remove/cleanup_temp | 5 |
-| 5 | `validate.rs` | validate_args() 使用 jsonschema crate，简化错误格式 | 4 |
-| 6 | `permission.rs` | ToolPermissionManager 五层检查：硬编码 → 会话 → 规则 → 注解 → 全局策略；PolicyMode（ReadOnly/AskBeforeWrite/Smart/Yolo）；通配符模式匹配 | 8 |
-| 7 | `audit.rs` | AuditLog（SQLite WAL 模式）、record/query/trim/count、SHA-256 参数哈希 | 4 |
-| 8 | `executor.rs` | ToolExecutor trait、NativeExecutor（函数注册表）、ExecutionContext、CancellationToken、ToolError、**Trace 集成** | 5 |
-| 9 | `omp_bridge.rs` | build_host_tools() 将 ToolManifest 转为 HostTool；验证 → 权限 → 执行流程；Arc 共享 executor/permissions | 2 |
+| 步骤 | 模块            | 内容                                                                                                                                     | 测试 |
+| ---- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| 1    | `manifest.rs`   | ToolManifest、ToolCategory（9 种）、Platform、ExecutorRef（5 种）、ToolAnnotations（7 个 hint）、ExecutionPolicy、ToolPack               | 4    |
+| 2    | `registry.rs`   | ToolRegistry（HashMap 存储）、ToolContext、ToolGroups（8 个默认分组）、register/get/search/available/expand_group                        | 10   |
+| 3    | `result.rs`     | ToolResult、ToolStatus（Success/Error/Cancelled/TimedOut）、ToolContent（Text/Json/Image/File/Resource）                                 | 5    |
+| 4    | `artifact.rs`   | Artifact、ArtifactStore（temp/permanent 双目录）、create_temp/create_permanent/create_from_path/remove/cleanup_temp                      | 5    |
+| 5    | `validate.rs`   | validate_args() 使用 jsonschema crate，简化错误格式                                                                                      | 4    |
+| 6    | `permission.rs` | ToolPermissionManager 五层检查：硬编码 → 会话 → 规则 → 注解 → 全局策略；PolicyMode（ReadOnly/AskBeforeWrite/Smart/Yolo）；通配符模式匹配 | 8    |
+| 7    | `audit.rs`      | AuditLog（SQLite WAL 模式）、record/query/trim/count、SHA-256 参数哈希                                                                   | 4    |
+| 8    | `executor.rs`   | ToolExecutor trait、NativeExecutor（函数注册表）、ExecutionContext、CancellationToken、ToolError、**Trace 集成**                         | 5    |
+| 9    | `omp_bridge.rs` | build_host_tools() 将 ToolManifest 转为 HostTool；验证 → 权限 → 执行流程；Arc 共享 executor/permissions                                  | 2    |
 
 ### host-tools 集成
 
@@ -400,6 +400,7 @@ crates/tool-developer/
 - **lib.rs**：使用 ToolRegistry + NativeExecutor + omp_bridge 构建 HostTool
 
 迁移后的工具自动获得：
+
 - Schema 验证（参数错误返回可读消息）
 - 权限检查（注解驱动：readOnlyHint 自动放行，destructiveHint 需确认）
 - Trace 记录（每次调用自动记录 tool span）

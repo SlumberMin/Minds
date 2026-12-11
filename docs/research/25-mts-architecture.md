@@ -8,59 +8,59 @@
 
 ## 实施进度
 
-| 阶段 | 内容 | 状态 |
-|------|------|------|
-| P0 | 核心基础设施（tool-system crate） | ✅ 完成 |
-| P0+ | 现有 host-tools 迁移到 MTS | ✅ 完成 |
-| P1 | 首批工具（developer + desktop） | ✅ 完成 |
-| P2 | 桌面自动化（UIA） | ✅ 完成 |
-| P3 | 端到端集成验证 | ✅ 完成 |
-| P4+ | 截图与输入工具 | ✅ 完成 |
+| 阶段 | 内容                              | 状态    |
+| ---- | --------------------------------- | ------- |
+| P0   | 核心基础设施（tool-system crate） | ✅ 完成 |
+| P0+  | 现有 host-tools 迁移到 MTS        | ✅ 完成 |
+| P1   | 首批工具（developer + desktop）   | ✅ 完成 |
+| P2   | 桌面自动化（UIA）                 | ✅ 完成 |
+| P3   | 端到端集成验证                    | ✅ 完成 |
+| P4+  | 截图与输入工具                    | ✅ 完成 |
 
 ### 已实现工具清单
 
 **tool-developer（跨平台，9 个工具）**
 
-| 工具 | 功能 | 权限 |
-|------|------|------|
-| `git_status` | 显示工作树状态 | ReadOnly |
-| `git_diff` | 显示变更差异 | ReadOnly |
-| `find_files` | 按文件名模式搜索 | ReadOnly |
-| `search_code` | 正则搜索文件内容 | ReadOnly |
-| `file_info` | 文件元信息 + SHA-256 | ReadOnly |
-| `image_info` | 图片尺寸/格式 | ReadOnly |
-| `image_resize` | 调整图片尺寸 | Destructive |
-| `run_tests` | 运行测试（cargo/npm/bun/pytest） | ReadOnly |
-| `check_types` | 类型检查（cargo/tsc/mypy/pyright） | ReadOnly |
+| 工具           | 功能                               | 权限        |
+| -------------- | ---------------------------------- | ----------- |
+| `git_status`   | 显示工作树状态                     | ReadOnly    |
+| `git_diff`     | 显示变更差异                       | ReadOnly    |
+| `find_files`   | 按文件名模式搜索                   | ReadOnly    |
+| `search_code`  | 正则搜索文件内容                   | ReadOnly    |
+| `file_info`    | 文件元信息 + SHA-256               | ReadOnly    |
+| `image_info`   | 图片尺寸/格式                      | ReadOnly    |
+| `image_resize` | 调整图片尺寸                       | Destructive |
+| `run_tests`    | 运行测试（cargo/npm/bun/pytest）   | ReadOnly    |
+| `check_types`  | 类型检查（cargo/tsc/mypy/pyright） | ReadOnly    |
 
 **tool-desktop（Windows，14 个工具）**
 
-| 工具 | 功能 | 权限 |
-|------|------|------|
-| `list_windows` | 列出可见窗口 | ReadOnly |
-| `get_active_window` | 获取前台窗口 | ReadOnly |
-| `get_display_info` | 获取显示器信息 | ReadOnly |
-| `system_info` | 系统信息 | ReadOnly |
-| `memory_usage` | 内存使用情况 | ReadOnly |
-| `list_processes` | 进程列表 | ReadOnly |
-| `ui_tree` | 获取 UI 元素树 | ReadOnly |
-| `ui_find` | 按名称/ID 查找元素 | ReadOnly |
-| `ui_click` | 点击/调用元素 | Destructive |
-| `ui_type` | 输入文本到元素 | Destructive |
-| `ui_get_value` | 获取元素值/文本 | ReadOnly |
-| `screenshot` | 截取全屏 | ReadOnly |
-| `capture_window` | 截取指定窗口 | ReadOnly |
-| `capture_region` | 截取指定区域 | ReadOnly |
-| `key_press` | 模拟按键 | Destructive |
-| `mouse_click` | 模拟鼠标点击 | Destructive |
-| `mouse_move` | 移动鼠标 | Destructive |
+| 工具                | 功能               | 权限        |
+| ------------------- | ------------------ | ----------- |
+| `list_windows`      | 列出可见窗口       | ReadOnly    |
+| `get_active_window` | 获取前台窗口       | ReadOnly    |
+| `get_display_info`  | 获取显示器信息     | ReadOnly    |
+| `system_info`       | 系统信息           | ReadOnly    |
+| `memory_usage`      | 内存使用情况       | ReadOnly    |
+| `list_processes`    | 进程列表           | ReadOnly    |
+| `ui_tree`           | 获取 UI 元素树     | ReadOnly    |
+| `ui_find`           | 按名称/ID 查找元素 | ReadOnly    |
+| `ui_click`          | 点击/调用元素      | Destructive |
+| `ui_type`           | 输入文本到元素     | Destructive |
+| `ui_get_value`      | 获取元素值/文本    | ReadOnly    |
+| `screenshot`        | 截取全屏           | ReadOnly    |
+| `capture_window`    | 截取指定窗口       | ReadOnly    |
+| `capture_region`    | 截取指定区域       | ReadOnly    |
+| `key_press`         | 模拟按键           | Destructive |
+| `mouse_click`       | 模拟鼠标点击       | Destructive |
+| `mouse_move`        | 移动鼠标           | Destructive |
 
 **host-tools（跨平台，3 个工具）**
 
-| 工具 | 功能 | 权限 |
-|------|------|------|
-| `web_fetch` | 获取网页内容 | ReadOnly |
-| `web_search` | 网页搜索 | ReadOnly |
+| 工具            | 功能                  | 权限        |
+| --------------- | --------------------- | ----------- |
+| `web_fetch`     | 获取网页内容          | ReadOnly    |
+| `web_search`    | 网页搜索              | ReadOnly    |
 | `notebook_edit` | 编辑 Jupyter Notebook | Destructive |
 
 **总计：23 个工具，70 个测试全部通过**
@@ -71,30 +71,30 @@
 
 ### 1.1 参考项目关键发现
 
-| 项目 | 核心模式 | 对 MTS 的价值 |
-|------|----------|--------------|
-| **Zed** | 编译期 `tools!` 宏注册；`AgentTool` trait 强类型 Input/Output；`Result<Output, Output>` 让错误也成为模型可读的结构化输出；分层权限（硬编码 > deny > confirm > allow > 默认）；Shell 命令解析器检测管道链 | trait 定义 + 编译期注册 + 分层权限 |
-| **Goose** | MCP-first 扩展模型（一切皆 MCP Server）；Recipe（YAML 打包指令+工具+参数+重试）；Skill（SKILL.md）；三种权限模式（自主/手动/智能）；<25 工具预算 | MCP 扩展 + Recipe/Skill 高层抽象 + 工具预算意识 |
-| **OpenHands** | 工具定义与执行器分离；多仓库架构（SDK / UI / Extensions）；事件记录与执行环境隔离 | 定义/执行分离的参考 |
+| 项目                   | 核心模式                                                                                                                                                                                                                                                                                        | 对 MTS 的价值                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| **Zed**                | 编译期 `tools!` 宏注册；`AgentTool` trait 强类型 Input/Output；`Result<Output, Output>` 让错误也成为模型可读的结构化输出；分层权限（硬编码 > deny > confirm > allow > 默认）；Shell 命令解析器检测管道链                                                                                        | trait 定义 + 编译期注册 + 分层权限              |
+| **Goose**              | MCP-first 扩展模型（一切皆 MCP Server）；Recipe（YAML 打包指令+工具+参数+重试）；Skill（SKILL.md）；三种权限模式（自主/手动/智能）；<25 工具预算                                                                                                                                                | MCP 扩展 + Recipe/Skill 高层抽象 + 工具预算意识 |
+| **OpenHands**          | 工具定义与执行器分离；多仓库架构（SDK / UI / Extensions）；事件记录与执行环境隔离                                                                                                                                                                                                               | 定义/执行分离的参考                             |
 | **Windows MCP Server** | STA 线程单例（`Desktop.Do()` 序列化所有 COM/UIA 操作）；中间件链（inject-deps → cache-hints → audit → telemetry → rug-pull → tool-policy）；注解驱动权限（`ReadOnlyHint` 等是执行策略而非文档）；`IsError` 约定（预期失败返回 `isError` 结果，非 nil error 保留给基础设施故障）；哈希链审计日志 | STA 单例 + 中间件链 + 注解即策略 + IsError 约定 |
-| **desk-mcp** | 长驻 PowerShell worker（避免每次 1.5s 启动）；C# UIA 自有 STA 线程（`Slot`/`Pump` 模式）；断路器（90s 超时后冷却）；元素缓存环形缓冲（1000 上限）；紧凑树格式（位置数组代替命名对象，>50% token 节省）；Chrome DevTools Protocol 集成 | 长驻 worker + 断路器 + 紧凑树 + 元素缓存 |
-| **OpenClaw** | 五层工具策略（Profile → Provider → Global → Provider-specific → Sandbox）；工具分组（`group:fs`、`group:runtime`）；Node 伴侣设备模型；Tool Search 渐进发现；Code Mode 编程式工具访问 | 五层策略 + 工具分组 + 渐进发现 |
-| **MCP** | 三原语（Tools/Resources/Prompts）；JSON-RPC 2.0；能力协商；双重错误模型（协议错误 vs 执行错误）；内容多态（text/image/audio/resource_link）；输出 Schema；订阅式变更通知；渐进发现 | 协议基础 + 三原语 + 双重错误 |
+| **desk-mcp**           | 长驻 PowerShell worker（避免每次 1.5s 启动）；C# UIA 自有 STA 线程（`Slot`/`Pump` 模式）；断路器（90s 超时后冷却）；元素缓存环形缓冲（1000 上限）；紧凑树格式（位置数组代替命名对象，>50% token 节省）；Chrome DevTools Protocol 集成                                                           | 长驻 worker + 断路器 + 紧凑树 + 元素缓存        |
+| **OpenClaw**           | 五层工具策略（Profile → Provider → Global → Provider-specific → Sandbox）；工具分组（`group:fs`、`group:runtime`）；Node 伴侣设备模型；Tool Search 渐进发现；Code Mode 编程式工具访问                                                                                                           | 五层策略 + 工具分组 + 渐进发现                  |
+| **MCP**                | 三原语（Tools/Resources/Prompts）；JSON-RPC 2.0；能力协商；双重错误模型（协议错误 vs 执行错误）；内容多态（text/image/audio/resource_link）；输出 Schema；订阅式变更通知；渐进发现                                                                                                              | 协议基础 + 三原语 + 双重错误                    |
 
 ### 1.2 Minds 现有可复用资产
 
-| 组件 | 位置 | 复用度 | 说明 |
-|------|------|--------|------|
-| HostTool 机制 | `crates/vendor/omp-rpc/src/host_tool.rs` | **高** | 运行时无关，任何 Adapter 都能注册 |
-| Host-tools crate | `crates/host-tools/` | **高** | 已有 WebFetch/WebSearch/NotebookEdit 模板 |
-| 审批策略引擎 | `crates/runtime/src/approval.rs` | **高** | 路径规则 + 策略模式 + 审计，完全运行时无关 |
-| Agent-Trace | `crates/agent-trace/` | **高** | 已有 Tool/Approval SpanKind，直接对接 |
-| Workspace | `crates/workspace/` | **高** | 安全模型（不透明 ID、相对路径、包含检查） |
-| RuntimeAdapter trait | `crates/runtime/src/adapter.rs` | **高** | MTS 可实现此 trait |
-| Domain types | `crates/runtime/src/domain.rs` | **高** | 已运行时无关 |
-| MCP 配置管理 | `crates/runtime-omp/src/mcp.rs` | **高** | 自包含，合并语义完整 |
-| Terminal | `crates/terminal/` | **中** | Registry 模式可复用，需增强 |
-| Supervisor | `crates/runtime/src/supervisor.rs` | **高** | 纯状态机，无 I/O |
+| 组件                 | 位置                                     | 复用度 | 说明                                       |
+| -------------------- | ---------------------------------------- | ------ | ------------------------------------------ |
+| HostTool 机制        | `crates/vendor/omp-rpc/src/host_tool.rs` | **高** | 运行时无关，任何 Adapter 都能注册          |
+| Host-tools crate     | `crates/host-tools/`                     | **高** | 已有 WebFetch/WebSearch/NotebookEdit 模板  |
+| 审批策略引擎         | `crates/runtime/src/approval.rs`         | **高** | 路径规则 + 策略模式 + 审计，完全运行时无关 |
+| Agent-Trace          | `crates/agent-trace/`                    | **高** | 已有 Tool/Approval SpanKind，直接对接      |
+| Workspace            | `crates/workspace/`                      | **高** | 安全模型（不透明 ID、相对路径、包含检查）  |
+| RuntimeAdapter trait | `crates/runtime/src/adapter.rs`          | **高** | MTS 可实现此 trait                         |
+| Domain types         | `crates/runtime/src/domain.rs`           | **高** | 已运行时无关                               |
+| MCP 配置管理         | `crates/runtime-omp/src/mcp.rs`          | **高** | 自包含，合并语义完整                       |
+| Terminal             | `crates/terminal/`                       | **中** | Registry 模式可复用，需增强                |
+| Supervisor           | `crates/runtime/src/supervisor.rs`       | **高** | 纯状态机，无 I/O                           |
 
 ### 1.3 现有主要限制
 
@@ -141,6 +141,7 @@ crates/terminal/          ← 已有：PTY 终端
 ```
 
 约束：
+
 - `crates/tool-system/` 不依赖 Tauri
 - `crates/tool-desktop/` 仅 Windows（`#[cfg(windows)]`）
 - OMP wire 类型只出现在 `crates/runtime-omp/` 和 `crates/vendor/`
@@ -332,10 +333,12 @@ impl ToolRegistry {
 ### 4.2 两种发现模式
 
 **模式 A：完整注册**（工具数 < 25）
+
 - 所有工具 Schema 一次性发给模型
 - 适用于核心工具集
 
 **模式 B：渐进发现**（工具数 > 25）
+
 - 模型先看到工具类别和搜索接口
 - 按任务搜索，按需加载详细 Schema
 - 参考 OpenClaw 的 `tool_search` + `tool_describe`
@@ -487,14 +490,17 @@ pub struct Artifact {
 ### 7.1 选定方案：HostTool 统一桥接
 
 **不选 MCP Server 方案的原因：**
+
 - 增加进程间通信开销
 - 需要独立管理 MCP Server 生命周期
 - Minds 宿主已经能直接执行这些工具
 
 **不选 Runtime Adapter 方案的原因：**
+
 - RuntimeAdapter 是会话级的，工具应该跨会话持久
 
 **选定方案：**
+
 - 所有 MTS 工具在 Rust 宿主实现
 - 通过 `crates/host-tools/` 的 `build_tools()` 注册为 OMP HostTool
 - OMP 通过 `host_tool_call` RPC 回调宿主执行
@@ -648,23 +654,23 @@ pub enum EntryPoint {
 
 ### 9.2 工具来源
 
-| 来源 | 说明 | 安装方式 |
-|------|------|----------|
-| 内置 | Minds 自带的 Tool Packs | 随应用安装 |
-| 用户本地 | 用户自己开发的工具包 | 指定目录 |
-| 官方 | Minds 团队发布的扩展包 | 应用内安装 |
-| 第三方 | 社区开发的工具包 | 应用内安装（审查） |
-| MCP Server | 外部 MCP 服务器提供的工具 | 配置 stdio/HTTP |
+| 来源       | 说明                      | 安装方式           |
+| ---------- | ------------------------- | ------------------ |
+| 内置       | Minds 自带的 Tool Packs   | 随应用安装         |
+| 用户本地   | 用户自己开发的工具包      | 指定目录           |
+| 官方       | Minds 团队发布的扩展包    | 应用内安装         |
+| 第三方     | 社区开发的工具包          | 应用内安装（审查） |
+| MCP Server | 外部 MCP 服务器提供的工具 | 配置 stdio/HTTP    |
 
 ### 9.3 Tool / Script / Skill / Recipe 区分
 
-| 概念 | 职责 | 形态 |
-|------|------|------|
-| **Tool** | 原子操作（截图、git status） | ToolManifest + Executor |
-| **Script** | Tool 背后的执行实现 | PowerShell / Python / Rust |
-| **Skill** | 教 Agent 何时/如何使用工具 | SKILL.md（兼容 Agent Skills 规范） |
-| **Recipe** | 可复用的固定工作流 | YAML（打包指令+工具+参数+重试） |
-| **MCP** | 外部工具接入协议 | JSON-RPC 2.0 over stdio/HTTP |
+| 概念       | 职责                         | 形态                               |
+| ---------- | ---------------------------- | ---------------------------------- |
+| **Tool**   | 原子操作（截图、git status） | ToolManifest + Executor            |
+| **Script** | Tool 背后的执行实现          | PowerShell / Python / Rust         |
+| **Skill**  | 教 Agent 何时/如何使用工具   | SKILL.md（兼容 Agent Skills 规范） |
+| **Recipe** | 可复用的固定工作流           | YAML（打包指令+工具+参数+重试）    |
+| **MCP**    | 外部工具接入协议             | JSON-RPC 2.0 over stdio/HTTP       |
 
 ---
 
@@ -690,38 +696,38 @@ pub enum EntryPoint {
 
 ### P0：基础架构（预计 3-5 天）
 
-| 任务 | 产出 |
-|------|------|
+| 任务                       | 产出                                                       |
+| -------------------------- | ---------------------------------------------------------- |
 | 新建 `crates/tool-system/` | ToolManifest、ToolRegistry、ToolExecutor trait、ToolResult |
-| Schema 验证 | 基于 JSON Schema 的参数校验 |
-| 权限管理器 | 扩展现有审批引擎，注解驱动策略 |
-| Artifact 系统 | 临时文件管理、大内容分流 |
-| Trace 集成 | Agent-Trace SpanKind::Tool 对接 |
-| 审计持久化 | SQLite 审计日志（复用 agent-trace storage 模式） |
-| OMP 桥接 | ToolRegistry → HostTool 转换 |
+| Schema 验证                | 基于 JSON Schema 的参数校验                                |
+| 权限管理器                 | 扩展现有审批引擎，注解驱动策略                             |
+| Artifact 系统              | 临时文件管理、大内容分流                                   |
+| Trace 集成                 | Agent-Trace SpanKind::Tool 对接                            |
+| 审计持久化                 | SQLite 审计日志（复用 agent-trace storage 模式）           |
+| OMP 桥接                   | ToolRegistry → HostTool 转换                               |
 
 ### P1：首批内置工具（预计 5-7 天）
 
-| 工具 | 执行器 | 权限 |
-|------|--------|------|
-| screenshot | Native (DXGI) | ScreenCapture |
-| capture_window | Native (PrintWindow) | ScreenCapture |
-| capture_region | Native (裁剪) | ScreenCapture |
-| list_windows | System (Win32) | ReadOnly |
-| get_active_window | System (Win32) | ReadOnly |
-| get_display_info | System (Win32) | ReadOnly |
-| git_status | Native (git CLI) | ReadOnly |
-| git_diff | Native (git CLI) | ReadOnly |
-| find_files | Native (Rust) | ReadOnly |
-| search_code | Native (Rust) | ReadOnly |
-| run_tests | Script (cargo/bun) | ProcessExec |
-| check_types | Script (tsc/cargo) | ProcessExec |
-| file_info | Native (Rust) | ReadOnly |
-| image_info | Native (image crate) | ReadOnly |
-| image_resize | Native (image crate) | FileWrite |
-| system_info | System (Win32) | ReadOnly |
-| memory_usage | System (Win32) | ReadOnly |
-| list_processes | System (Win32) | ReadOnly |
+| 工具              | 执行器               | 权限          |
+| ----------------- | -------------------- | ------------- |
+| screenshot        | Native (DXGI)        | ScreenCapture |
+| capture_window    | Native (PrintWindow) | ScreenCapture |
+| capture_region    | Native (裁剪)        | ScreenCapture |
+| list_windows      | System (Win32)       | ReadOnly      |
+| get_active_window | System (Win32)       | ReadOnly      |
+| get_display_info  | System (Win32)       | ReadOnly      |
+| git_status        | Native (git CLI)     | ReadOnly      |
+| git_diff          | Native (git CLI)     | ReadOnly      |
+| find_files        | Native (Rust)        | ReadOnly      |
+| search_code       | Native (Rust)        | ReadOnly      |
+| run_tests         | Script (cargo/bun)   | ProcessExec   |
+| check_types       | Script (tsc/cargo)   | ProcessExec   |
+| file_info         | Native (Rust)        | ReadOnly      |
+| image_info        | Native (image crate) | ReadOnly      |
+| image_resize      | Native (image crate) | FileWrite     |
+| system_info       | System (Win32)       | ReadOnly      |
+| memory_usage      | System (Win32)       | ReadOnly      |
+| list_processes    | System (Win32)       | ReadOnly      |
 
 ### P2：桌面自动化
 
@@ -796,11 +802,11 @@ pub enum EntryPoint {
 
 ## 十三、风险与缓解
 
-| 风险 | 缓解 |
-|------|------|
-| STA 线程死锁 | 断路器 + 超时毒化 + 自动重建 |
-| 截图性能（4K/HDR） | Desktop Duplication API + 降采样 |
-| 工具数量膨胀 | 工具预算 + 渐进发现 + 分组 |
-| 第三方工具包安全 | 代码审查 + 哈希校验 + 权限声明 |
-| OMP 不识别新工具 | HostTool 是 OMP 官方接口，兼容性有保证 |
-| 多显示器混合 DPI | Per-Monitor DPI Aware v2 + 坐标转换 |
+| 风险               | 缓解                                   |
+| ------------------ | -------------------------------------- |
+| STA 线程死锁       | 断路器 + 超时毒化 + 自动重建           |
+| 截图性能（4K/HDR） | Desktop Duplication API + 降采样       |
+| 工具数量膨胀       | 工具预算 + 渐进发现 + 分组             |
+| 第三方工具包安全   | 代码审查 + 哈希校验 + 权限声明         |
+| OMP 不识别新工具   | HostTool 是 OMP 官方接口，兼容性有保证 |
+| 多显示器混合 DPI   | Per-Monitor DPI Aware v2 + 坐标转换    |

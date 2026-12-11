@@ -4,28 +4,29 @@
 
 ## 1. 项目概览
 
-| 项目 | 语言 | 定位 | 工具数 |
-|------|------|------|--------|
-| **OpenHands** | TypeScript + Python | 多 Agent 控制前端（Agent Canvas）+ 后端 SDK | 工具定义在 `software-agent-sdk` 仓库 |
-| **Windows MCP Server** | Go | MCP stdio server，桥接 AI Agent 与 Windows 桌面 | ~35 工具 |
-| **desk-mcp** | Node.js + PowerShell + C# | MCP stdio server，桌面自动化 | ~46 工具 |
+| 项目                   | 语言                      | 定位                                            | 工具数                               |
+| ---------------------- | ------------------------- | ----------------------------------------------- | ------------------------------------ |
+| **OpenHands**          | TypeScript + Python       | 多 Agent 控制前端（Agent Canvas）+ 后端 SDK     | 工具定义在 `software-agent-sdk` 仓库 |
+| **Windows MCP Server** | Go                        | MCP stdio server，桥接 AI Agent 与 Windows 桌面 | ~35 工具                             |
+| **desk-mcp**           | Node.js + PowerShell + C# | MCP stdio server，桌面自动化                    | ~46 工具                             |
 
 ### 1.1 OpenHands 架构演进
 
 OpenHands 已从最初的 Python agent runtime 演化为多仓库架构：
 
-| 仓库 | 职责 |
-|------|------|
-| `OpenHands/OpenHands` | Agent Canvas UI（React/TypeScript），前端状态、后端选择 |
+| 仓库                           | 职责                                                             |
+| ------------------------------ | ---------------------------------------------------------------- |
+| `OpenHands/OpenHands`          | Agent Canvas UI（React/TypeScript），前端状态、后端选择          |
 | `OpenHands/software-agent-sdk` | Python SDK、Agent Server、agents/tools、事件、REST/WebSocket API |
-| `OpenHands/extensions` | 可复用公共技能、插件、集成 |
-| `OpenHands/automation` | 自动化定义、调度、webhook、运行历史 |
+| `OpenHands/extensions`         | 可复用公共技能、插件、集成                                       |
+| `OpenHands/automation`         | 自动化定义、调度、webhook、运行历史                              |
 
 当前仓库的 `src/` 是 React 前端，工具定义在 SDK 仓库。核心设计方向是 **Agent Canvas**——一个控制多个 agent 后端的统一界面，支持 ACP（Agent Client Protocol）。
 
 ### 1.2 Windows MCP Server 定位
 
 Go 编写的 MCP stdio server，是 Python 版 Windows-MCP 的移植。依赖链：
+
 - `deploymenttheory/go-bindings-win32` / `go-bindings-wmi` — Win32/WMI 绑定
 - `deploymenttheory/mcp-server-core` — 平台无关的 inventory engine、toolkit、MCP surface
 - `deploymenttheory/agentweave-harness` — 安全栈（guardrails）
@@ -79,29 +80,30 @@ func Clipboard() inventory.ServerTool {
 
 ```javascript
 function reg(name, def) {
-    const schema = def.schema || {};
-    const handler = def.handler;
-    server.registerTool(
-        name,
-        {
-            title: def.title || name,
-            description: def.description || "",
-            inputSchema: zod.object(schema),
-            annotations: def.annotations || {},
-        },
-        async (args) => {
-            try {
-                const result = await handler(args);
-                return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-            } catch (e) {
-                return { isError: true, content: [{ type: "text", text: String(e) }] };
-            }
-        }
-    );
+	const schema = def.schema || {};
+	const handler = def.handler;
+	server.registerTool(
+		name,
+		{
+			title: def.title || name,
+			description: def.description || "",
+			inputSchema: zod.object(schema),
+			annotations: def.annotations || {},
+		},
+		async (args) => {
+			try {
+				const result = await handler(args);
+				return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+			} catch (e) {
+				return { isError: true, content: [{ type: "text", text: String(e) }] };
+			}
+		},
+	);
 }
 ```
 
 约 46 个工具通过 `reg()` 注册。每个工具定义包含：
+
 - Zod schema 参数定义 + `.describe()` 给 LLM 的指引
 - 可选的 `annotations`（`readOnlyHint`、`destructiveHint`）
 - handler 函数
@@ -130,12 +132,14 @@ com.go:181-234 → 锁定线程，永不解锁
 所有 COM/UIA/合成输入/剪贴板/窗口操作通过 `Desktop.Do()` 完全序列化。`safeCall` 恢复 panic，单次坏调用不能杀死线程。
 
 **规则：**
+
 - `Do` 绝不在 `internal/desktop` 外部调用
 - UIA 元素生命周期绑定线程：retained 元素 `AddRef`，在同一线程释放
 - WMI 是 MTA，有独立 worker 线程
 - 屏幕捕获故意不走 `Do`（线程无关），允许录制 goroutine 并发捕获帧
 
 **中间件链（接收路径，由外到内）：**
+
 ```
 inject-deps → cache-hits → audit → telemetry → rug-pull → tool-policy
 ```
@@ -161,6 +165,7 @@ C# UIA Native (uia-native.cs) — STA 线程
 5. **输入桌面附加**——`AttachInputDesktop()` 确保 STA 线程连接到正确的输入桌面
 
 **UIA 元素缓存：**
+
 - `_elementMap` 字典 + `_elementRing` 环形缓冲
 - 最大 1000 元素（`MaxCachedElements`）
 - 元素 ID 格式：`el_{session}_{seq}`
@@ -176,18 +181,19 @@ Agent Server（Python）运行 agent + tools，通过 REST/WebSocket API 与 Can
 
 ### 4.1 UI Automation 实现对比
 
-| 方面 | Windows MCP Server | desk-mcp |
-|------|-------------------|----------|
-| 语言 | Go + `go-bindings-win32` | C# via `Add-Type` |
-| 线程模型 | 单 STA 线程 + `Desktop.Do()` | 单 STA 线程 + `Slot`/`Pump` 模式 |
-| 树遍历 | `tree.go` — `AddRef` 保留元素 | `TreeJson()` — 递归 `BuildNodes()` |
-| 紧凑模式 | — | `BuildNodesCompact()` — 位置数组代替命名对象，节省 >50% 字符 |
-| 元素缓存 | snapshot 级别，线程绑定释放 | `_elementMap` 字典 + 环形缓冲，1000 元素上限 |
-| 超时处理 | 引擎级 | 电路断路器 + worker 重启 |
-| 表格读取 | — | `TableJson()` — `GridPattern` 原生访问 |
-| 选择操作 | — | `SelectJson()` — `ExpandCollapse` + `SelectionItem` 组合 |
+| 方面     | Windows MCP Server            | desk-mcp                                                     |
+| -------- | ----------------------------- | ------------------------------------------------------------ |
+| 语言     | Go + `go-bindings-win32`      | C# via `Add-Type`                                            |
+| 线程模型 | 单 STA 线程 + `Desktop.Do()`  | 单 STA 线程 + `Slot`/`Pump` 模式                             |
+| 树遍历   | `tree.go` — `AddRef` 保留元素 | `TreeJson()` — 递归 `BuildNodes()`                           |
+| 紧凑模式 | —                             | `BuildNodesCompact()` — 位置数组代替命名对象，节省 >50% 字符 |
+| 元素缓存 | snapshot 级别，线程绑定释放   | `_elementMap` 字典 + 环形缓冲，1000 元素上限                 |
+| 超时处理 | 引擎级                        | 电路断路器 + worker 重启                                     |
+| 表格读取 | —                             | `TableJson()` — `GridPattern` 原生访问                       |
+| 选择操作 | —                             | `SelectJson()` — `ExpandCollapse` + `SelectionItem` 组合     |
 
 **desk-mcp UIA 模式支持：**
+
 - `InvokePattern` — 按钮点击
 - `ValuePattern` — 文本设置
 - `TogglePattern` — 开关切换
@@ -197,27 +203,29 @@ Agent Server（Python）运行 agent + tools，通过 REST/WebSocket API 与 Can
 - `TextPattern` — 文档文本提取
 
 **Windows MCP Server 的 UIA 元素生命周期管理更严格：**
+
 - 元素在遍历时 `AddRef`
 - 在 snapshot 切换时在同一线程释放
 - 绝不在调用者 goroutine 释放
 
 ### 4.2 屏幕捕获
 
-| 项目 | 机制 |
-|------|------|
+| 项目               | 机制                                                    |
+| ------------------ | ------------------------------------------------------- |
 | Windows MCP Server | `captureScreen()` 创建自己的 DC，线程无关，允许并发录制 |
-| desk-mcp | PowerShell worker 调用 .NET 截屏 API |
+| desk-mcp           | PowerShell worker 调用 .NET 截屏 API                    |
 
 ### 4.3 OCR
 
-| 项目 | 机制 |
-|------|------|
-| Windows MCP Server | 不使用 OCR，纯无障碍树感知 |
-| desk-mcp | `Windows.Media.Ocr`（Windows 内置），支持 4K/8K 分片，Set-of-Marks 视觉标记 |
+| 项目               | 机制                                                                        |
+| ------------------ | --------------------------------------------------------------------------- |
+| Windows MCP Server | 不使用 OCR，纯无障碍树感知                                                  |
+| desk-mcp           | `Windows.Media.Ocr`（Windows 内置），支持 4K/8K 分片，Set-of-Marks 视觉标记 |
 
 ### 4.4 浏览器集成
 
 desk-mcp 通过 Chrome DevTools Protocol（CDP）直接访问 DOM：
+
 - 启动 Chrome/Edge 带 `--remote-debugging-port`
 - `browser_start`、`browser_list`、`browser_tree`、`browser_descendants`、`browser_click`
 - 直接读取 DOM 而非通过 UIA
@@ -225,6 +233,7 @@ desk-mcp 通过 Chrome DevTools Protocol（CDP）直接访问 DOM：
 ### 4.5 其他 Windows API
 
 **Windows MCP Server 独有：**
+
 - WMI 查询（独立 MTA worker）
 - TPM 证明（`tpmtool`）
 - Windows Credential Manager 集成
@@ -233,6 +242,7 @@ desk-mcp 通过 Chrome DevTools Protocol（CDP）直接访问 DOM：
 - 虚拟桌面管理
 
 **desk-mcp 独有：**
+
 - 虚拟桌面管理（`desktop` 工具）
 - 鼠标/键盘合成输入（`SendInput`）
 - 窗口位置/大小控制（`SetWindowPos`）
@@ -245,45 +255,54 @@ desk-mcp 通过 Chrome DevTools Protocol（CDP）直接访问 DOM：
 ### 5.1 Windows MCP Server：纵深防御
 
 **策略引擎（Policy Engine）：**
+
 - 位于 MCP 调用者和工具处理器之间，不可绕过
 - 裁决：`allow` / `warn` / `hold`（人工审批）/ `deny` / `kill`
 - 规则匹配：工具名、toolset、annotation（read-only/destructive/open-world）、scope
 - 默认模式 `audit`——上限为 `warn`，不拒绝
 
 **哈希链审计日志：**
+
 - SHA-256 摘要参数（从不记录原始参数）
 - 每次调用链入前一记录的哈希
 - 篡改可检测
 
 **Rug-pull 检测：**
+
 - 指纹 4 个表面：tools、prompts、resources、server/discover
 - 检测运行时清单变化
 
 **Kill Switch（分层）：**
+
 ```
 banner → seal audit → finalize recording → isolate → kill procs → lock → shutdown → abort
 ```
+
 - 审计和密封在任何遏制之前
 - 录制在关机前最终确定
 - Agent 面 Kill 工具**不是**权威触发器（防止 agent DoS）
 
 **Egress 代理：**
+
 - 环回转发代理，仅允许白名单域名
 - 白名单检查在 DNS 解析之前（拒绝不产生 DNS 查询）
 - 禁止地址检查在解析后的 IP 上（防 loopback/RFC1918/169.254.169.254 绕过）
 - 仅绑定 loopback
 
 **设备姿态评估：**
+
 - MDM 注册、Entra join、Secure Boot、BitLocker、VBS/HVCI、TPM
 - 信号缓存带 TTL（`dsregcmd`、WMI、`tpmtool` 各需数百毫秒）
 
 **凭证不变量：**
+
 - Agent 可以*使用*秘密但永远不能*读取*
 - `InjectCredential` 直接转换为击键，清零缓冲区
 - 只返回粗略长度带（不返回精确长度，防猜测确认）
 - `Credentials` 工具只有 `list`/`verify`/`inject` 三种模式，**不添加 `get`/`read`**
 
 **Harness Servant 模式：**
+
 - 外部编排进程通过命名管道控制
 - `signal.evaluate` 仅使用声明的 ID
 - `actuate` 执行封闭阶梯集
@@ -309,22 +328,23 @@ banner → seal audit → finalize recording → isolate → kill procs → lock
 
 **13 个 Toolset：**
 
-| Toolset | 默认 | 工具 |
-|---------|------|------|
-| screen | ✓ | CaptureScreen, ListMonitors |
-| interaction | ✓ | ClickAt, TypeText, PressKey, ScrollAt, MouseMoveTo, DragTo |
-| apps | ✓ | LaunchApp, ListWindows, FocusWindow, CloseWindow, WindowInfo, SetWindowPosition |
-| system | ✓ | Clipboard, SystemInfo, ListProcesses, TerminateProcess |
-| shell | | RunShell |
-| filesystem | | ReadFile, WriteFile, ListDirectory |
-| web | | OpenUrl, HttpRequest |
-| diagnostics | | HealthProbe, SystemProbe, GuardrailStatus |
-| testing | | ConformanceCheck |
-| planning | | Planner |
-| packages | | InstallPackage |
-| credentials | | Credentials |
+| Toolset     | 默认 | 工具                                                                            |
+| ----------- | ---- | ------------------------------------------------------------------------------- |
+| screen      | ✓    | CaptureScreen, ListMonitors                                                     |
+| interaction | ✓    | ClickAt, TypeText, PressKey, ScrollAt, MouseMoveTo, DragTo                      |
+| apps        | ✓    | LaunchApp, ListWindows, FocusWindow, CloseWindow, WindowInfo, SetWindowPosition |
+| system      | ✓    | Clipboard, SystemInfo, ListProcesses, TerminateProcess                          |
+| shell       |      | RunShell                                                                        |
+| filesystem  |      | ReadFile, WriteFile, ListDirectory                                              |
+| web         |      | OpenUrl, HttpRequest                                                            |
+| diagnostics |      | HealthProbe, SystemProbe, GuardrailStatus                                       |
+| testing     |      | ConformanceCheck                                                                |
+| planning    |      | Planner                                                                         |
+| packages    |      | InstallPackage                                                                  |
+| credentials |      | Credentials                                                                     |
 
 **选择旋钮（按顺序应用）：**
+
 1. `--persona` — 预设组合
 2. `--toolsets` — 显式启用
 3. `--tools` — 显式启用
@@ -332,6 +352,7 @@ banner → seal audit → finalize recording → isolate → kill procs → lock
 5. `--read-only` — 钝器
 
 **3 个内置 Persona：**
+
 - `first-line-support` — 只读诊断
 - `qa-test-engineer` — 测试自动化
 - `business-user` — 日常办公
@@ -350,11 +371,11 @@ Persona 是编译时预设，**不支持自定义**。
 
 ```javascript
 batch({
-    steps: [
-        { tool: "focus", args: { title: "Notepad" } },
-        { tool: "type", args: { text: "Hello ${steps.0.element.name}" } },
-    ]
-})
+	steps: [
+		{ tool: "focus", args: { title: "Notepad" } },
+		{ tool: "type", args: { text: "Hello ${steps.0.element.name}" } },
+	],
+});
 ```
 
 - 服务端顺序执行
@@ -372,22 +393,23 @@ batch({
 
 ### 8.1 高价值模式
 
-| 模式 | 来源 | 价值 |
-|------|------|------|
-| **Annotations 是 load-bearing metadata** | Windows MCP | `ReadOnlyHint`/`DestructiveHint` 直接驱动权限决策，不是文档 |
-| **中间件链** | Windows MCP | 接收路径：inject-deps → audit → policy，策略引擎最内层不可绕过 |
-| **STA 线程单例** | 两者 | UIA/COM 必须单线程序列化，超时毒化+重建 |
-| **Worker 进程复用** | desk-mcp | 避免每次调用启动成本，通过 stdio 行协议通信 |
-| **电路断路器** | desk-mcp | per-tool+window 冷却期，防止挂起 UIA 拖垮整个系统 |
-| **`IsError` 约定** | Windows MCP | 预期失败返回 `IsError` + nil error，模型可读并自修正 |
-| **凭证不可读** | Windows MCP | Agent 可使用但不可读取秘密，击键注入，零缓冲区 |
-| **哈希链审计** | Windows MCP | SHA-256 参数摘要，篡改可检测 |
-| **紧凑树格式** | desk-mcp | 位置数组代替命名对象，节省 >50% token |
-| **元素缓存 + 环形缓冲** | desk-mcp | 避免重复遍历，1000 元素上限，自动淘汰 |
+| 模式                                     | 来源        | 价值                                                           |
+| ---------------------------------------- | ----------- | -------------------------------------------------------------- |
+| **Annotations 是 load-bearing metadata** | Windows MCP | `ReadOnlyHint`/`DestructiveHint` 直接驱动权限决策，不是文档    |
+| **中间件链**                             | Windows MCP | 接收路径：inject-deps → audit → policy，策略引擎最内层不可绕过 |
+| **STA 线程单例**                         | 两者        | UIA/COM 必须单线程序列化，超时毒化+重建                        |
+| **Worker 进程复用**                      | desk-mcp    | 避免每次调用启动成本，通过 stdio 行协议通信                    |
+| **电路断路器**                           | desk-mcp    | per-tool+window 冷却期，防止挂起 UIA 拖垮整个系统              |
+| **`IsError` 约定**                       | Windows MCP | 预期失败返回 `IsError` + nil error，模型可读并自修正           |
+| **凭证不可读**                           | Windows MCP | Agent 可使用但不可读取秘密，击键注入，零缓冲区                 |
+| **哈希链审计**                           | Windows MCP | SHA-256 参数摘要，篡改可检测                                   |
+| **紧凑树格式**                           | desk-mcp    | 位置数组代替命名对象，节省 >50% token                          |
+| **元素缓存 + 环形缓冲**                  | desk-mcp    | 避免重复遍历，1000 元素上限，自动淘汰                          |
 
 ### 8.2 架构建议
 
 **工具定义层：**
+
 ```rust
 // crates/runtime-omp/src/tool.rs
 pub struct ToolDefinition {
@@ -406,6 +428,7 @@ pub struct ToolAnnotations {
 ```
 
 **执行层：**
+
 ```rust
 // crates/runtime-omp/src/executor.rs
 pub trait ToolExecutor: Send + Sync {
@@ -418,6 +441,7 @@ pub type Middleware = fn(Request, Next) -> Response;
 ```
 
 **Windows 桌面层：**
+
 ```rust
 // crates/desktop/src/uia.rs
 // 单 STA 线程 + Do() 序列化
@@ -437,12 +461,12 @@ Minds 作为桌面工作台，需要比 desk-mcp 更强的安全模型：
 
 ### 8.4 不直接采用的
 
-| 模式 | 原因 |
-|------|------|
+| 模式             | 原因                           |
+| ---------------- | ------------------------------ |
 | Kill Switch 分层 | Minds 不是高安全场景，过度设计 |
-| Egress 代理 | Tauri 应用有自己的网络层 |
-| Harness Servant | 单用户桌面不需要外部编排 |
-| 设备姿态评估 | 企业合规场景才需要 |
+| Egress 代理      | Tauri 应用有自己的网络层       |
+| Harness Servant  | 单用户桌面不需要外部编排       |
+| 设备姿态评估     | 企业合规场景才需要             |
 
 ---
 
