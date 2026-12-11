@@ -53,7 +53,53 @@
 
 ---
 
-## 2026-12-11 · MTS P0 完成 + host-tools 集成
+## 2026-12-11 · MTS P1 首批开发者工具
+
+完成 `crates/tool-developer/` — 7 个跨平台开发者工具。
+
+### 新增工具
+
+| 工具 | 功能 | 权限 |
+|------|------|------|
+| `git_status` | 显示工作树状态 | ReadOnly |
+| `git_diff` | 显示变更差异 | ReadOnly |
+| `find_files` | 按文件名模式搜索 | ReadOnly |
+| `search_code` | 正则搜索文件内容 | ReadOnly |
+| `file_info` | 获取文件详细信息 | ReadOnly |
+| `image_info` | 获取图片尺寸/格式 | ReadOnly |
+| `image_resize` | 调整图片尺寸 | Destructive |
+
+### 实现细节
+
+- **git 工具**：通过 `tokio::process::Command` 调用 git CLI
+- **搜索工具**：使用 `walkdir` 递归遍历 + `regex` 匹配
+- **文件工具**：纯 Rust 实现，支持 SHA-256 哈希
+- **图片工具**：使用 `image` crate，支持 PNG/JPEG/WebP
+
+### 测试
+
+- tool-system: 46 个测试
+- tool-developer: 9 个测试
+- 总计: 55 个测试全部通过
+
+### 架构
+
+```
+crates/tool-developer/
+├── src/
+│   ├── lib.rs      # 注册入口
+│   ├── git.rs      # git_status, git_diff
+│   ├── search.rs   # find_files, search_code
+│   ├── file.rs     # file_info
+│   └── image.rs    # image_info, image_resize
+└── Cargo.toml
+```
+
+### 待完成
+
+- **P1 续**：Windows 桌面工具（screenshot、list_windows 等）
+- **P1 续**：构建工具（run_tests、check_types）
+- **P2**：桌面自动化（UIA）
 
 完成 `crates/tool-system/` 核心基础设施（46 测试通过）并集成到 `crates/host-tools/`。
 
