@@ -45,7 +45,10 @@ export function AppearanceSection() {
 					<ThemeSwitcher />
 				</div>
 				<fieldset className="flex items-center gap-2">
-					<legend className="w-16 shrink-0 text-2xs text-muted-foreground">材质</legend>
+					<legend className="sr-only">材质</legend>
+					<span aria-hidden="true" className="w-16 shrink-0 text-2xs text-muted-foreground">
+						材质
+					</span>
 					<div className="minds-segmented flex gap-0.5 p-0.5">
 						{(
 							[
@@ -66,7 +69,10 @@ export function AppearanceSection() {
 					</div>
 				</fieldset>
 				<fieldset className="flex items-center gap-2">
-					<legend className="w-16 shrink-0 text-2xs text-muted-foreground">玻璃程度</legend>
+					<legend className="sr-only">玻璃程度</legend>
+					<span aria-hidden="true" className="w-16 shrink-0 text-2xs text-muted-foreground">
+						玻璃程度
+					</span>
 					<div className="minds-segmented flex gap-0.5 p-0.5">
 						{STRENGTHS.map((option) => (
 							<button
