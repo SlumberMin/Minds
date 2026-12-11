@@ -19,7 +19,7 @@ const LABEL: Record<CapabilityEntry["state"], string> = {
 };
 
 const NOTE: Record<string, string> = {
-	"ego-lite": "Windows Beta · 本地运行 · 需要本地命令执行权限 · 安装流程尚未接入",
+	"ego-lite": "Windows Beta · 本地运行 · 点击安装会打开官方下载页，安装后点验证",
 	anysearch: "远程 MCP · 匿名可用（限流）· 官方地址 api.anysearch.com/mcp",
 	context7: "远程 MCP · OAuth 授权 · 安装时打开浏览器授权",
 };

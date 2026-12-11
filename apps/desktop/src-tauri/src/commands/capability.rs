@@ -17,6 +17,8 @@ const CONTEXT7_AUTH_URL: &str = "https://mcp.context7.com/authorize";
 const CONTEXT7_TOKEN_URL: &str = "https://mcp.context7.com/token";
 const CONTEXT7_CLIENT_ID: &str = "minds-desktop";
 
+const EGO_LITE_DOWNLOAD_URL: &str = "https://ego.app/download";
+
 fn manifest(id: &str) -> Result<minds_capability::Manifest, String> {
     catalog::builtin()
         .into_iter()
@@ -73,6 +75,12 @@ pub fn capability_install(id: String) -> Result<Vec<Entry>, String> {
             );
             minds_runtime_omp::mcp::upsert(CONTEXT7_NAME.into(), server)
                 .map_err(|e| e.to_string())?;
+        }
+        "ego-lite" => {
+            // ego-lite is a user-installed browser; open the download page.
+            open_browser(EGO_LITE_DOWNLOAD_URL)?;
+            // Mark as installed; the user confirms after installing.
+            // Verification will check if ego-browser CLI is available.
         }
         other => return Err(format!("{other} 的安装流程尚未实现")),
     }
@@ -342,6 +350,94 @@ fn record(
     failed.map_or(Ok(()), Err)
 }
 
+/// Check if ego-lite is installed by looking for the ego-browser CLI.
+fn verify_ego_lite(reg: &mut minds_capability::Registry) -> Result<(), String> {
+    let id = "ego-lite";
+    // Check if ego-browser command is available.
+    let installed = which_ego_browser();
+    record(
+        reg,
+        id,
+        Check::Installed,
+        if installed.is_some() {
+            Ok(())
+        } else {
+            Err("ego-browser 命令未找到，请先安装 ego(lite) 浏览器".into())
+        },
+    )?;
+    let path = installed.ok_or_else(|| "ego-browser 未安装".to_string())?;
+    // Check if it responds to --version.
+    let runtime = std::process::Command::new(&path)
+        .arg("--version")
+        .output()
+        .map_err(|e| format!("运行 ego-browser --version 失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::RuntimeLoadable,
+        runtime.map(|_| ()),
+    )?;
+    // Check if it has the expected tools by running `ego-browser skill`.
+    let tools = std::process::Command::new(&path)
+        .arg("skill")
+        .output()
+        .map_err(|e| format!("运行 ego-browser skill 失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::ToolsAvailable,
+        tools.and_then(|o| {
+            if o.status.success() {
+                Ok(())
+            } else {
+                Err("ego-browser skill 命令失败".into())
+            }
+        }),
+    )?;
+    // Live test: try a simple snapshot command.
+    let live = std::process::Command::new(&path)
+        .args(["nodejs", "return help()"])
+        .output()
+        .map_err(|e| format!("运行 ego-browser 测试失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::LiveTest,
+        live.and_then(|o| {
+            if o.status.success() {
+                Ok(())
+            } else {
+                Err("ego-browser 无法执行测试脚本".into())
+            }
+        }),
+    )
+}
+
+/// Find the ego-browser executable in PATH or common locations.
+fn which_ego_browser() -> Option<String> {
+    // Try PATH first.
+    if let Ok(output) = std::process::Command::new("where")
+        .arg("ego-browser")
+        .output()
+        && output.status.success()
+    {
+        let path = String::from_utf8_lossy(&output.stdout);
+        if let Some(first) = path.lines().next() {
+            return Some(first.to_string());
+        }
+    }
+    // Check common Windows install locations.
+    let home = std::env::var("USERPROFILE").ok()?;
+    let candidates = [
+        format!("{home}\\.local\\share\\ego\\ego-browser.exe"),
+        format!("{home}\\AppData\\Local\\ego\\ego-browser.exe"),
+        format!("{home}\\AppData\\Roaming\\ego\\ego-browser.exe"),
+    ];
+    candidates
+        .into_iter()
+        .find(|path| std::path::Path::new(path).exists())
+}
+
 /// Run the four checks for real; Ready only when all pass. The verdict is
 /// saved either way so the UI shows which check failed.
 #[tauri::command]
@@ -352,6 +448,7 @@ pub async fn capability_verify(id: String) -> Result<Vec<Entry>, String> {
     }
     let outcome = match id.as_str() {
         "anysearch" => verify_anysearch(&mut reg).await,
+        "ego-lite" => verify_ego_lite(&mut reg),
         other => Err(format!("{other} 的验证流程尚未实现")),
     };
     crate::capability_inject::save(&reg).map_err(|e| e.to_string())?;
