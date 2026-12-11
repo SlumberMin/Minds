@@ -6,6 +6,7 @@
 import type { SpanData, SpanKind } from "../../../bridge/trace";
 import { useTraceStore } from "../model/trace-store";
 import { SpanDetailPanel } from "./span-detail-panel";
+import "./waterfall.css";
 
 function kindLabel(kind: SpanKind): string {
 	return kind.kind;
@@ -79,15 +80,14 @@ function TimeAxis({ traceStart, traceEnd }: { traceStart: number; traceEnd: numb
 
 	return (
 		<div className="waterfall__axis">
-			{tickLabels.map((label, i) => (
-				<span
-					key={label}
-					className="waterfall__axis-tick"
-					style={{ left: `${(i / (ticks - 1)) * 100}%` }}
-				>
-					{label}
-				</span>
-			))}
+			{tickLabels.map((label, i) => {
+				const left = `${(i / (ticks - 1)) * 100}%`;
+				return (
+					<span key={left} className="waterfall__axis-tick" style={{ left }}>
+						{label}
+					</span>
+				);
+			})}
 		</div>
 	);
 }
@@ -106,6 +106,8 @@ function WaterfallRow({
 	return (
 		<button
 			type="button"
+			aria-pressed={selected}
+			title={span.name}
 			className={`waterfall__row ${selected ? "waterfall__row--selected" : ""}`}
 			style={{ paddingLeft: `${depth * 16 + 8}px` }}
 			onClick={onClick}
@@ -116,7 +118,7 @@ function WaterfallRow({
 			</div>
 			<div className="waterfall__row-bar">
 				<div
-					className={`waterfall__bar ${kindClass(span.kind)}`}
+					className={`waterfall__bar ${kindClass(span.kind)}${span.finishedAt === null ? " waterfall__bar--open" : ""}${span.status === "error" ? " waterfall__bar--error" : ""}`}
 					style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
 				>
 					<div className="waterfall__tooltip">
@@ -136,7 +138,12 @@ export function TraceDetail() {
 	const { selectedTrace, selectedSpanId, selectSpan } = useTraceStore();
 
 	if (selectedTrace === null) {
-		return <div className="trace-detail__empty">选择一个 trace 查看详情</div>;
+		return (
+			<div className="trace-detail__empty">
+				<span className="trace-list__empty-title">未选择 trace</span>
+				<span>从左侧列表选择一条，查看它的时间线与每个 span。</span>
+			</div>
+		);
 	}
 
 	const { trace, spans } = selectedTrace;
@@ -148,9 +155,7 @@ export function TraceDetail() {
 		<div className="trace-detail">
 			<header className="trace-detail__header">
 				<h3>{trace.title ?? trace.id}</h3>
-				<span className={`trace-detail__status trace-detail__status--${trace.status}`}>
-					{trace.status}
-				</span>
+				<span className={`trace-status trace-status--${trace.status}`}>{trace.status}</span>
 				<span className="trace-detail__duration">
 					{formatDurationUs(trace.startedAt, trace.finishedAt)}
 				</span>

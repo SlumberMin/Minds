@@ -25,6 +25,16 @@
 .glass-overlay__search {
 	display: flex;
 	align-items: center;
+	padding: 4px 10px;
+	border-radius: var(--radius-lg);
+	box-shadow: inset 0 0 0 1px var(--mat-standard-border);
+	transition: box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.glass-overlay__search:focus-within {
+	box-shadow:
+		inset 0 0 0 1px var(--ring),
+		0 0 0 3px color-mix(in oklab, var(--ring) 25%, transparent);
 }
 
 .glass-overlay__input {
@@ -174,9 +184,16 @@
 	background: var(--mat-standard-surface);
 }
 
+.glass-overlay__row:focus-visible,
+.glass-overlay__action:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+
 /* Tier D: the OS asks for less motion, so the panel stops moving — the
    states still change, they just arrive without a transition. */
 @media (prefers-reduced-motion: reduce) {
+	.glass-overlay__search,
 	.glass-overlay__row,
 	.glass-overlay__action {
 		transition: none;

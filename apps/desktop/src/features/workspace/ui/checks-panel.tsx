@@ -117,9 +117,12 @@ export function ChecksPanel({ workspaceId }: { workspaceId: string }) {
 	}
 	if (presets.length === 0) {
 		return (
-			<p className="px-3 py-2 text-2xs text-muted-foreground">
-				这个项目没有声明检查（package.json 的 check / test / lint，或 Cargo.toml）。
-			</p>
+			<div className="minds-enter flex flex-col items-center gap-1 px-4 py-8 text-center">
+				<p className="text-2xs font-medium">没有项目检查</p>
+				<p className="text-2xs leading-relaxed text-muted-foreground">
+					在 package.json 声明 check / test / lint 脚本，或添加 Cargo.toml。
+				</p>
+			</div>
 		);
 	}
 
@@ -129,9 +132,33 @@ export function ChecksPanel({ workspaceId }: { workspaceId: string }) {
 				const result = results[preset.id];
 				const busy = running === preset.id;
 				return (
-					<li key={preset.id} className="px-2 py-1.5">
+					<li
+						key={preset.id}
+						className="mx-1 rounded-md px-2 py-1.5 transition-colors hover:bg-accent/60"
+					>
 						<div className="flex items-center gap-2">
+							<span
+								aria-hidden="true"
+								className={`size-1.5 shrink-0 rounded-full ${
+									busy
+										? "animate-pulse bg-[var(--tint)]"
+										: !result
+											? "bg-border"
+											: result.status === "passed"
+												? result.version !== version
+													? "bg-muted-foreground"
+													: "bg-[var(--tint)]"
+												: "bg-destructive"
+								}`}
+							/>
 							<span className="min-w-0 flex-1 truncate font-mono text-2xs">{preset.label}</span>
+							{result && !busy && result.durationMs > 0 && (
+								<span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+									{result.durationMs < 1000
+										? `${result.durationMs} ms`
+										: `${(result.durationMs / 1000).toFixed(1)} s`}
+								</span>
+							)}
 							{result && !busy && (
 								<span
 									role="status"
@@ -151,7 +178,7 @@ export function ChecksPanel({ workspaceId }: { workspaceId: string }) {
 							<button
 								type="button"
 								disabled={running !== null}
-								className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+								className="minds-pressable rounded-md border border-border bg-card px-2 py-0.5 text-2xs hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 								onClick={() => void run(preset.id)}
 							>
 								{busy ? "运行中…" : result ? "重新运行" : "运行"}

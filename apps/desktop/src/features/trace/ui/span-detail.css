@@ -1,0 +1,86 @@
+/* Span detail panel — tokens only (docs/design/design-system/minds.md). */
+
+.span-detail {
+	padding: var(--space-4);
+	font-size: var(--text-xs);
+}
+
+.span-detail__header {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	margin-bottom: var(--space-4);
+}
+
+.span-detail__header h4 {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.span-detail__section {
+	margin-bottom: var(--space-4);
+}
+
+.span-detail__section--error {
+	padding: 10px;
+	border: 1px solid color-mix(in oklab, var(--destructive) 30%, transparent);
+	border-radius: var(--radius-md);
+	background: color-mix(in oklab, var(--destructive) 8%, transparent);
+}
+
+.span-detail__row {
+	display: flex;
+	gap: var(--space-2);
+	padding: var(--space-1) 0;
+}
+
+.span-detail__label {
+	flex: none;
+	width: 70px;
+	color: var(--muted-foreground);
+}
+
+.span-detail__value {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--font-mono);
+	font-size: var(--text-2xs);
+	font-variant-numeric: tabular-nums;
+}
+
+.span-detail__block {
+	margin-bottom: var(--space-3);
+}
+
+.span-detail__block-label {
+	margin-bottom: var(--space-1);
+	color: var(--muted-foreground);
+	font-size: var(--text-2xs);
+	font-weight: 600;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+
+.span-detail__block-content {
+	max-height: 200px;
+	margin: 0;
+	padding: var(--space-2) 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--code-bg);
+	font-family: var(--font-mono);
+	font-size: var(--text-2xs);
+	line-height: 1.5;
+	white-space: pre-wrap;
+	word-break: break-all;
+	overflow: auto;
+}

@@ -31,6 +31,8 @@ function statusLabel(status: string): string {
 	}
 }
 
+const SKELETON_ROWS = ["a", "b", "c", "d", "e"] as const;
+
 function TraceRow({
 	trace,
 	selected,
@@ -41,22 +43,26 @@ function TraceRow({
 	onSelect: () => void;
 }) {
 	return (
-		<button
-			type="button"
-			className={`trace-row ${selected ? "trace-row--selected" : ""}`}
-			onClick={onSelect}
-		>
-			<span className="trace-row__title">{trace.title ?? trace.id.slice(0, 12)}</span>
-			<span className="trace-row__meta">
-				<span className={`trace-row__status trace-row__status--${trace.status}`}>
-					{statusLabel(trace.status)}
+		<li>
+			<button
+				type="button"
+				aria-current={selected ? "true" : undefined}
+				title={trace.title ?? trace.id}
+				className={`trace-row ${selected ? "trace-row--selected" : ""}`}
+				onClick={onSelect}
+			>
+				<span className="trace-row__title">{trace.title ?? trace.id.slice(0, 12)}</span>
+				<span className="trace-row__meta">
+					<span className={`trace-status trace-status--${trace.status}`}>
+						{statusLabel(trace.status)}
+					</span>
+					<span className="trace-row__duration">
+						{formatDuration(trace.startedAt, trace.finishedAt)}
+					</span>
+					<span className="trace-row__spans">{trace.spanCount} spans</span>
 				</span>
-				<span className="trace-row__duration">
-					{formatDuration(trace.startedAt, trace.finishedAt)}
-				</span>
-				<span className="trace-row__spans">{trace.spanCount} spans</span>
-			</span>
-		</button>
+			</button>
+		</li>
 	);
 }
 
@@ -68,15 +74,29 @@ export function TraceList() {
 	}, [refresh]);
 
 	if (loading && traces.length === 0) {
-		return <div className="trace-list__empty">加载中…</div>;
+		return (
+			<div className="trace-list" role="status" aria-busy="true" aria-label="正在加载 trace">
+				{SKELETON_ROWS.map((id) => (
+					<div key={id} className="trace-skeleton">
+						<span className="trace-skeleton__bar" style={{ width: "70%" }} />
+						<span className="trace-skeleton__bar" style={{ width: "45%" }} />
+					</div>
+				))}
+			</div>
+		);
 	}
 
 	if (traces.length === 0) {
-		return <div className="trace-list__empty">暂无 trace 记录</div>;
+		return (
+			<div className="trace-list__empty">
+				<span className="trace-list__empty-title">暂无 trace 记录</span>
+				<span>运行一次会话后，这里会列出它的调用链。</span>
+			</div>
+		);
 	}
 
 	return (
-		<div className="trace-list" role="listbox" aria-label="Trace 列表">
+		<ul className="trace-list" aria-label="Trace 列表">
 			{traces.map((trace) => (
 				<TraceRow
 					key={trace.id}
@@ -85,6 +105,6 @@ export function TraceList() {
 					onSelect={() => void selectTrace(trace.id)}
 				/>
 			))}
-		</div>
+		</ul>
 	);
 }

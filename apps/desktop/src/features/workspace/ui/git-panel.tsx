@@ -2,6 +2,7 @@ import { Button } from "@minds/ui";
 import { useEffect, useState } from "react";
 import type { GitFileChange, RepositoryState } from "../../../bridge";
 import { BranchSwitcher } from "./branch-switcher";
+import { ChangeGroup, CleanState } from "./git-change-list";
 
 /** The two letters a file's state reads as, in one place. */
 export function changeLabel(change: GitFileChange): string {
@@ -155,6 +156,9 @@ export function GitPanel({
 
 	const repository = phase.repository;
 	const { staged, unstaged } = groupChanges(repository.changes);
+	// Display-only split: untracked files are still "unstaged" to the model.
+	const modified = unstaged.filter((change) => !change.untracked);
+	const untracked = unstaged.filter((change) => change.untracked);
 
 	/** Run a mutation, then reload: state comes from git, never from optimism. */
 	const mutate = async (action: () => Promise<void>) => {
@@ -222,7 +226,7 @@ export function GitPanel({
 				</p>
 			)}
 			{repository.changes.length === 0 ? (
-				<p className="px-3 py-4 text-center text-2xs text-muted-foreground">工作区干净。</p>
+				<CleanState />
 			) : (
 				<div className="min-h-0 flex-1 overflow-y-auto py-1">
 					<ChangeGroup
@@ -234,7 +238,7 @@ export function GitPanel({
 					/>
 					<ChangeGroup
 						title="未暂存"
-						changes={unstaged}
+						changes={modified}
 						onOpenFile={onOpenFile}
 						rowAction={onStage ? (change) => mutate(() => onStage([change.path])) : undefined}
 						rowActionLabel="暂存"
@@ -247,6 +251,13 @@ export function GitPanel({
 									}
 								: undefined
 						}
+					/>
+					<ChangeGroup
+						title="未跟踪"
+						changes={untracked}
+						onOpenFile={onOpenFile}
+						rowAction={onStage ? (change) => mutate(() => onStage([change.path])) : undefined}
+						rowActionLabel="暂存"
 					/>
 				</div>
 			)}
@@ -274,80 +285,5 @@ export function GitPanel({
 				</div>
 			)}
 		</div>
-	);
-}
-
-function ChangeGroup({
-	title,
-	changes,
-	onOpenFile,
-	rowAction,
-	rowActionLabel,
-	secondaryAction,
-}: {
-	secondaryAction?: (change: GitFileChange) => void;
-	title: string;
-	changes: GitFileChange[];
-	onOpenFile?: (path: string) => void;
-	/** Per-row reversible action (stage / unstage); absent in previews. */
-	rowAction?: (change: GitFileChange) => void;
-	rowActionLabel?: string;
-}) {
-	if (changes.length === 0) return null;
-	return (
-		<section>
-			<h2 className="px-3 pt-2 pb-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-				{title} · {changes.length}
-			</h2>
-			<ul>
-				{changes.map((change) => (
-					<li key={`${change.index}${change.path}`}>
-						<div className="flex items-center gap-2 px-3 py-1 hover:bg-accent">
-							<button
-								type="button"
-								disabled={change.outsideWorkspace || !onOpenFile}
-								title={
-									change.outsideWorkspace
-										? "仓库内、当前工作区外的文件，无法从工作区打开"
-										: undefined
-								}
-								className="min-w-0 flex-1 truncate text-left font-mono text-2xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-70"
-								onClick={() => onOpenFile?.(change.path)}
-							>
-								{change.originalPath ? `${change.originalPath} → ${change.path}` : change.path}
-							</button>
-							{change.outsideWorkspace && (
-								<span className="shrink-0 text-2xs text-muted-foreground" title="提交会包含此文件">
-									工作区外
-								</span>
-							)}
-							{rowAction && rowActionLabel && (
-								<button
-									type="button"
-									disabled={change.outsideWorkspace}
-									title={
-										change.outsideWorkspace ? "工作区外的文件请在其他 Git 客户端操作" : undefined
-									}
-									className="shrink-0 rounded-md border border-border px-1.5 py-0.5 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-40"
-									onClick={() => rowAction(change)}
-								>
-									{rowActionLabel}
-								</button>
-							)}
-							{secondaryAction && !change.outsideWorkspace && (
-								<button
-									type="button"
-									className="shrink-0 rounded-md border border-destructive px-1.5 py-0.5 text-2xs text-destructive hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-									onClick={() => secondaryAction(change)}
-								>
-									放弃
-								</button>
-							)}
-							<span className="shrink-0 text-2xs text-muted-foreground">{changeLabel(change)}</span>
-						</div>
-					</li>
-				))}
-			</ul>
-		</section>
 	);
 }

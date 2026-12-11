@@ -1,0 +1,156 @@
+/* Waterfall timeline — tokens only (docs/design/design-system/minds.md). */
+
+.waterfall {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+}
+
+.waterfall__axis {
+	position: relative;
+	flex: none;
+	height: 24px;
+	margin: 0 80px 0 200px;
+	border-bottom: 1px solid var(--border);
+	font-size: 10px;
+	color: var(--muted-foreground);
+}
+
+.waterfall__axis-tick {
+	position: absolute;
+	bottom: var(--space-1);
+	transform: translateX(-50%);
+	font-variant-numeric: tabular-nums;
+}
+
+.waterfall__axis-tick:first-child {
+	transform: none;
+}
+
+.waterfall__axis-tick:last-child {
+	transform: translateX(-100%);
+}
+
+.waterfall__rows {
+	overflow-y: auto;
+	flex: 1;
+}
+
+.waterfall__row {
+	display: grid;
+	grid-template-columns: 200px 1fr 80px;
+	align-items: center;
+	width: 100%;
+	min-height: 28px;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: var(--text-xs);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.waterfall__row:hover {
+	background: var(--accent);
+}
+
+.waterfall__row:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+.waterfall__row--selected,
+.waterfall__row--selected:hover {
+	background: var(--tint-soft);
+}
+
+.waterfall__row-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: var(--space-1) var(--space-2);
+	overflow: hidden;
+}
+
+.waterfall__row-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Track with faint quarter gridlines aligned to the axis ticks. */
+.waterfall__row-bar {
+	position: relative;
+	height: 20px;
+	background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+	background-size: 25% 100%;
+}
+
+.waterfall__bar {
+	position: absolute;
+	top: 4px;
+	min-width: 2px;
+	height: 12px;
+	border-radius: 3px;
+	background: var(--kind-color, var(--chart-3));
+	transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+.waterfall__row--selected .waterfall__bar {
+	box-shadow: 0 0 0 1.5px var(--tint);
+}
+
+.waterfall__row:hover .waterfall__bar {
+	opacity: 0.85;
+}
+
+.waterfall__bar--open {
+	background: repeating-linear-gradient(
+		-45deg,
+		var(--kind-color, var(--chart-3)) 0 4px,
+		color-mix(in oklab, var(--kind-color, var(--chart-3)) 45%, transparent) 4px 8px
+	);
+}
+
+.waterfall__bar--error {
+	background: var(--destructive);
+}
+
+.waterfall__row-duration {
+	padding: var(--space-1) var(--space-2);
+	text-align: right;
+	color: var(--muted-foreground);
+	font-size: var(--text-2xs);
+	font-variant-numeric: tabular-nums;
+}
+
+.waterfall__tooltip {
+	position: absolute;
+	bottom: 100%;
+	left: 50%;
+	z-index: 10;
+	margin-bottom: var(--space-1);
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--popover);
+	color: var(--popover-foreground);
+	box-shadow: 0 4px 12px var(--glass-shadow);
+	font-size: var(--text-2xs);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	pointer-events: none;
+	opacity: 0;
+	transform: translateX(-50%);
+	transition: opacity var(--motion-instant) var(--ease-standard);
+}
+
+.waterfall__bar:hover .waterfall__tooltip {
+	opacity: 1;
+}

@@ -41,7 +41,11 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 			aria-label="产物"
 			className="flex h-[44%] min-h-[180px] shrink-0 flex-col border-t border-border"
 		>
-			<div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-2">
+			<div
+				role="toolbar"
+				aria-label="产物视图"
+				className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-card px-2"
+			>
 				<PaneTab active={kind === "file"} label="文件" onClick={() => onKindChange("file")} />
 				<PaneTab
 					active={kind === "diff"}
@@ -58,7 +62,10 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 					disabledReason="浏览器预览没有终端"
 				/>
 				{path !== null && (
-					<span className="ml-2 min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground">
+					<span
+						title={path}
+						className="ml-2 min-w-0 flex-1 truncate text-right font-mono text-2xs text-muted-foreground"
+					>
 						{path}
 					</span>
 				)}
@@ -74,9 +81,7 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 			    must not drop an unsaved buffer or kill the shell (handoff §25.1). */}
 			<div className={kind === "file" ? "min-h-0 flex-1" : "hidden"}>
 				{path === null ? (
-					<p className="m-auto px-4 py-6 text-center text-2xs text-muted-foreground">
-						先在左侧选择一个文件。
-					</p>
+					<PaneEmpty title="未打开文件" hint="在左侧文件树或 Git 面板中选择一个文件。" />
 				) : (
 					<Suspense
 						fallback={
@@ -103,15 +108,22 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 					)
 				) : kind === "diff" ? (
 					path === null ? (
-						<p className="m-auto px-4 py-6 text-center text-2xs text-muted-foreground">
-							先在左侧选择一个文件。
-						</p>
+						<PaneEmpty title="没有可对比的文件" hint="先在左侧选择一个文件。" />
 					) : (
 						<DiffView workspaceId={workspaceId} path={path} />
 					)
 				) : null}
 			</div>
 		</section>
+	);
+}
+
+function PaneEmpty({ title, hint }: { title: string; hint: string }) {
+	return (
+		<div className="minds-enter flex h-full flex-col items-center justify-center gap-1 px-4 py-6 text-center">
+			<p className="text-2xs font-medium">{title}</p>
+			<p className="text-2xs text-muted-foreground">{hint}</p>
+		</div>
 	);
 }
 
@@ -134,11 +146,11 @@ function PaneTab({
 			aria-pressed={active}
 			disabled={disabled}
 			title={disabled ? disabledReason : undefined}
-			className={
+			className={`minds-pressable relative h-6 rounded-md px-2.5 text-2xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:opacity-40 ${
 				active
-					? "minds-pressable rounded-md bg-accent px-2 py-0.5 text-2xs"
-					: "minds-pressable rounded-md px-2 py-0.5 text-2xs text-muted-foreground hover:bg-accent disabled:opacity-40"
-			}
+					? "bg-[var(--tint-soft)] font-medium text-foreground"
+					: "text-muted-foreground hover:bg-accent hover:text-foreground"
+			}`}
 			onClick={onClick}
 		>
 			{label}

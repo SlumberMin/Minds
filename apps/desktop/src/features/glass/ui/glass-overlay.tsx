@@ -149,7 +149,7 @@ export function GlassOverlay() {
 	const status = phaseLabel(shellPhase);
 
 	return (
-		<div className="glass-overlay">
+		<div className="glass-overlay minds-enter">
 			<div className="glass-overlay__search">
 				<input
 					ref={inputRef}

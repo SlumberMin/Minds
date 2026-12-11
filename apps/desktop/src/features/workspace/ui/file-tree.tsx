@@ -101,12 +101,22 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }
 							aria-expanded={isDirectory ? isExpanded : undefined}
 							aria-current={selectedPath === entry.path ? "true" : undefined}
 							title={size ? `${entry.path} · ${size}` : entry.path}
-							className={
+							className={`relative flex h-6 w-full min-w-0 items-center gap-1.5 pr-2 text-left text-xs transition-colors duration-(--motion-fast) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none ${
 								selectedPath === entry.path
-									? "flex w-full items-center gap-1.5 bg-accent px-2 py-1 text-left text-xs"
-									: "flex w-full items-center gap-1.5 px-2 py-1 text-left text-xs hover:bg-accent"
-							}
-							style={{ paddingLeft: `${8 + depth * 12}px` }}
+									? "bg-tint-soft text-foreground"
+									: "text-sidebar-foreground hover:bg-sidebar-accent"
+							}`}
+							style={{
+								paddingLeft: `${8 + depth * 12}px`,
+								backgroundImage:
+									depth > 0
+										? "linear-gradient(to right, var(--sidebar-border) 1px, transparent 1px)"
+										: undefined,
+								backgroundSize: "12px 100%",
+								backgroundPosition: "14px 0",
+								backgroundRepeat: "repeat-x",
+								backgroundClip: "content-box",
+							}}
 							onClick={() => {
 								if (isDirectory) void toggle(workspaceId, entry.path);
 								else onOpenFile(entry.path);

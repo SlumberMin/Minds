@@ -196,12 +196,14 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 						●
 					</span>
 				)}
-				<span className="ml-auto shrink-0 text-2xs text-muted-foreground">{saveLabel(save)}</span>
+				<span className="ml-auto shrink-0 text-2xs text-muted-foreground tabular-nums">
+					{saveLabel(save)}
+				</span>
 				<button
 					type="button"
 					aria-pressed={showHistory}
 					title="查看保存前的版本"
-					className="shrink-0 rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent"
+					className={`minds-pressable shrink-0 rounded-md px-2 py-0.5 text-2xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${showHistory ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}
 					onClick={() => void openHistory()}
 				>
 					历史
@@ -239,7 +241,7 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 									</span>
 									<button
 										type="button"
-										className="rounded-md px-1.5 py-0.5 hover:bg-accent"
+										className="minds-pressable rounded-md px-1.5 py-0.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 										onClick={() => void restore(entry.id)}
 									>
 										恢复

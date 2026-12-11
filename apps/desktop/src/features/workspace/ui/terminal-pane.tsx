@@ -166,5 +166,38 @@ export function TerminalPane({ workspaceId }: TerminalPaneProps) {
 		);
 	}
 
-	return <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden pl-2" />;
+	return (
+		<div className="flex h-full min-h-0 flex-col">
+			<div
+				role="toolbar"
+				aria-label="终端"
+				className="flex h-7 shrink-0 items-center gap-2 border-b border-border px-2"
+			>
+				<span className="text-2xs font-medium">终端</span>
+				<span className="truncate rounded-sm bg-muted px-1.5 font-mono text-2xs text-muted-foreground">
+					{workspaceId === null ? "默认目录" : "工作区根目录"}
+				</span>
+				<button
+					type="button"
+					title="清屏"
+					aria-label="清屏"
+					className="minds-pressable ml-auto grid size-5 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					onClick={() => terminalRef.current?.clear()}
+				>
+					<svg
+						aria-hidden="true"
+						viewBox="0 0 16 16"
+						className="size-3.5"
+						fill="none"
+						stroke="currentColor"
+						strokeWidth="1.4"
+						strokeLinecap="round"
+					>
+						<path d="M3 4h10M6 4V3h4v1M4.5 4l.6 9h5.8l.6-9" />
+					</svg>
+				</button>
+			</div>
+			<div ref={containerRef} className="min-h-0 flex-1 overflow-hidden pl-2" />
+		</div>
+	);
 }

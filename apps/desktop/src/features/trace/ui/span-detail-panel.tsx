@@ -3,6 +3,7 @@
  */
 
 import type { SpanData, SpanKind } from "../../../bridge/trace";
+import "./span-detail.css";
 
 function kindLabel(kind: SpanKind): string {
 	return kind.kind;
