@@ -6,9 +6,12 @@ import { ArtifactViewer } from "./artifact-viewer";
 import { DependencyGraphView } from "./dependency-graph";
 import { DocsViewer } from "./docs-viewer";
 import { ExecutionHistory } from "./execution-history";
+import { HealthMonitor } from "./health-monitor";
 import { PackManagement } from "./pack-management";
 import { PerformanceAnalysis } from "./performance-analysis";
+import { PipelineEditor } from "./pipeline-editor";
 import { RecipeView } from "./recipe-view";
+import { SecurityAudit } from "./security-audit";
 import { ToolDetail } from "./tool-detail";
 import { ToolList } from "./tool-list";
 import { ToolMarketplace } from "./tool-marketplace";
@@ -17,23 +20,29 @@ import { UsageAnalytics } from "./usage-analytics";
 type Tab =
 	| "tools"
 	| "recipes"
+	| "pipeline"
 	| "packs"
 	| "marketplace"
 	| "artifacts"
 	| "analytics"
 	| "performance"
 	| "dependency"
+	| "health"
+	| "security"
 	| "docs";
 
 const TABS: { id: Tab; label: string }[] = [
 	{ id: "tools", label: "工具" },
 	{ id: "recipes", label: "配方" },
+	{ id: "pipeline", label: "管道" },
 	{ id: "packs", label: "工具包" },
 	{ id: "marketplace", label: "市场" },
 	{ id: "artifacts", label: "产物" },
 	{ id: "analytics", label: "分析" },
 	{ id: "performance", label: "性能" },
 	{ id: "dependency", label: "依赖" },
+	{ id: "health", label: "健康" },
+	{ id: "security", label: "安全" },
 	{ id: "docs", label: "文档" },
 ];
 
@@ -104,6 +113,12 @@ export function ToolsView() {
 				</div>
 			)}
 
+			{tab === "pipeline" && (
+				<div className="flex min-h-0 min-w-0 flex-1">
+					<PipelineEditor />
+				</div>
+			)}
+
 			{tab === "packs" && (
 				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
 					<PackManagement />
@@ -137,6 +152,18 @@ export function ToolsView() {
 			{tab === "dependency" && (
 				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
 					<DependencyGraphView />
+				</div>
+			)}
+
+			{tab === "health" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<HealthMonitor />
+				</div>
+			)}
+
+			{tab === "security" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<SecurityAudit />
 				</div>
 			)}
 
