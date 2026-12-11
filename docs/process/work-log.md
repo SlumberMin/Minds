@@ -129,8 +129,31 @@ crates/
 ### 下一步
 
 - **P1 续**：桌面工具完整实现（Win32 API）
-- **P1 续**：构建工具（run_tests、check_types）
 - **P2**：桌面自动化（UIA）
+
+---
+
+## 2026-12-11 · MTS P1 构建工具
+
+新增 `run_tests` 和 `check_types` 两个构建工具到 tool-developer。
+
+### 新增工具
+
+| 工具 | 功能 | 支持 |
+|------|------|------|
+| `run_tests` | 运行测试 | cargo / npm / bun / pytest |
+| `check_types` | 类型检查 | cargo check / tsc / mypy / pyright |
+
+### 实现细节
+
+- **自动检测**：根据项目文件（Cargo.toml、package.json、tsconfig.json 等）自动识别项目类型
+- **过滤器**：run_tests 支持按名称过滤测试
+- **超时**：run_tests 5 分钟，check_types 2 分钟
+
+### 测试
+
+- tool-developer: 12 个测试（+3）
+- 总计: 65 个测试全部通过
 
 完成 `crates/tool-developer/` — 7 个跨平台开发者工具。
 

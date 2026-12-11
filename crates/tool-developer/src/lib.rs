@@ -8,6 +8,7 @@ use minds_tool_system::executor::NativeExecutor;
 use minds_tool_system::manifest::ToolManifest;
 use minds_tool_system::registry::ToolRegistry;
 
+mod build;
 mod file;
 mod git;
 mod image;
@@ -36,6 +37,12 @@ pub fn register(registry: &mut ToolRegistry, executor: &mut NativeExecutor) {
 	registry.register(image::image_resize_manifest());
 	executor.register("image_info", image::image_info_fn);
 	executor.register("image_resize", image::image_resize_fn);
+
+	// Build tools
+	registry.register(build::run_tests_manifest());
+	registry.register(build::check_types_manifest());
+	executor.register("run_tests", build::run_tests_fn);
+	executor.register("check_types", build::check_types_fn);
 }
 
 /// Get all developer tool manifests.
@@ -48,5 +55,7 @@ pub fn manifests() -> Vec<ToolManifest> {
 		file::file_info_manifest(),
 		image::image_info_manifest(),
 		image::image_resize_manifest(),
+		build::run_tests_manifest(),
+		build::check_types_manifest(),
 	]
 }
