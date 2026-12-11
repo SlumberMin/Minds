@@ -65,6 +65,17 @@ export {
 	mcpUpsertServer,
 } from "./mcp";
 export {
+	listMemories,
+	type Memory,
+	type MemoryHit,
+	type MemoryOp,
+	parseMemories,
+	parseMemoryHits,
+	parseMemoryOp,
+	searchMemories,
+	upsertMemory,
+} from "./memory";
+export {
 	type PersonalityPrefs,
 	type PersonalitySaveInput,
 	type PersonalitySnapshot,

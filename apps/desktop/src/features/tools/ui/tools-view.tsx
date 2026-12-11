@@ -5,6 +5,7 @@ import {
 	BarChart3,
 	BookOpen,
 	Boxes,
+	Brain,
 	ClipboardList,
 	FileText,
 	Gauge,
@@ -18,6 +19,7 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
+import { MemoryView } from "../../memory/ui/memory-view";
 import { useToolsStore } from "../model/tools-store";
 
 import { ArtifactViewer } from "./artifact-viewer";
@@ -48,7 +50,8 @@ type Tab =
 	| "performance"
 	| "health"
 	| "dependency"
-	| "security";
+	| "security"
+	| "memory";
 
 interface NavItem {
 	id: Tab;
@@ -63,6 +66,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
 			{ id: "tools", label: "工具", icon: Wrench },
 			{ id: "recipes", label: "配方", icon: ClipboardList },
 			{ id: "pipeline", label: "管道", icon: Workflow },
+			{ id: "memory", label: "记忆", icon: Brain },
 		],
 	},
 	{
@@ -107,6 +111,7 @@ const SCROLL_VIEWS: Partial<Record<Tab, () => ReactNode>> = {
 	performance: () => <PerformanceAnalysis />,
 	health: () => <HealthMonitor />,
 	dependency: () => <DependencyGraphView />,
+	memory: () => <MemoryView />,
 };
 
 function SubNav({ tab, onSelect }: { tab: Tab; onSelect: (tab: Tab) => void }) {
