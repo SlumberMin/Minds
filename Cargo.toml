@@ -40,3 +40,5 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 cargo = { level = "warn", priority = -1 }
+# Duplicates come from Tauri's own tree (syn 2/3, cpufeatures 0.2/0.3); we cannot unify them.
+multiple_crate_versions = "allow"

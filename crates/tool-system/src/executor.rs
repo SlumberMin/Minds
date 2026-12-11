@@ -25,102 +25,101 @@ use crate::result::ToolResult;
 /// long-running operations.
 #[derive(Debug, Clone)]
 pub struct CancellationToken {
-	inner: Arc<std::sync::atomic::AtomicBool>,
+    inner: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl CancellationToken {
-	pub fn new() -> Self {
-		Self {
-			inner: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-		}
-	}
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
 
-	pub fn cancel(&self) {
-		self.inner
-			.store(true, std::sync::atomic::Ordering::SeqCst);
-	}
+    pub fn cancel(&self) {
+        self.inner.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
 
-	pub fn is_cancelled(&self) -> bool {
-		self.inner.load(std::sync::atomic::Ordering::SeqCst)
-	}
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl Default for CancellationToken {
-	fn default() -> Self {
-		Self::new()
-	}
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Per-call execution context.
 pub struct ExecutionContext {
-	/// The session that invoked this tool.
-	pub session_id: String,
-	/// The workspace root, if any.
-	pub workspace: Option<PathBuf>,
-	/// Maximum execution time.
-	pub timeout: Duration,
-	/// Cancellation token.
-	pub cancel: CancellationToken,
-	/// Optional trace recorder for observability.
-	pub trace_recorder: Option<Arc<Mutex<TraceRecorder>>>,
+    /// The session that invoked this tool.
+    pub session_id: String,
+    /// The workspace root, if any.
+    pub workspace: Option<PathBuf>,
+    /// Maximum execution time.
+    pub timeout: Duration,
+    /// Cancellation token.
+    pub cancel: CancellationToken,
+    /// Optional trace recorder for observability.
+    pub trace_recorder: Option<Arc<Mutex<TraceRecorder>>>,
 }
 
 impl ExecutionContext {
-	pub fn new(session_id: String) -> Self {
-		Self {
-			session_id,
-			workspace: None,
-			timeout: Duration::from_secs(30),
-			cancel: CancellationToken::new(),
-			trace_recorder: None,
-		}
-	}
+    pub fn new(session_id: String) -> Self {
+        Self {
+            session_id,
+            workspace: None,
+            timeout: Duration::from_secs(30),
+            cancel: CancellationToken::new(),
+            trace_recorder: None,
+        }
+    }
 
-	pub fn with_workspace(mut self, workspace: PathBuf) -> Self {
-		self.workspace = Some(workspace);
-		self
-	}
+    pub fn with_workspace(mut self, workspace: PathBuf) -> Self {
+        self.workspace = Some(workspace);
+        self
+    }
 
-	pub fn with_timeout(mut self, timeout: Duration) -> Self {
-		self.timeout = timeout;
-		self
-	}
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
 
-	pub fn with_trace_recorder(mut self, recorder: Arc<Mutex<TraceRecorder>>) -> Self {
-		self.trace_recorder = Some(recorder);
-		self
-	}
+    pub fn with_trace_recorder(mut self, recorder: Arc<Mutex<TraceRecorder>>) -> Self {
+        self.trace_recorder = Some(recorder);
+        self
+    }
 }
 
 /// The interface every execution backend implements.
 pub trait ToolExecutor: Send + Sync {
-	/// Execute a tool with the given arguments.
-	fn execute(
-		&self,
-		tool: &ToolManifest,
-		args: Value,
-		ctx: &ExecutionContext,
-	) -> Result<ToolResult, ToolError>;
+    /// Execute a tool with the given arguments.
+    fn execute(
+        &self,
+        tool: &ToolManifest,
+        args: Value,
+        ctx: &ExecutionContext,
+    ) -> Result<ToolResult, ToolError>;
 
-	/// The name of this executor backend (for metadata).
-	fn name(&self) -> &str;
+    /// The name of this executor backend (for metadata).
+    fn name(&self) -> &str;
 }
 
 /// Errors from the execution framework itself (not from the tool).
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum ToolError {
-	#[error("tool not found: {0}")]
-	NotFound(String),
-	#[error("schema validation failed: {0:?}")]
-	ValidationFailed(Vec<String>),
-	#[error("permission denied: {0}")]
-	PermissionDenied(String),
-	#[error("execution timed out after {0}ms")]
-	TimedOut(u64),
-	#[error("execution cancelled")]
-	Cancelled,
-	#[error("executor error: {0}")]
-	Executor(String),
+    #[error("tool not found: {0}")]
+    NotFound(String),
+    #[error("schema validation failed: {0:?}")]
+    ValidationFailed(Vec<String>),
+    #[error("permission denied: {0}")]
+    PermissionDenied(String),
+    #[error("execution timed out after {0}ms")]
+    TimedOut(u64),
+    #[error("execution cancelled")]
+    Cancelled,
+    #[error("executor error: {0}")]
+    Executor(String),
 }
 
 /// A native executor backed by registered Rust closures.
@@ -128,251 +127,241 @@ pub enum ToolError {
 /// Each tool function is registered by name and looked up at execution time.
 /// This is the primary executor for built-in tools.
 pub struct NativeExecutor {
-	functions: HashMap<String, NativeFunction>,
+    functions: HashMap<String, NativeFunction>,
 }
 
 /// A registered native function.
-type NativeFunction = Arc<
-	dyn Fn(Value, &ExecutionContext) -> Result<ToolResult, ToolError> + Send + Sync,
->;
+type NativeFunction =
+    Arc<dyn Fn(Value, &ExecutionContext) -> Result<ToolResult, ToolError> + Send + Sync>;
 
 impl NativeExecutor {
-	pub fn new() -> Self {
-		Self {
-			functions: HashMap::new(),
-		}
-	}
+    pub fn new() -> Self {
+        Self {
+            functions: HashMap::new(),
+        }
+    }
 
-	/// Register a tool function by name.
-	pub fn register<F>(&mut self, name: impl Into<String>, f: F)
-	where
-		F: Fn(Value, &ExecutionContext) -> Result<ToolResult, ToolError> + Send + Sync + 'static,
-	{
-		self.functions.insert(name.into(), Arc::new(f));
-	}
+    /// Register a tool function by name.
+    pub fn register<F>(&mut self, name: impl Into<String>, f: F)
+    where
+        F: Fn(Value, &ExecutionContext) -> Result<ToolResult, ToolError> + Send + Sync + 'static,
+    {
+        self.functions.insert(name.into(), Arc::new(f));
+    }
 
-	/// Check if a function is registered.
-	pub fn has(&self, name: &str) -> bool {
-		self.functions.contains_key(name)
-	}
+    /// Check if a function is registered.
+    pub fn has(&self, name: &str) -> bool {
+        self.functions.contains_key(name)
+    }
 
-	/// Number of registered functions.
-	pub fn len(&self) -> usize {
-		self.functions.len()
-	}
+    /// Number of registered functions.
+    pub fn len(&self) -> usize {
+        self.functions.len()
+    }
 
-	pub fn is_empty(&self) -> bool {
-		self.functions.is_empty()
-	}
+    pub fn is_empty(&self) -> bool {
+        self.functions.is_empty()
+    }
 }
 
 impl Default for NativeExecutor {
-	fn default() -> Self {
-		Self::new()
-	}
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ToolExecutor for NativeExecutor {
-	fn execute(
-		&self,
-		tool: &ToolManifest,
-		args: Value,
-		ctx: &ExecutionContext,
-	) -> Result<ToolResult, ToolError> {
-		let function_name = match &tool.executor {
-			crate::manifest::ExecutorRef::Native { function } => function,
-			_ => {
-				return Err(ToolError::Executor(format!(
-					"tool {} is not a native tool",
-					tool.id
-				)));
-			}
-		};
+    fn execute(
+        &self,
+        tool: &ToolManifest,
+        args: Value,
+        ctx: &ExecutionContext,
+    ) -> Result<ToolResult, ToolError> {
+        let function_name = match &tool.executor {
+            crate::manifest::ExecutorRef::Native { function } => function,
+            _ => {
+                return Err(ToolError::Executor(format!(
+                    "tool {} is not a native tool",
+                    tool.id
+                )));
+            }
+        };
 
-		let function = self
-			.functions
-			.get(function_name)
-			.ok_or_else(|| ToolError::NotFound(function_name.clone()))?;
+        let function = self
+            .functions
+            .get(function_name)
+            .ok_or_else(|| ToolError::NotFound(function_name.clone()))?;
 
-		let start = Instant::now();
+        let start = Instant::now();
 
-		// Check cancellation before starting
-		if ctx.cancel.is_cancelled() {
-			return Ok(ToolResult::cancelled(0));
-		}
+        // Check cancellation before starting
+        if ctx.cancel.is_cancelled() {
+            return Ok(ToolResult::cancelled(0));
+        }
 
-		// Begin trace span if recorder is present
-		let call_id = format!("{}-{}", tool.id, start.elapsed().as_nanos());
-		if let Some(ref recorder) = ctx.trace_recorder
-			&& let Ok(mut rec) = recorder.lock()
-		{
-			rec.begin_tool_span(None, &call_id, &tool.id, Some(&args));
-		}
+        // Begin trace span if recorder is present
+        let call_id = format!("{}-{}", tool.id, start.elapsed().as_nanos());
+        if let Some(ref recorder) = ctx.trace_recorder
+            && let Ok(mut rec) = recorder.lock()
+        {
+            rec.begin_tool_span(None, &call_id, &tool.id, Some(&args));
+        }
 
-		let result = function(args, ctx);
+        let result = function(args, ctx);
 
-		// Adjust duration and record trace
-		match result {
-			Ok(mut r) => {
-				r.metadata.duration_ms = start.elapsed().as_millis() as u64;
-				record_trace(&ctx.trace_recorder, &call_id, false);
-				Ok(r)
-			}
-			Err(ToolError::Cancelled) => {
-				let duration = start.elapsed().as_millis() as u64;
-				record_trace(&ctx.trace_recorder, &call_id, true);
-				Ok(ToolResult::cancelled(duration))
-			}
-			Err(ToolError::TimedOut(ms)) => {
-				record_trace(&ctx.trace_recorder, &call_id, true);
-				Ok(ToolResult::timed_out(ms))
-			}
-			Err(ref e) => {
-				record_trace(&ctx.trace_recorder, &call_id, true);
-				Err(e.clone())
-			}
-		}
-	}
+        // Adjust duration and record trace
+        match result {
+            Ok(mut r) => {
+                r.metadata.duration_ms = start.elapsed().as_millis() as u64;
+                record_trace(&ctx.trace_recorder, &call_id, false);
+                Ok(r)
+            }
+            Err(ToolError::Cancelled) => {
+                let duration = start.elapsed().as_millis() as u64;
+                record_trace(&ctx.trace_recorder, &call_id, true);
+                Ok(ToolResult::cancelled(duration))
+            }
+            Err(ToolError::TimedOut(ms)) => {
+                record_trace(&ctx.trace_recorder, &call_id, true);
+                Ok(ToolResult::timed_out(ms))
+            }
+            Err(ref e) => {
+                record_trace(&ctx.trace_recorder, &call_id, true);
+                Err(e.clone())
+            }
+        }
+    }
 
-	fn name(&self) -> &str {
-		"native"
-	}
+    fn name(&self) -> &str {
+        "native"
+    }
 }
 
 /// Record tool trace span completion.
-fn record_trace(
-	recorder: &Option<Arc<Mutex<TraceRecorder>>>,
-	call_id: &str,
-	is_error: bool,
-) {
-	if let Some(recorder) = recorder
-		&& let Ok(mut rec) = recorder.lock()
-	{
-		rec.finish_tool_span(call_id, None, is_error, None);
-	}
+fn record_trace(recorder: &Option<Arc<Mutex<TraceRecorder>>>, call_id: &str, is_error: bool) {
+    if let Some(recorder) = recorder
+        && let Ok(mut rec) = recorder.lock()
+    {
+        rec.finish_tool_span(call_id, None, is_error, None);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-	use super::*;
-	use crate::manifest::{
-		ExecutionPolicy, ExecutorRef, Platform, ToolAnnotations, ToolCategory,
-	};
-	use serde_json::json;
+    use super::*;
+    use crate::manifest::{ExecutionPolicy, ExecutorRef, Platform, ToolAnnotations, ToolCategory};
+    use serde_json::json;
 
-	fn make_native_tool(id: &str, function: &str) -> ToolManifest {
-		ToolManifest {
-			id: id.into(),
-			name: id.into(),
-			description: "test".into(),
-			version: "0.1.0".into(),
-			category: ToolCategory::Developer,
-			pack_id: None,
-			input_schema: json!({"type": "object"}),
-			output_schema: None,
-			executor: ExecutorRef::Native {
-				function: function.into(),
-			},
-			platform: vec![Platform::Windows],
-			dependencies: vec![],
-			annotations: ToolAnnotations::default(),
-			execution: ExecutionPolicy::default(),
-		}
-	}
+    fn make_native_tool(id: &str, function: &str) -> ToolManifest {
+        ToolManifest {
+            id: id.into(),
+            name: id.into(),
+            description: "test".into(),
+            version: "0.1.0".into(),
+            category: ToolCategory::Developer,
+            pack_id: None,
+            input_schema: json!({"type": "object"}),
+            output_schema: None,
+            executor: ExecutorRef::Native {
+                function: function.into(),
+            },
+            platform: vec![Platform::Windows],
+            dependencies: vec![],
+            annotations: ToolAnnotations::default(),
+            execution: ExecutionPolicy::default(),
+        }
+    }
 
-	#[test]
-	fn register_and_execute() {
-		let mut executor = NativeExecutor::new();
-		executor.register("echo", |args, _ctx| {
-			let text = args
-				.get("text")
-				.and_then(|v| v.as_str())
-				.unwrap_or("empty");
-			Ok(ToolResult::text(text, 0))
-		});
+    #[test]
+    fn register_and_execute() {
+        let mut executor = NativeExecutor::new();
+        executor.register("echo", |args, _ctx| {
+            let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("empty");
+            Ok(ToolResult::text(text, 0))
+        });
 
-		let tool = make_native_tool("echo", "echo");
-		let ctx = ExecutionContext::new("test-session".into());
-		let result = executor
-			.execute(&tool, json!({"text": "hello"}), &ctx)
-			.unwrap();
+        let tool = make_native_tool("echo", "echo");
+        let ctx = ExecutionContext::new("test-session".into());
+        let result = executor
+            .execute(&tool, json!({"text": "hello"}), &ctx)
+            .unwrap();
 
-		assert!(result.is_success());
-		assert_eq!(result.text_content(), Some("hello"));
-	}
+        assert!(result.is_success());
+        assert_eq!(result.text_content(), Some("hello"));
+    }
 
-	#[test]
-	fn unregistered_function_returns_not_found() {
-		let executor = NativeExecutor::new();
-		let tool = make_native_tool("missing", "nonexistent");
-		let ctx = ExecutionContext::new("test".into());
+    #[test]
+    fn unregistered_function_returns_not_found() {
+        let executor = NativeExecutor::new();
+        let tool = make_native_tool("missing", "nonexistent");
+        let ctx = ExecutionContext::new("test".into());
 
-		let err = executor.execute(&tool, json!({}), &ctx).unwrap_err();
-		assert!(matches!(err, ToolError::NotFound(_)));
-	}
+        let err = executor.execute(&tool, json!({}), &ctx).unwrap_err();
+        assert!(matches!(err, ToolError::NotFound(_)));
+    }
 
-	#[test]
-	fn cancellation_before_execution() {
-		let mut executor = NativeExecutor::new();
-		executor.register("slow", |_args, _ctx| {
-			Ok(ToolResult::text("done", 1000))
-		});
+    #[test]
+    fn cancellation_before_execution() {
+        let mut executor = NativeExecutor::new();
+        executor.register("slow", |_args, _ctx| Ok(ToolResult::text("done", 1000)));
 
-		let tool = make_native_tool("slow", "slow");
-		let ctx = ExecutionContext::new("test".into());
-		ctx.cancel.cancel();
+        let tool = make_native_tool("slow", "slow");
+        let ctx = ExecutionContext::new("test".into());
+        ctx.cancel.cancel();
 
-		let result = executor.execute(&tool, json!({}), &ctx).unwrap();
-		assert_eq!(result.status, crate::result::ToolStatus::Cancelled);
-	}
+        let result = executor.execute(&tool, json!({}), &ctx).unwrap();
+        assert_eq!(result.status, crate::result::ToolStatus::Cancelled);
+    }
 
-	#[test]
-	fn cancellation_token_is_shared() {
-		let token = CancellationToken::new();
-		let clone = token.clone();
+    #[test]
+    fn cancellation_token_is_shared() {
+        let token = CancellationToken::new();
+        let clone = token.clone();
 
-		assert!(!token.is_cancelled());
-		clone.cancel();
-		assert!(token.is_cancelled());
-	}
+        assert!(!token.is_cancelled());
+        clone.cancel();
+        assert!(token.is_cancelled());
+    }
 
-	#[test]
-	fn trace_recorder_records_tool_span() {
-		use minds_agent_trace::{SpanKind, TraceStatus};
+    #[test]
+    fn trace_recorder_records_tool_span() {
+        use minds_agent_trace::{SpanKind, TraceStatus};
 
-		let mut executor = NativeExecutor::new();
-		executor.register("echo", |args, _ctx| {
-			let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("empty");
-			Ok(ToolResult::text(text, 0))
-		});
+        let mut executor = NativeExecutor::new();
+        executor.register("echo", |args, _ctx| {
+            let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("empty");
+            Ok(ToolResult::text(text, 0))
+        });
 
-		let recorder = Arc::new(Mutex::new(TraceRecorder::new()));
-		{
-			let mut rec = recorder.lock().unwrap();
-			rec.begin_trace(Some("test-session".into()), Some("test trace".into()));
-		}
+        let recorder = Arc::new(Mutex::new(TraceRecorder::new()));
+        {
+            let mut rec = recorder.lock().unwrap();
+            rec.begin_trace(Some("test-session".into()), Some("test trace".into()));
+        }
 
-		let tool = make_native_tool("echo", "echo");
-		let ctx = ExecutionContext::new("test-session".into())
-			.with_trace_recorder(Arc::clone(&recorder));
+        let tool = make_native_tool("echo", "echo");
+        let ctx =
+            ExecutionContext::new("test-session".into()).with_trace_recorder(Arc::clone(&recorder));
 
-		let result = executor.execute(&tool, json!({"text": "hello"}), &ctx).unwrap();
-		assert!(result.is_success());
+        let result = executor
+            .execute(&tool, json!({"text": "hello"}), &ctx)
+            .unwrap();
+        assert!(result.is_success());
 
-		// Finish trace and check spans
-		let (trace, spans) = {
-			let mut rec = recorder.lock().unwrap();
-			rec.finish_trace(TraceStatus::Completed);
-			rec.take_completed().unwrap()
-		};
+        // Finish trace and check spans
+        let (trace, spans) = {
+            let mut rec = recorder.lock().unwrap();
+            rec.finish_trace(TraceStatus::Completed);
+            rec.take_completed().unwrap()
+        };
 
-		assert_eq!(trace.status, TraceStatus::Completed);
-		// Should have one tool span
-		let tool_spans: Vec<_> = spans
-			.iter()
-			.filter(|s| matches!(s.kind, SpanKind::Tool(_)))
-			.collect();
-		assert_eq!(tool_spans.len(), 1);
-		assert_eq!(tool_spans[0].name, "tool:echo");
-	}
+        assert_eq!(trace.status, TraceStatus::Completed);
+        // Should have one tool span
+        let tool_spans: Vec<_> = spans
+            .iter()
+            .filter(|s| matches!(s.kind, SpanKind::Tool(_)))
+            .collect();
+        assert_eq!(tool_spans.len(), 1);
+        assert_eq!(tool_spans[0].name, "tool:echo");
+    }
 }

@@ -28,22 +28,22 @@ use minds_tool_system::registry::ToolRegistry;
 /// Creates a ToolRegistry with all tool manifests, registers their implementations
 /// with a NativeExecutor, and converts them to OMP HostTools via the bridge.
 pub fn build_tools() -> Vec<HostTool> {
-	let mut registry = ToolRegistry::new();
-	let mut executor = NativeExecutor::new();
+    let mut registry = ToolRegistry::new();
+    let mut executor = NativeExecutor::new();
 
-	// Register host tools (web, notebook)
-	registry.register(manifests::web_fetch_manifest());
-	registry.register(manifests::web_search_manifest());
-	registry.register(manifests::notebook_edit_manifest());
-	functions::register_all(&mut executor);
+    // Register host tools (web, notebook)
+    registry.register(manifests::web_fetch_manifest());
+    registry.register(manifests::web_search_manifest());
+    registry.register(manifests::notebook_edit_manifest());
+    functions::register_all(&mut executor);
 
-	// Register developer tools (git, search, file, image)
-	minds_tool_developer::register(&mut registry, &mut executor);
+    // Register developer tools (git, search, file, image)
+    minds_tool_developer::register(&mut registry, &mut executor);
 
-	// Register desktop tools (window, system)
-	minds_tool_desktop::register(&mut registry, &mut executor);
+    // Register desktop tools (window, system)
+    minds_tool_desktop::register(&mut registry, &mut executor);
 
-	// Convert to HostTools via the MTS bridge
-	let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
-	build_host_tools(&registry, Arc::new(executor), permissions)
+    // Convert to HostTools via the MTS bridge
+    let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
+    build_host_tools(&registry, Arc::new(executor), permissions)
 }
