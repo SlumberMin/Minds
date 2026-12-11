@@ -7,7 +7,7 @@ providers:
     label: rule-classifier
 
 prompts:
-  - '{{prompt}}'
+  - "{{prompt}}"
 
 tests:
   - description: 排障信号优先于实现意图
