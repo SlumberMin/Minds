@@ -1,0 +1,16 @@
+[package]
+name = "minds-intelligence-policy"
+description = "Layered reasoning policy: task kinds, task contracts, and policy bundles for Minds"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+thiserror = "2"
+toml = "0.9"
+
+[lints]
+workspace = true

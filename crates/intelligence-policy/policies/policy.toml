@@ -1,0 +1,50 @@
+# kind -> 策略文件、默认验收声明、预算。声明名与 minds-verification 的 ClaimKind 对齐。
+
+[kind.explore]
+file = "explore.md"
+keywords = ["搜索", "查找", "定位", "search", "find", "where"]
+acceptance = ["FileChanged"]
+budget = { tool_calls = 30, minutes = 10 }
+skills = ["repository-research"]
+
+[kind.implement]
+file = "implement.md"
+keywords = ["实现", "新增", "添加", "做一个", "implement", "add", "build"]
+acceptance = ["TestsPass", "FileChanged", "NoUnrelatedChange"]
+budget = { tool_calls = 80, minutes = 30 }
+skills = ["verify-before-done"]
+
+[kind.debug]
+file = "debug.md"
+keywords = ["修复", "debug", "troubleshoot"]
+acceptance = ["BehaviorReproduced", "TestsPass", "NoUnrelatedChange"]
+budget = { tool_calls = 60, minutes = 30 }
+skills = ["debug-loop", "verify-before-done"]
+
+[kind.refactor]
+file = "refactor.md"
+keywords = ["整理", "提取", "rename", "extract"]
+acceptance = ["TestsPass", "NoUnrelatedChange"]
+budget = { tool_calls = 80, minutes = 30 }
+skills = ["verify-before-done"]
+
+[kind.review]
+file = "review.md"
+keywords = ["审计", "security review", "audit"]
+acceptance = ["FileChanged"]
+budget = { tool_calls = 40, minutes = 15 }
+skills = ["security-review"]
+
+[kind.docs]
+file = "docs.md"
+keywords = ["写文档", "documentation"]
+acceptance = ["FileChanged"]
+budget = { tool_calls = 30, minutes = 15 }
+skills = []
+
+[kind.ops]
+file = "ops.md"
+keywords = ["安装", "升级", "install", "setup", "ci", "pipeline"]
+acceptance = ["BuildOk"]
+budget = { tool_calls = 40, minutes = 20 }
+skills = []
