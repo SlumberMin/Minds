@@ -3021,3 +3021,15 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - Rust：rustfmt、clippy 修复（tool-system / tool-desktop / src-tauri），workspace 与 tool-desktop 放行 Tauri 与 windows-rs 依赖树造成的 `multiple_crate_versions`；`cargo fmt --all` 会改到 `crates/vendor`，必须改用 `--package` 或事后还原。
 - AES 稳定性测试：重复事件合并（500 连发只播放一次）、20000 个随机事件后能回到 idle 且冷却记录有上限、error 打断 celebrate 后恢复原持续状态、attention 优先于 success、粒子与能量上限、idle 低帧率、Reduced Motion 和关闭动画时只画静帧、8 种表达在 24 小时时钟下数值稳定且轮廓互不相同。
+
+## 2026-12-11：Phase 0.5 安全收口 S2–S8（ADR-0017、ADR-0018）
+
+- S2：`execute_tool` 改走 `ToolGateway::invoke`，被拒不执行，返回 `permission_denied` 结果。
+- S3：审计统一在网关写一次（手动 + HostTool），会话 id 取真实绑定 id，warm 进程绑定前降级为 `omp-unbound:<call id>`。
+- S4：`check` 使用路径类参数（`PathArgRule`）；Agent 的 `Ask` 以宿主审批卡注入会话事件流（`SessionManager::inject`），答复经 ADR-0012 审查后唤醒调用；同步回调阻塞等待 120 s，超时按拒绝处理。
+- S5：脚本超时 kill + 回收 + 输出截断；Native 在线程中执行，超时返回 TimedOut。故障注入测试：`Start-Sleep 999` 在 2 s 时被杀，测试结束后进程表无残留 powershell。
+- S6：`sandbox.rs` 改为 `ManifestLimits`，写明无进程隔离，保留旧名别名。
+- S7：version/trace/pipeline/testing/health 放到默认关闭的 feature 后面，`--all-features` 下 clippy 与测试通过；工具页两页加注静态评估说明。
+- S8：`runtime::approval::decide` 作为单一决策函数，两类规则共用 `EVALUATION_ORDER`。
+- 发现：3 份 Phase 0 文档在 43ad5e5 时就有 Biome 格式错误，导致 `bun run lint` 不绿，已格式化。`cargo fmt` 仍按包执行，避免改到 vendor。
+- 未做：审批卡端到端（真实 OMP 弹卡）尚无自动化测试，只有单元测试覆盖注入与唤醒；长任务“句柄 + 后台”模式留给 ADR-0027。
