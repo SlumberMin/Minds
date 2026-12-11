@@ -194,6 +194,16 @@ impl MemoryStore {
         let dir = self.scope_dir(scope);
         std::fs::create_dir_all(&dir)?;
         let mut conn = Connection::open(dir.join(".index.sqlite"))?;
+        // Legacy index (pre-incremental) has `mem` rows but no `files` table:
+        // drop it so every file is indexed exactly once.
+        let has_files: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_files {
+            conn.execute_batch("DROP TABLE IF EXISTS mem;")?;
+        }
         conn.execute_batch(
             "CREATE VIRTUAL TABLE IF NOT EXISTS mem USING fts5(id UNINDEXED, title, body);\
              CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY, mtime INTEGER NOT NULL, size INTEGER NOT NULL, mem_id TEXT);",
@@ -484,6 +494,29 @@ mod tests {
         assert_eq!(store.search("quokka", &scope, 5).expect("s").len(), 1);
         std::fs::remove_file(&file).expect("rm");
         assert!(store.search("quokka", &scope, 5).expect("s").is_empty());
+    }
+
+    #[test]
+    fn legacy_index_is_rebuilt_without_duplicates() {
+        let root = tmp("legacy");
+        let store = MemoryStore::new(&root);
+        let scope = Scope::Global;
+        let dir = root.join(scope.dir_name());
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(
+            dir.join("old.md"),
+            "---\nid: old\ninvalid: false\n---\n# legacy\n\npelican\n",
+        )
+        .expect("w");
+        {
+            let conn = Connection::open(dir.join(".index.sqlite")).expect("open");
+            conn.execute_batch(
+                "CREATE VIRTUAL TABLE mem USING fts5(id UNINDEXED, title, body);\
+                 INSERT INTO mem(id, title, body) VALUES ('old', 'legacy', 'pelican');",
+            )
+            .expect("legacy");
+        }
+        assert_eq!(store.search("pelican", &scope, 5).expect("s").len(), 1);
     }
 
     #[test]
