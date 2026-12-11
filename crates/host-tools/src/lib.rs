@@ -40,6 +40,9 @@ pub fn build_tools() -> Vec<HostTool> {
 	// Register developer tools (git, search, file, image)
 	minds_tool_developer::register(&mut registry, &mut executor);
 
+	// Register desktop tools (window, system)
+	minds_tool_desktop::register(&mut registry, &mut executor);
+
 	// Convert to HostTools via the MTS bridge
 	let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
 	build_host_tools(&registry, Arc::new(executor), permissions)

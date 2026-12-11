@@ -2373,6 +2373,7 @@ dependencies = [
 name = "minds-host-tools"
 version = "0.1.2"
 dependencies = [
+ "minds-tool-desktop",
  "minds-tool-developer",
  "minds-tool-system",
  "omp-rpc",
@@ -2417,6 +2418,17 @@ name = "minds-terminal"
 version = "0.1.2"
 dependencies = [
  "portable-pty",
+]
+
+[[package]]
+name = "minds-tool-desktop"
+version = "0.1.2"
+dependencies = [
+ "minds-tool-system",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

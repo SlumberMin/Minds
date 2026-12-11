@@ -10,6 +10,7 @@ license.workspace = true
 omp-rpc = { path = "../vendor/omp-rpc" }
 minds-tool-system = { path = "../tool-system" }
 minds-tool-developer = { path = "../tool-developer" }
+minds-tool-desktop = { path = "../tool-desktop" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

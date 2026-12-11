@@ -53,7 +53,55 @@
 
 ---
 
-## 2026-12-11 · MTS P1 首批开发者工具
+## 2026-12-11 · MTS P1 桌面工具 + 开发者工具
+
+完成 `crates/tool-desktop/`（6 个 Windows 工具 stub）和 `crates/tool-developer/`（7 个跨平台工具）。
+
+### tool-developer（跨平台）
+
+| 工具 | 功能 |
+|------|------|
+| `git_status` | 显示工作树状态 |
+| `git_diff` | 显示变更差异 |
+| `find_files` | 按文件名模式搜索 |
+| `search_code` | 正则搜索文件内容 |
+| `file_info` | 文件元信息 + SHA-256 |
+| `image_info` | 图片尺寸/格式 |
+| `image_resize` | 调整图片尺寸 |
+
+### tool-desktop（Windows）
+
+| 工具 | 功能 | 状态 |
+|------|------|------|
+| `list_windows` | 列出可见窗口 | stub |
+| `get_active_window` | 获取活动窗口 | stub |
+| `get_display_info` | 获取显示器信息 | stub |
+| `system_info` | 系统信息 | 简化实现 |
+| `memory_usage` | 内存使用 | stub |
+| `list_processes` | 进程列表 | stub |
+
+### 测试
+
+- tool-system: 46 个测试
+- tool-developer: 9 个测试
+- tool-desktop: 6 个测试
+- 总计: 61 个测试全部通过
+
+### 架构
+
+```
+crates/
+├── tool-system/        # MTS 核心（P0 完成）
+├── tool-developer/     # 开发者工具（P1 完成）
+├── tool-desktop/       # 桌面工具（P1 stub）
+└── host-tools/         # OMP 桥接（集成所有工具包）
+```
+
+### 待完成
+
+- **P1 续**：桌面工具完整实现（需要 Windows API 调试）
+- **P1 续**：构建工具（run_tests、check_types）
+- **P2**：桌面自动化（UIA）
 
 完成 `crates/tool-developer/` — 7 个跨平台开发者工具。
 
