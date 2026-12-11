@@ -1,123 +1,94 @@
-//! OMP bridge — convert MTS tools to OMP HostTools.
+//! OMP bridge — expose the gateway's native tools as OMP HostTools.
 //!
-//! This module bridges the Minds Tool System to the OMP runtime. It converts
-//! `ToolManifest` definitions into `omp_rpc::HostTool` instances that OMP can
-//! discover and invoke via the `host_tool_call` RPC.
-//!
-//! The bridge is the integration point described in the MTS architecture:
-//! all MTS tools run on the Rust host, and OMP calls back via HostTool.
+//! Each HostTool handler is a thin call into [`ToolGateway::invoke`]: the
+//! bridge holds no registry or permission state of its own (ADR-0017), so the
+//! rules the tools page edits are the rules an agent call is judged by.
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use omp_rpc::{HostTool, HostToolOutput};
 use serde_json::{Map, Value};
 
-use crate::executor::{ExecutionContext, NativeExecutor, ToolExecutor};
-use crate::manifest::ToolManifest;
-use crate::permission::{PermissionDecision, ToolPermissionManager};
-use crate::registry::ToolRegistry;
-use crate::validate;
+use crate::gateway::{CallContext, GatewayOutcome, ToolGateway};
+use crate::manifest::ExecutorRef;
 
-/// Convert the tool registry into OMP HostTools.
+/// The id of the session the runtime is on, updated by the adapter.
 ///
-/// Each tool in the registry becomes a HostTool with a handler that:
-/// 1. Validates arguments against the tool's input schema
-/// 2. Checks permissions
-/// 3. Executes the tool via the native executor
-/// 4. Returns the result as a HostToolOutput
-pub fn build_host_tools(
-    registry: &ToolRegistry,
-    executor: Arc<NativeExecutor>,
-    permissions: Arc<ToolPermissionManager>,
-) -> Vec<HostTool> {
-    registry
-        .all()
-        .into_iter()
-        .filter_map(|manifest| {
-            // Only convert native tools — other executor types need their own bridges
-            if !matches!(
-                manifest.executor,
-                crate::manifest::ExecutorRef::Native { .. }
-            ) {
-                return None;
-            }
+/// Empty until the adapter knows it (a warm process starts session-less).
+pub type SessionCell = Arc<RwLock<String>>;
 
-            Some(manifest_to_host_tool(manifest, &executor, &permissions))
+/// The session label an agent call is recorded under.
+///
+/// Falls back to `omp-unbound:<tool call id>` when the adapter has not bound a
+/// session yet, so the audit row still says which call it was.
+pub fn session_label(session: &SessionCell, tool_call_id: &str) -> String {
+    let current = session.read().map(|s| s.clone()).unwrap_or_default();
+    if current.is_empty() {
+        format!("omp-unbound:{tool_call_id}")
+    } else {
+        current
+    }
+}
+
+/// Build one HostTool per native tool in the gateway's registry.
+pub fn build_host_tools(gateway: &Arc<ToolGateway>, session: SessionCell) -> Vec<HostTool> {
+    let manifests = match gateway.registry().lock() {
+        Ok(registry) => registry.all().into_iter().cloned().collect::<Vec<_>>(),
+        Err(_) => return Vec::new(),
+    };
+    manifests
+        .into_iter()
+        .filter(|m| matches!(m.executor, ExecutorRef::Native { .. }))
+        .map(|manifest| {
+            let gateway = Arc::clone(gateway);
+            let session = Arc::clone(&session);
+            let tool_id = manifest.id.clone();
+            HostTool::new(
+                &manifest.id,
+                &manifest.description,
+                manifest
+                    .input_schema
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+                move |args: Map<String, Value>, ctx| {
+                    let label = session_label(&session, ctx.tool_call_id());
+                    Ok(HostToolOutput::Text(handle_call(
+                        &gateway,
+                        &tool_id,
+                        Value::Object(args),
+                        &CallContext::agent(label),
+                    )))
+                },
+            )
+            .label(&manifest.name)
         })
         .collect()
 }
 
-/// Convert a single tool manifest to a HostTool.
-fn manifest_to_host_tool(
-    manifest: &ToolManifest,
-    executor: &Arc<NativeExecutor>,
-    permissions: &Arc<ToolPermissionManager>,
-) -> HostTool {
-    let input_schema = manifest
-        .input_schema
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-
-    let tool_name = manifest.name.clone();
-    let tool_manifest = manifest.clone();
-    let exec = Arc::clone(executor);
-    let perm = Arc::clone(permissions);
-
-    HostTool::new(
-        &manifest.id,
-        &manifest.description,
-        input_schema,
-        move |args: Map<String, Value>, _ctx| {
-            let args_value = Value::Object(args);
-
-            // Step 1: Schema validation
-            if let Err(errors) = validate::validate_args(&tool_manifest.input_schema, &args_value) {
-                let message = errors.join("; ");
-                return Ok(HostToolOutput::Text(format!("Validation error: {message}")));
-            }
-
-            // Step 2: Permission check
-            match perm.check(&tool_manifest, &args_value) {
-                PermissionDecision::Allow => {}
-                PermissionDecision::Ask { reason } => {
-                    return Ok(HostToolOutput::Text(format!(
-                        "Permission required: {reason}"
-                    )));
-                }
-                PermissionDecision::Deny { reason } => {
-                    return Ok(HostToolOutput::Text(format!("Permission denied: {reason}")));
-                }
-            }
-
-            // Step 3: Execute
-            let exec_ctx = ExecutionContext::new("omp-session".into()).with_timeout(
-                std::time::Duration::from_millis(tool_manifest.execution.timeout_ms),
-            );
-
-            match exec.execute(&tool_manifest, args_value, &exec_ctx) {
-                Ok(result) => {
-                    let text = result
-                        .text_content()
-                        .unwrap_or("(no text output)")
-                        .to_string();
-                    Ok(HostToolOutput::Text(text))
-                }
-                Err(e) => Ok(HostToolOutput::Text(format!("Execution error: {e}"))),
-            }
-        },
-    )
-    .label(&tool_name)
+/// What a HostTool handler returns to the model for one call.
+pub fn handle_call(gateway: &ToolGateway, tool_id: &str, args: Value, ctx: &CallContext) -> String {
+    match gateway.invoke(tool_id, args, ctx) {
+        Ok(GatewayOutcome::Completed(result)) => result
+            .text_content()
+            .unwrap_or("(no text output)")
+            .to_string(),
+        Ok(GatewayOutcome::Invalid(errors)) => format!("Validation error: {}", errors.join("; ")),
+        Ok(GatewayOutcome::Denied { reason }) => format!("Permission denied: {reason}"),
+        Err(e) => format!("Execution error: {e}"),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::manifest::{ExecutionPolicy, ExecutorRef, Platform, ToolAnnotations, ToolCategory};
-    use crate::permission::PolicyMode;
+    use crate::executor::NativeExecutor;
+    use crate::manifest::{ExecutionPolicy, Platform, ToolAnnotations, ToolCategory, ToolManifest};
+    use crate::permission::{PolicyMode, ToolPermissionManager};
+    use crate::registry::ToolRegistry;
     use serde_json::json;
 
-    fn make_tool(id: &str) -> ToolManifest {
+    fn make_tool(id: &str, executor: ExecutorRef) -> ToolManifest {
         ToolManifest {
             id: id.into(),
             name: id.into(),
@@ -125,16 +96,9 @@ mod tests {
             version: "0.1.0".into(),
             category: ToolCategory::Developer,
             pack_id: None,
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "text": { "type": "string" }
-                }
-            }),
+            input_schema: json!({"type": "object"}),
             output_schema: None,
-            executor: ExecutorRef::Native {
-                function: id.into(),
-            },
+            executor,
             platform: vec![Platform::Windows],
             dependencies: vec![],
             annotations: ToolAnnotations {
@@ -145,33 +109,45 @@ mod tests {
         }
     }
 
-    #[test]
-    fn build_host_tools_converts_native_tools() {
+    fn gateway(tools: Vec<ToolManifest>) -> Arc<ToolGateway> {
         let mut registry = ToolRegistry::new();
-        registry.register(make_tool("echo"));
+        for tool in tools {
+            registry.register(tool);
+        }
+        Arc::new(ToolGateway::new(
+            registry,
+            Arc::new(NativeExecutor::new()),
+            ToolPermissionManager::new(PolicyMode::default()),
+        ))
+    }
 
-        let executor = Arc::new(NativeExecutor::new());
-        let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
-
-        let tools = build_host_tools(&registry, executor, permissions);
+    #[test]
+    fn only_native_tools_become_host_tools() {
+        let gw = gateway(vec![
+            make_tool(
+                "echo",
+                ExecutorRef::Native {
+                    function: "echo".into(),
+                },
+            ),
+            make_tool(
+                "mcp_tool",
+                ExecutorRef::Mcp {
+                    server: "s".into(),
+                    tool: "t".into(),
+                },
+            ),
+        ]);
+        let tools = build_host_tools(&gw, SessionCell::default());
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].definition().name, "echo");
     }
 
     #[test]
-    fn non_native_tools_are_skipped() {
-        let mut registry = ToolRegistry::new();
-        let mut tool = make_tool("mcp_tool");
-        tool.executor = ExecutorRef::Mcp {
-            server: "test".into(),
-            tool: "test".into(),
-        };
-        registry.register(tool);
-
-        let executor = Arc::new(NativeExecutor::new());
-        let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
-
-        let tools = build_host_tools(&registry, executor, permissions);
-        assert!(tools.is_empty());
+    fn an_unbound_session_is_labelled_with_the_call_id() {
+        let cell = SessionCell::default();
+        assert_eq!(session_label(&cell, "c1"), "omp-unbound:c1");
+        *cell.write().unwrap() = "s-1".into();
+        assert_eq!(session_label(&cell, "c1"), "s-1");
     }
 }

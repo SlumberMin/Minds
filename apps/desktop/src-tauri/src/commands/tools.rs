@@ -10,8 +10,8 @@ use tauri::{Manager, State};
 
 use minds_tool_system::{
     AuditEntryRef, AuditStatus, ExecutionContext, McpClient, Recipe, RecipeExecutor,
-    StdioMcpClient, ToolBundle, ToolExecutor, ToolManifest, export_tools, generate_docs,
-    generate_tool_doc, hash_args, reload_recipes,
+    StdioMcpClient, ToolBundle, ToolManifest, export_tools, generate_docs, generate_tool_doc,
+    hash_args, reload_recipes,
 };
 
 use crate::tool_system::MtsState;
@@ -58,7 +58,12 @@ fn manifest_to_value(tool: &ToolManifest) -> Value {
 #[tauri::command]
 pub fn list_tools(mts: State<'_, Mutex<MtsState>>) -> Result<Vec<Value>, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
     Ok(registry
         .all()
         .iter()
@@ -70,7 +75,12 @@ pub fn list_tools(mts: State<'_, Mutex<MtsState>>) -> Result<Vec<Value>, String>
 #[tauri::command]
 pub fn get_tool(id: String, mts: State<'_, Mutex<MtsState>>) -> Result<Option<Value>, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
     Ok(registry.get(&id).map(manifest_to_value))
 }
 
@@ -78,7 +88,12 @@ pub fn get_tool(id: String, mts: State<'_, Mutex<MtsState>>) -> Result<Option<Va
 #[tauri::command]
 pub fn search_tools(query: String, mts: State<'_, Mutex<MtsState>>) -> Result<Vec<Value>, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
     Ok(registry
         .search(&query)
         .iter()
@@ -137,8 +152,10 @@ pub fn list_tool_permissions(
 ) -> Result<Vec<ToolPermissionRecord>, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
     let perms = state
-        .permissions
-        .lock()
+        .gateway
+        .0
+        .permissions()
+        .read()
         .map_err(|e| format!("锁失败：{e}"))?;
     Ok(perms
         .rules()
@@ -171,8 +188,10 @@ pub fn set_tool_permission(
 
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
     let mut perms = state
-        .permissions
-        .lock()
+        .gateway
+        .0
+        .permissions()
+        .write()
         .map_err(|e| format!("锁失败：{e}"))?;
     perms.add_rule(minds_tool_system::ToolRule {
         pattern: tool_id,
@@ -192,7 +211,12 @@ pub async fn execute_tool(
 ) -> Result<Value, String> {
     let (_tool, tool_result_value) = {
         let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-        let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+        let registry = state
+            .gateway
+            .0
+            .registry()
+            .lock()
+            .map_err(|e| format!("锁失败：{e}"))?;
 
         let tool = registry
             .get(&tool_id)
@@ -203,7 +227,11 @@ pub async fn execute_tool(
 
         let ctx = ExecutionContext::new(format!("tool-{tool_id}"));
         let start = std::time::Instant::now();
-        let result = state.executor.execute(&tool, args.clone(), &ctx);
+        let result = state
+            .gateway
+            .0
+            .executor()
+            .execute(&tool, args.clone(), &ctx);
         let duration_ms = start.elapsed().as_millis() as u64;
 
         let (status, error_code, result_value) = match &result {
@@ -304,7 +332,12 @@ pub async fn discover_mcp_tools(
             let discovered = mcp.discover_tools().unwrap_or_default();
             total += discovered.len();
 
-            let mut registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+            let mut registry = state
+                .gateway
+                .0
+                .registry()
+                .lock()
+                .map_err(|e| format!("锁失败：{e}"))?;
             for tool in discovered {
                 registry.register(tool);
             }
@@ -365,7 +398,12 @@ pub async fn execute_recipe(
         .map_err(|e| format!("加载配方失败：{e}"))?;
 
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
 
     let input_map: std::collections::HashMap<String, Value> = match inputs {
         Value::Object(map) => map.into_iter().collect(),
@@ -373,7 +411,7 @@ pub async fn execute_recipe(
     };
 
     let exec_ctx = ExecutionContext::new(format!("recipe-{}", recipe.id));
-    let executor = RecipeExecutor::new(&registry, &state.executor);
+    let executor = RecipeExecutor::new(&registry, state.gateway.0.executor().as_ref());
     let result = executor
         .execute(&recipe, input_map, &exec_ctx)
         .map_err(|e| format!("执行配方失败：{e}"))?;
@@ -395,7 +433,12 @@ pub fn reload_tools(
     let count = recipes.len();
 
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let mut registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let mut registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
 
     for recipe in recipes {
         let manifest = minds_tool_system::recipe::recipe_to_manifest(&recipe);
@@ -412,7 +455,12 @@ pub fn generate_tool_documentation(
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<String, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
 
     let tool = registry
         .get(&tool_id)
@@ -425,7 +473,12 @@ pub fn generate_tool_documentation(
 #[tauri::command]
 pub fn generate_all_documentation(mts: State<'_, Mutex<MtsState>>) -> Result<String, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
 
     let tools: Vec<ToolManifest> = registry.all().into_iter().cloned().collect();
     Ok(generate_docs(&tools))
@@ -439,10 +492,17 @@ pub fn export_tool_bundle(
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<String, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let perms = state
-        .permissions
+    let registry = state
+        .gateway
+        .0
+        .registry()
         .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
+    let perms = state
+        .gateway
+        .0
+        .permissions()
+        .read()
         .map_err(|e| format!("锁失败：{e}"))?;
 
     let tools: Vec<ToolManifest> = if let Some(ids) = tool_ids {
@@ -472,10 +532,17 @@ pub fn import_tool_bundle(
     let bundle = ToolBundle::load_from_file(&path)?;
 
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let mut registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let mut perms = state
-        .permissions
+    let mut registry = state
+        .gateway
+        .0
+        .registry()
         .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
+    let mut perms = state
+        .gateway
+        .0
+        .permissions()
+        .write()
         .map_err(|e| format!("锁失败：{e}"))?;
 
     let count = bundle.tools.len();
@@ -495,7 +562,12 @@ pub fn import_tool_bundle(
 #[tauri::command]
 pub fn get_tool_dependency_graph(mts: State<'_, Mutex<MtsState>>) -> Result<Value, String> {
     let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+    let registry = state
+        .gateway
+        .0
+        .registry()
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?;
 
     let tools = registry.all();
     let mut nodes = Vec::new();

@@ -46,6 +46,7 @@ pub fn omp_factory(
     cwd: Option<String>,
     mode: minds_runtime_omp::ApprovalMode,
     switch_to: Option<String>,
+    gateway: minds_tool_system::SharedGateway,
 ) -> crate::session::AdapterFactory {
     std::sync::Arc::new(move || {
         let info = minds_runtime::locate()
@@ -64,6 +65,7 @@ pub fn omp_factory(
             // twice.
             replay_history: false,
             switch_to: switch_to.clone(),
+            tool_gateway: Some(gateway.clone()),
         };
         let adapter = minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
             .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
@@ -86,10 +88,13 @@ pub struct WarmOmp {
 /// The process is launched without a session and moved onto one with
 /// `switch_session` when the user opens something, which costs 0.25 s against
 /// ~1.1 s for a cold start. Failure is silent: the fallback is the cold path.
-pub fn warm_omp(mode: minds_runtime_omp::ApprovalMode) -> WarmOmp {
+pub fn warm_omp(
+    mode: minds_runtime_omp::ApprovalMode,
+    gateway: minds_tool_system::SharedGateway,
+) -> WarmOmp {
     WarmOmp {
         runtime: std::sync::Arc::new(crate::warm_runtime::WarmRuntime::start(omp_factory(
-            None, None, mode, None,
+            None, None, mode, None, gateway,
         ))),
         mode,
     }
@@ -140,6 +145,7 @@ pub fn open_session(
     workspaces: State<'_, std::sync::Mutex<minds_workspace::WorkspaceRegistry>>,
     pending: State<'_, crate::approval::PendingApprovals>,
     policy: State<'_, crate::approval::ApprovalPolicyState>,
+    mts: State<'_, std::sync::Mutex<crate::tool_system::MtsState>>,
     session_id: String,
     runtime: RuntimeChoice,
     script: Option<EventScript>,
@@ -204,7 +210,19 @@ pub fn open_session(
                     as Box<dyn minds_runtime::RuntimeAdapter>)
             })
         }
-        RuntimeChoice::Omp => omp_factory(Some(session_id.clone()), cwd.clone(), mode, None),
+        RuntimeChoice::Omp => omp_factory(
+            Some(session_id.clone()),
+            cwd.clone(),
+            mode,
+            None,
+            mts.lock()
+                .map_err(|e| RpcError {
+                    code: "tools-lock".into(),
+                    message: format!("锁失败：{e}"),
+                })?
+                .gateway
+                .clone(),
+        ),
     };
 
     // The session id and the choice, never a path or a key: this is the line a

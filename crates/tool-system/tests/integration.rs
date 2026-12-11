@@ -159,12 +159,47 @@ fn e2e_omp_bridge_conversion() {
     let tool = make_echo_tool();
     registry.register(tool.clone());
 
-    let executor = Arc::new(NativeExecutor::new());
-    let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
+    let gateway = Arc::new(minds_tool_system::ToolGateway::new(
+        registry,
+        Arc::new(NativeExecutor::new()),
+        ToolPermissionManager::new(PolicyMode::default()),
+    ));
 
-    let host_tools =
-        minds_tool_system::omp_bridge::build_host_tools(&registry, executor, permissions);
+    let host_tools = minds_tool_system::omp_bridge::build_host_tools(&gateway, Default::default());
 
     assert_eq!(host_tools.len(), 1);
     assert_eq!(host_tools[0].definition().name, "echo");
+}
+
+/// S1 acceptance: a rule written through the shared gateway (what the tools
+/// page does) is the rule the HostTool path judges the next call by.
+#[test]
+fn e2e_permission_change_reaches_host_tool_path() {
+    let mut registry = ToolRegistry::new();
+    registry.register(make_echo_tool());
+    let mut native = NativeExecutor::new();
+    native.register("echo", echo_fn);
+    let gateway = Arc::new(minds_tool_system::ToolGateway::new(
+        registry,
+        Arc::new(native),
+        ToolPermissionManager::new(PolicyMode::default()),
+    ));
+    let ctx = minds_tool_system::CallContext::agent("s-1");
+    let call = || {
+        minds_tool_system::omp_bridge::handle_call(&gateway, "echo", json!({"text": "hi"}), &ctx)
+    };
+
+    assert_eq!(call(), "hi");
+
+    gateway
+        .permissions()
+        .write()
+        .unwrap()
+        .add_rule(minds_tool_system::ToolRule {
+            pattern: "echo".into(),
+            decision: minds_tool_system::RuleDecision::Deny,
+            reason: Some("blocked on tools page".into()),
+        });
+
+    assert_eq!(call(), "Permission denied: blocked on tools page");
 }

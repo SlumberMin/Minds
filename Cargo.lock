@@ -2329,6 +2329,7 @@ dependencies = [
  "minds-agent-trace",
  "minds-git",
  "minds-glass-host",
+ "minds-host-tools",
  "minds-runtime",
  "minds-runtime-omp",
  "minds-runtime-synthetic",

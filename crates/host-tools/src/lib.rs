@@ -1,13 +1,12 @@
 //! Host-provided tools for the OMP runtime.
 //!
 //! These tools extend OMP's built-in set with capabilities the host can provide
-//! directly: web fetching, notebook editing, and (future) image/video generation.
-//! The runtime calls them back via `host_tool_call`, so they run on the host's
-//! threads with full access to the network and the file system.
+//! directly: web fetching, notebook editing, developer and desktop tools. The
+//! runtime calls them back via `host_tool_call`.
 //!
-//! Tools are defined using the Minds Tool System (MTS) as `ToolManifest` instances,
-//! registered with a `NativeExecutor`, and converted to OMP `HostTool` via the
-//! `omp_bridge`.
+//! This crate no longer builds a registry or permission manager of its own
+//! (ADR-0017): the app assembles one [`ToolGateway`] and hands it in, so the
+//! tools page and the agent share every rule.
 
 use std::sync::Arc;
 
@@ -19,31 +18,36 @@ mod notebook;
 mod web;
 
 use minds_tool_system::executor::NativeExecutor;
-use minds_tool_system::omp_bridge::build_host_tools;
 use minds_tool_system::permission::{PolicyMode, ToolPermissionManager};
 use minds_tool_system::registry::ToolRegistry;
 
-/// Build all host-provided tools using MTS.
-///
-/// Creates a ToolRegistry with all tool manifests, registers their implementations
-/// with a NativeExecutor, and converts them to OMP HostTools via the bridge.
-pub fn build_tools() -> Vec<HostTool> {
-    let mut registry = ToolRegistry::new();
-    let mut executor = NativeExecutor::new();
+pub use minds_tool_system::gateway::{SharedGateway, ToolGateway};
+pub use minds_tool_system::omp_bridge::SessionCell;
 
-    // Register host tools (web, notebook)
+/// Register every host tool's manifest and implementation.
+pub fn register_all(registry: &mut ToolRegistry, executor: &mut NativeExecutor) {
     registry.register(manifests::web_fetch_manifest());
     registry.register(manifests::web_search_manifest());
     registry.register(manifests::notebook_edit_manifest());
-    functions::register_all(&mut executor);
+    functions::register_all(executor);
+    minds_tool_developer::register(registry, executor);
+    minds_tool_desktop::register(registry, executor);
+}
 
-    // Register developer tools (git, search, file, image)
-    minds_tool_developer::register(&mut registry, &mut executor);
+/// A gateway over the native host tools only, for callers without an app
+/// assembly (tests, live harnesses). The app passes its own instead.
+pub fn standalone_gateway() -> SharedGateway {
+    let mut registry = ToolRegistry::new();
+    let mut executor = NativeExecutor::new();
+    register_all(&mut registry, &mut executor);
+    SharedGateway(Arc::new(ToolGateway::new(
+        registry,
+        Arc::new(executor),
+        ToolPermissionManager::new(PolicyMode::default()),
+    )))
+}
 
-    // Register desktop tools (window, system)
-    minds_tool_desktop::register(&mut registry, &mut executor);
-
-    // Convert to HostTools via the MTS bridge
-    let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
-    build_host_tools(&registry, Arc::new(executor), permissions)
+/// The HostTools for the given gateway; calls are recorded under `session`.
+pub fn build_tools(gateway: &SharedGateway, session: SessionCell) -> Vec<HostTool> {
+    minds_tool_system::omp_bridge::build_host_tools(&gateway.0, session)
 }

@@ -25,6 +25,7 @@ pub mod audit;
 pub mod docs;
 pub mod executor;
 pub mod export;
+pub mod gateway;
 pub mod health;
 pub mod manifest;
 pub mod mcp;
@@ -51,6 +52,7 @@ pub use audit::{AuditEntry, AuditEntryRef, AuditLog, AuditStatus, hash_args};
 pub use docs::{generate_docs, generate_toc, generate_tool_doc};
 pub use executor::{CancellationToken, ExecutionContext, NativeExecutor, ToolError, ToolExecutor};
 pub use export::{ToolBundle, export_tools, generate_share_link};
+pub use gateway::{CallContext, GatewayOutcome, Origin, SharedGateway, ToolGateway};
 pub use health::{
     HealthCheckConfig, HealthCheckResult, HealthMonitor, HealthStatus, HealthSummary,
 };

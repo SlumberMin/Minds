@@ -25,6 +25,7 @@ fn aborting_a_running_turn_yields_aborted() {
         extra_args: Vec::new(),
         replay_history: true,
         switch_to: None,
+        tool_gateway: None,
     };
     let mut adapter = OmpAdapter::start(launch, None).expect("adapter starts");
     let events = adapter.take_events().expect("event stream");

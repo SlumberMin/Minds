@@ -97,6 +97,9 @@ pub struct OmpLaunch {
     /// whichever session the user opens first; `switch_session` then costs 0.25 s
     /// instead of the ~1.1 s a cold start takes.
     pub switch_to: Option<String>,
+    /// The app's one tool gateway (ADR-0017). `None` builds a standalone one
+    /// over the host tools, for harnesses without an app assembly.
+    pub tool_gateway: Option<minds_host_tools::SharedGateway>,
 }
 
 impl OmpLaunch {
@@ -236,6 +239,16 @@ impl OmpAdapter {
         let requested_session = launch.session_id.clone().unwrap_or_default();
         let replay_history = launch.replay_history;
         let switch_to = launch.switch_to.clone();
+        let gateway = launch
+            .tool_gateway
+            .clone()
+            .unwrap_or_else(minds_host_tools::standalone_gateway);
+        let session_cell = minds_host_tools::SessionCell::default();
+        if let Ok(mut cell) = session_cell.write() {
+            *cell = switch_to
+                .clone()
+                .unwrap_or_else(|| requested_session.clone());
+        }
         let worker = std::thread::Builder::new()
             .name("omp-runtime".into())
             .spawn(move || {
@@ -280,7 +293,8 @@ impl OmpAdapter {
                     Ok((client, frames)) => {
                         // Register host-provided tools (web fetch, notebook edit, etc.)
                         // so the runtime can call them back via host_tool_call.
-                        let host_tools = minds_host_tools::build_tools();
+                        let host_tools =
+                            minds_host_tools::build_tools(&gateway, session_cell.clone());
                         if let Err(error) = client.set_custom_tools(host_tools) {
                             let _ = event_tx.send(RuntimeEvent::Notice {
                                 notice: minds_runtime::domain::Notice {
@@ -311,7 +325,7 @@ impl OmpAdapter {
                         // OMP only accepts a lowercase UUID on `--session-id`
                         // and the host's ids are opaque strings, so the bind is
                         // announced from what the runtime itself reports.
-                        announce_bound(&client, &event_tx, &requested_session);
+                        announce_bound(&client, &event_tx, &requested_session, &session_cell);
                         // The header shows which model a reply came from, and
                         // `model_changed` carries no value, so this is the one
                         // place the model is published.
@@ -437,7 +451,12 @@ fn announce_model(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>) {
     });
 }
 
-fn announce_bound(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>, requested: &str) {
+fn announce_bound(
+    client: &omp_rpc::Client,
+    events: &Sender<RuntimeEvent>,
+    requested: &str,
+    session_cell: &minds_host_tools::SessionCell,
+) {
     let _ = events.send(RuntimeEvent::Bound {
         session: minds_runtime::domain::SessionRef {
             session_id: requested.to_string(),
@@ -448,6 +467,12 @@ fn announce_bound(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>, reque
     let Ok(state) = client.call(&omp_rpc::GetStateCommand {}) else {
         return;
     };
+    // HostTool calls are audited under the runtime's own id from here on.
+    if !state.session_id.is_empty()
+        && let Ok(mut cell) = session_cell.write()
+    {
+        *cell = state.session_id.clone();
+    }
     if state.session_id.is_empty() || state.session_id == requested && state.session_name.is_none()
     {
         return;
@@ -1316,6 +1341,7 @@ mod tests {
             extra_args: Vec::new(),
             replay_history: true,
             switch_to: None,
+            tool_gateway: None,
         };
         let command = launch.command();
         let args: Vec<_> = command
@@ -1390,6 +1416,7 @@ mod tests {
             extra_args: Vec::new(),
             replay_history: true,
             switch_to: None,
+            tool_gateway: None,
         };
         let args: Vec<_> = launch
             .command()
@@ -1422,6 +1449,7 @@ mod tests {
             extra_args: Vec::new(),
             replay_history: true,
             switch_to: None,
+            tool_gateway: None,
         };
         let args: Vec<_> = launch
             .command()
@@ -1482,6 +1510,7 @@ mod tests {
             extra_args: Vec::new(),
             replay_history: true,
             switch_to: None,
+            tool_gateway: None,
         };
         match OmpAdapter::start(launch, None) {
             Ok(_) => panic!("must not spawn with a missing executable"),
@@ -1511,6 +1540,7 @@ mod tests {
                 extra_args: Vec::new(),
                 replay_history: true,
                 switch_to: None,
+                tool_gateway: None,
             };
             let args: Vec<_> = launch
                 .command()

@@ -152,7 +152,12 @@ pub fn run() {
             // Start a runtime now, so the first session opens without waiting for
             // Node to boot. The process is launched session-less and moved onto
             // whichever session the user opens first.
-            app.manage(commands::session::open::warm_omp(mode));
+            let gateway = app
+                .state::<std::sync::Mutex<tool_system::MtsState>>()
+                .lock()
+                .map(|state| state.gateway.clone())
+                .unwrap_or_else(|_| minds_host_tools::standalone_gateway());
+            app.manage(commands::session::open::warm_omp(mode, gateway));
 
             // Warm the settings cache in the background: the probe costs ~750 ms
             // (it boots Node), and the settings page must open instantly. This
