@@ -14,7 +14,18 @@
 
 use serde::{Deserialize, Serialize};
 
+use minds_runtime::approval::PathDecision::{Allow, Ask, Deny};
+use minds_runtime::approval::decide::{DecisionInput, Opinion, decide};
+
 use crate::manifest::{ToolAnnotations, ToolId, ToolManifest};
+
+fn opinion_of(decision: PermissionDecision) -> Opinion {
+    match decision {
+        PermissionDecision::Allow => (Allow, String::new()),
+        PermissionDecision::Ask { reason } => (Ask, reason),
+        PermissionDecision::Deny { reason } => (Deny, reason),
+    }
+}
 
 /// The outcome of a permission check.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,38 +184,48 @@ impl ToolPermissionManager {
     /// Path arguments take part: a path rule matched by any path the call
     /// names is judged right after the hardcoded rules.
     pub fn check(&self, tool: &ToolManifest, args: &serde_json::Value) -> PermissionDecision {
-        // Layer 1: Hardcoded security rules
-        if let Some(decision) = self.check_hardcoded(tool) {
-            return decision;
+        // Every source becomes one row of the shared table and the single
+        // decision function decides (S8, ADR-0018); see `EVALUATION_ORDER`.
+        let session = if self.session.denied.contains(&tool.id) {
+            Some((Deny, "denied for this session".to_string()))
+        } else if self.session.allowed.contains(&tool.id) {
+            Some((Allow, "allowed for this session".to_string()))
+        } else {
+            None
+        };
+        let input = DecisionInput {
+            hardcoded_deny: self.check_hardcoded(tool).map(|d| opinion_of(d).1),
+            paths: path_args(args)
+                .into_iter()
+                .filter_map(|path| {
+                    let rule = self
+                        .path_rules
+                        .iter()
+                        .find(|r| is_under(&path, &r.prefix))?;
+                    Some(match rule.decision {
+                        RuleDecision::Allow => (Allow, String::new()),
+                        RuleDecision::Ask => {
+                            (Ask, format!("path rule requires confirmation for {path}"))
+                        }
+                        RuleDecision::Deny => (Deny, format!("path rule denies {path}")),
+                    })
+                })
+                .collect(),
+            session,
+            tool_rule: self.check_rules(tool).map(opinion_of),
+            annotation: self.check_annotations(&tool.annotations).map(opinion_of),
+            mode: Some(opinion_of(self.check_mode(tool))),
+        };
+        let verdict = decide(&input);
+        match verdict.decision {
+            Allow => PermissionDecision::Allow,
+            Ask => PermissionDecision::Ask {
+                reason: verdict.reason,
+            },
+            Deny => PermissionDecision::Deny {
+                reason: verdict.reason,
+            },
         }
-
-        // Layer 1b: Path rules over the call's own arguments; strictest wins.
-        if let Some(decision) = self.check_path_args(args) {
-            return decision;
-        }
-
-        // Layer 2: Session overrides
-        if self.session.denied.contains(&tool.id) {
-            return PermissionDecision::Deny {
-                reason: "denied for this session".into(),
-            };
-        }
-        if self.session.allowed.contains(&tool.id) {
-            return PermissionDecision::Allow;
-        }
-
-        // Layer 3: User-persisted rules
-        if let Some(decision) = self.check_rules(tool) {
-            return decision;
-        }
-
-        // Layer 4: Annotation-driven policy
-        if let Some(decision) = self.check_annotations(&tool.annotations) {
-            return decision;
-        }
-
-        // Layer 5: Global policy mode
-        self.check_mode(tool)
     }
 
     /// Hardcoded security rules that cannot be overridden.
@@ -216,34 +237,6 @@ impl ToolPermissionManager {
             });
         }
         None
-    }
-
-    fn check_path_args(&self, args: &serde_json::Value) -> Option<PermissionDecision> {
-        let rank = |d: RuleDecision| match d {
-            RuleDecision::Allow => 0,
-            RuleDecision::Ask => 1,
-            RuleDecision::Deny => 2,
-        };
-        let mut strictest: Option<(RuleDecision, String)> = None;
-        for path in path_args(args) {
-            if let Some(rule) = self.path_rules.iter().find(|r| is_under(&path, &r.prefix))
-                && strictest
-                    .as_ref()
-                    .is_none_or(|(d, _)| rank(rule.decision) > rank(*d))
-            {
-                strictest = Some((rule.decision, path));
-            }
-        }
-        // A path allow does not lift tool-level rules; only ask/deny decide here.
-        match strictest? {
-            (RuleDecision::Deny, path) => Some(PermissionDecision::Deny {
-                reason: format!("path rule denies {path}"),
-            }),
-            (RuleDecision::Ask, path) => Some(PermissionDecision::Ask {
-                reason: format!("path rule requires confirmation for {path}"),
-            }),
-            (RuleDecision::Allow, _) => None,
-        }
     }
 
     /// Check user-persisted rules.
@@ -504,6 +497,28 @@ mod tests {
             manager.check(&tool, &json!({"paths": ["x", "C:/secret"]})),
             PermissionDecision::Deny { .. }
         ));
+    }
+
+    #[test]
+    fn a_session_allow_cannot_lift_a_path_deny() {
+        let tool = make_tool("t", ToolAnnotations::default());
+        let mut manager = ToolPermissionManager::new(PolicyMode::Yolo);
+        manager.set_session_overrides(SessionOverrides {
+            allowed: vec!["t".into()],
+            denied: vec![],
+        });
+        manager.add_path_rule(PathArgRule {
+            prefix: "/etc".into(),
+            decision: RuleDecision::Deny,
+        });
+        assert!(matches!(
+            manager.check(&tool, &json!({"path": "/etc/passwd"})),
+            PermissionDecision::Deny { .. }
+        ));
+        assert_eq!(
+            manager.check(&tool, &json!({"path": "/home"})),
+            PermissionDecision::Allow
+        );
     }
 
     #[test]

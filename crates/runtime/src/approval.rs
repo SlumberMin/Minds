@@ -421,10 +421,16 @@ pub fn path_verdicts(
         .map(|entry| {
             let action = action_of(entry.access);
             let evaluation = evaluate(&policy.rules, &entry.path, action, opts);
+            // The same decision function tool permissions use (S8); the
+            // approval mode then adjusts it exactly as before.
+            let verdict = decide::decide(&decide::DecisionInput {
+                paths: vec![(evaluation.decision, entry.path.clone())],
+                ..Default::default()
+            });
             PathVerdict {
                 path: entry.path.clone(),
                 access: entry.access,
-                decision: effective_decision(policy.mode, action, evaluation.decision),
+                decision: effective_decision(policy.mode, action, verdict.decision),
                 rule: evaluation.rule,
             }
         })
@@ -691,6 +697,9 @@ pub fn read_audit_log() -> Vec<AuditEntry> {
     };
     log.clone()
 }
+
+#[path = "approval/decide.rs"]
+pub mod decide;
 
 #[cfg(test)]
 #[path = "approval/tests.rs"]

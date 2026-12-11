@@ -2461,6 +2461,7 @@ dependencies = [
  "chrono",
  "jsonschema",
  "minds-agent-trace",
+ "minds-runtime",
  "omp-rpc",
  "rusqlite",
  "serde",
