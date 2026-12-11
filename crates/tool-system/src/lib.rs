@@ -79,7 +79,10 @@ pub use registry::{ToolContext, ToolRegistry, current_platform};
 pub use reload::{FileEvent, FileWatcher, reload_recipes, reload_tool_manifests};
 pub use result::{ToolContent, ToolMetadata, ToolResult, ToolStatus};
 pub use routing::RoutingExecutor;
-pub use sandbox::{SandboxConfig, SandboxExecutor, validate_sandbox_compatibility};
+pub use sandbox::{
+    ManifestLimits, ManifestLimitsExecutor, SandboxConfig, SandboxExecutor,
+    validate_sandbox_compatibility,
+};
 pub use script::ScriptExecutor;
 pub use security::{AuditResult, RiskLevel, SecurityAuditor, SecurityFinding};
 pub use testing::{MockExecutor, TestFixture, ToolAssertions};

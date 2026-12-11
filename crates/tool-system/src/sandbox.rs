@@ -1,8 +1,15 @@
-//! Sandbox execution — run tools in isolated processes with resource limits.
+//! Manifest limits — refuse tools whose *declared* limits exceed a ceiling (S6).
 //!
-//! The sandbox provides basic isolation for tool execution, enforcing timeout,
-//! memory, and output size limits. This is a lightweight alternative to full
-//! container isolation, suitable for desktop environments.
+//! **This is not a sandbox and provides no process isolation.** Nothing here
+//! restricts what a running tool can do: no separate process, no filesystem
+//! or network restriction, no memory cap. It only compares a manifest's
+//! declared `timeout_ms` / `max_output_bytes` against a ceiling before handing
+//! the call to the inner executor. `allow_network` / `allow_filesystem` are
+//! checked against annotations only. Real timeouts are enforced by the
+//! executors themselves (`script.rs`, `executor.rs`).
+//!
+//! The old names `ManifestLimits` / `ManifestLimitsExecutor` remain as type aliases so
+//! existing callers keep compiling.
 
 use std::time::Duration;
 
@@ -10,9 +17,9 @@ use crate::executor::{ExecutionContext, ToolError, ToolExecutor};
 use crate::manifest::ToolManifest;
 use crate::result::ToolResult;
 
-/// Sandbox configuration for resource limits.
+/// Declared-limit ceilings a manifest is checked against (no isolation).
 #[derive(Debug, Clone)]
-pub struct SandboxConfig {
+pub struct ManifestLimits {
     /// Maximum execution time.
     pub timeout: Duration,
     /// Maximum output size in bytes.
@@ -23,7 +30,7 @@ pub struct SandboxConfig {
     pub allow_filesystem: bool,
 }
 
-impl Default for SandboxConfig {
+impl Default for ManifestLimits {
     fn default() -> Self {
         Self {
             timeout: Duration::from_secs(30),
@@ -34,15 +41,16 @@ impl Default for SandboxConfig {
     }
 }
 
-/// A sandboxed executor that wraps another executor with resource limits.
-pub struct SandboxExecutor<'a> {
+/// Wraps another executor and refuses tools whose declared limits exceed the
+/// ceiling. Runs the tool in-process, unrestricted, once admitted.
+pub struct ManifestLimitsExecutor<'a> {
     inner: &'a dyn ToolExecutor,
-    config: SandboxConfig,
+    config: ManifestLimits,
 }
 
-impl<'a> SandboxExecutor<'a> {
+impl<'a> ManifestLimitsExecutor<'a> {
     /// Create a new sandbox executor wrapping the given inner executor.
-    pub fn new(inner: &'a dyn ToolExecutor, config: SandboxConfig) -> Self {
+    pub fn new(inner: &'a dyn ToolExecutor, config: ManifestLimits) -> Self {
         Self { inner, config }
     }
 
@@ -77,7 +85,12 @@ impl<'a> SandboxExecutor<'a> {
     }
 }
 
-impl<'a> ToolExecutor for SandboxExecutor<'a> {
+/// Former name; kept for API compatibility. No isolation (see module docs).
+pub type SandboxConfig = ManifestLimits;
+/// Former name; kept for API compatibility. No isolation (see module docs).
+pub type SandboxExecutor<'a> = ManifestLimitsExecutor<'a>;
+
+impl<'a> ToolExecutor for ManifestLimitsExecutor<'a> {
     fn execute(
         &self,
         tool: &ToolManifest,
@@ -95,7 +108,7 @@ impl<'a> ToolExecutor for SandboxExecutor<'a> {
 /// Validate that a tool is safe to run in the current sandbox configuration.
 pub fn validate_sandbox_compatibility(
     tool: &ToolManifest,
-    config: &SandboxConfig,
+    config: &ManifestLimits,
 ) -> Result<(), String> {
     // Check annotations for compatibility
     if tool.annotations.requires_admin {
@@ -115,7 +128,7 @@ mod tests {
 
     #[test]
     fn sandbox_config_defaults() {
-        let config = SandboxConfig::default();
+        let config = ManifestLimits::default();
         assert_eq!(config.timeout.as_secs(), 30);
         assert_eq!(config.max_output_bytes, 10 * 1024 * 1024);
         assert!(config.allow_network);
