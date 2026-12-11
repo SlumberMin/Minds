@@ -170,7 +170,7 @@ function ToolsWorkspace() {
 	}
 
 	return (
-		<div className="flex h-full min-h-0 min-w-0">
+		<div className="flex h-full min-h-0 min-w-0 flex-1">
 			<div className="w-80 shrink-0 overflow-y-auto border-r">
 				{isLoading && toolCount === 0 ? <SkeletonList rows={6} /> : <ToolList />}
 			</div>
