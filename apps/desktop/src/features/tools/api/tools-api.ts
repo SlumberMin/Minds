@@ -32,3 +32,26 @@ export async function setPermission(
 export async function executeTool(toolId: string, args: Record<string, unknown>): Promise<unknown> {
 	return invoke("execute_tool", { toolId, args });
 }
+
+export async function discoverMcpTools(): Promise<number> {
+	return invoke("discover_mcp_tools");
+}
+
+export interface RecipeSummary {
+	id: string;
+	name: string;
+	description: string;
+	version: string;
+	stepCount: number;
+}
+
+export async function listRecipes(path?: string): Promise<RecipeSummary[]> {
+	return invoke("list_recipes", { path });
+}
+
+export async function executeRecipe(
+	path: string,
+	inputs: Record<string, unknown>,
+): Promise<unknown> {
+	return invoke("execute_recipe", { path, inputs });
+}

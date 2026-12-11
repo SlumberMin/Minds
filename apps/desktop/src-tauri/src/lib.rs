@@ -302,7 +302,10 @@ pub fn run() {
             commands::tools::list_tool_executions,
             commands::tools::list_tool_permissions,
             commands::tools::set_tool_permission,
-            commands::tools::execute_tool
+            commands::tools::execute_tool,
+            commands::tools::discover_mcp_tools,
+            commands::tools::list_recipes,
+            commands::tools::execute_recipe
         ])
         .run(tauri::generate_context!())
         .expect("Minds failed to start");

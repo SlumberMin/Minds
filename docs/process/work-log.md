@@ -4,6 +4,46 @@
 
 ---
 
+## 2026-12-11 · MTS P7 完成：执行/审计/MCP发现/权限/配方
+
+五个方向一次性完成：工具执行 UI、审计落库、MCP 自动发现、权限控制 UI、配方运行入口。
+
+### 已完成
+
+- **工具执行 UI**（`tool-detail.tsx`）：
+  - JSON 参数编辑器 + "执行"按钮
+  - 执行结果实时展示（状态、耗时、内容）
+  - 执行中状态反馈
+
+- **审计落库**（`commands/tools.rs`）：
+  - `execute_tool` 执行后自动写入 `audit.db`
+  - 记录 session_id、tool_id、args_hash（SHA-256）、状态、耗时、错误码
+  - 映射 ToolResult → AuditStatus（Success/Error/Cancelled/TimedOut/Denied）
+
+- **MCP 自动发现**（`commands/tools.rs` + `tool_system.rs`）：
+  - `discover_mcp_tools` 命令读取 `~/.omp/agent/mcp.json`
+  - 为每个启用的 stdio 服务器启动 StdioMcpClient
+  - 发现的工具注册到 ToolRegistry，前端刷新可见
+  - SharedMcpExecutor 包装 Arc<Mutex<McpExecutor>> 支持动态注册
+
+- **权限控制 UI**（`tool-detail.tsx`）：
+  - 每个工具显示当前权限规则
+  - 允许/询问/拒绝 三个按钮一键切换
+  - 调用 `set_tool_permission` 并刷新
+
+- **配方运行入口**（`commands/tools.rs`）：
+  - `list_recipes` 从目录加载 YAML 配方
+  - `execute_recipe` 执行配方步骤链
+  - RecipeExecutor 支持步骤间变量引用（$step_id.output）
+
+### 测试统计
+
+- **Rust**：编译通过，0 warning
+- **前端**：383 个测试全部通过
+- **全部门禁**：typecheck + lint + design-lint + arch-check + runtime-lock 全绿
+
+---
+
 ## 2026-12-11 · MTS 真实数据接线
 
 将 Tauri 命令从 stub 改为真实数据：注册 ToolRegistry + RoutingExecutor + ToolPermissionManager 到 Tauri managed state，实现 StdioMcpClient，前端 store 挂载时自动加载。

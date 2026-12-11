@@ -31,6 +31,7 @@ minds-runtime-omp = { path = "../../../crates/runtime-omp" }
 minds-tool-system = { path = "../../../crates/tool-system" }
 minds-tool-desktop = { path = "../../../crates/tool-desktop" }
 minds-tool-developer = { path = "../../../crates/tool-developer" }
+chrono = "0.4"
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }
 minds-terminal = { path = "../../../crates/terminal" }
 minds-workspace = { path = "../../../crates/workspace" }

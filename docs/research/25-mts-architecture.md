@@ -18,6 +18,7 @@
 | P4+  | 截图与输入工具                                  | ✅ 完成 |
 | P5   | 扩展生态（Script/MCP/Recipe/Pack）              | ✅ 完成 |
 | P6   | 真实数据接线（Tauri state/MCP client/前端加载） | ✅ 完成 |
+| P7   | 执行UI/审计落库/MCP发现/权限控制/配方运行       | ✅ 完成 |
 
 ### 已实现工具清单
 

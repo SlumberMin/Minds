@@ -1,7 +1,14 @@
 import { create } from "zustand";
 
 import { isTauriHost } from "../../../bridge";
-import { listExecutions, listPermissions, listTools } from "../api/tools-api";
+import {
+	discoverMcpTools,
+	executeTool,
+	listExecutions,
+	listPermissions,
+	listTools,
+	setPermission,
+} from "../api/tools-api";
 
 export interface ToolManifest {
 	id: string;
@@ -75,6 +82,12 @@ export interface ToolPermission {
 	reason?: string;
 }
 
+export interface ExecutionResult {
+	status: string;
+	content: unknown[];
+	metadata: { durationMs: number; exitCode: number | null };
+}
+
 interface ToolsState {
 	tools: ToolManifest[];
 	executions: ToolExecution[];
@@ -82,8 +95,14 @@ interface ToolsState {
 	selectedToolId: string | null;
 	isLoading: boolean;
 	error: string | null;
+	lastResult: ExecutionResult | null;
+	isExecuting: boolean;
 
 	load: () => Promise<void>;
+	execute: (toolId: string, args: Record<string, unknown>) => Promise<void>;
+	refreshExecutions: () => Promise<void>;
+	setToolPermission: (toolId: string, decision: "allow" | "deny" | "ask") => Promise<void>;
+	discoverMcp: () => Promise<number>;
 	setTools: (tools: ToolManifest[]) => void;
 	setExecutions: (executions: ToolExecution[]) => void;
 	setPermissions: (permissions: ToolPermission[]) => void;
@@ -103,6 +122,8 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
 	selectedToolId: null,
 	isLoading: false,
 	error: null,
+	lastResult: null,
+	isExecuting: false,
 
 	load: async () => {
 		if (!isTauriHost) return;
@@ -119,10 +140,45 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
 		}
 	},
 
+	execute: async (toolId, args) => {
+		if (!isTauriHost) return;
+		set({ isExecuting: true, error: null, lastResult: null });
+		try {
+			const result = (await executeTool(toolId, args)) as ExecutionResult;
+			set({ lastResult: result, isExecuting: false });
+			await get().refreshExecutions();
+		} catch (err) {
+			set({ error: String(err), isExecuting: false });
+		}
+	},
+
+	refreshExecutions: async () => {
+		if (!isTauriHost) return;
+		try {
+			const executions = await listExecutions();
+			set({ executions });
+		} catch {
+			// best-effort refresh
+		}
+	},
+
+	setToolPermission: async (toolId, decision) => {
+		if (!isTauriHost) return;
+		await setPermission(toolId, decision);
+		await get().load();
+	},
+
+	discoverMcp: async () => {
+		if (!isTauriHost) return 0;
+		const count = await discoverMcpTools();
+		await get().load();
+		return count;
+	},
+
 	setTools: (tools) => set({ tools }),
 	setExecutions: (executions) => set({ executions }),
 	setPermissions: (permissions) => set({ permissions }),
-	selectTool: (toolId) => set({ selectedToolId: toolId }),
+	selectTool: (toolId) => set({ selectedToolId: toolId, lastResult: null }),
 	setLoading: (loading) => set({ isLoading: loading }),
 	setError: (error) => set({ error }),
 

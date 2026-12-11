@@ -2324,6 +2324,7 @@ dependencies = [
 name = "minds-desktop"
 version = "0.1.2"
 dependencies = [
+ "chrono",
  "liquid-glass",
  "minds-agent-trace",
  "minds-git",

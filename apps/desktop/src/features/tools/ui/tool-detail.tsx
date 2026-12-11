@@ -1,13 +1,40 @@
+import { Button } from "@minds/ui";
+import { Play, RefreshCw } from "lucide-react";
+import { useState } from "react";
+
 import { useToolsStore } from "../model/tools-store";
 
 export function ToolDetail() {
 	const selectedToolId = useToolsStore((s) => s.selectedToolId);
 	const getToolById = useToolsStore((s) => s.getToolById);
+	const execute = useToolsStore((s) => s.execute);
+	const isExecuting = useToolsStore((s) => s.isExecuting);
+	const lastResult = useToolsStore((s) => s.lastResult);
+	const error = useToolsStore((s) => s.error);
+	const setToolPermission = useToolsStore((s) => s.setToolPermission);
+	const permissions = useToolsStore((s) => s.permissions);
+	const discoverMcp = useToolsStore((s) => s.discoverMcp);
+
+	const [argsText, setArgsText] = useState("{}");
+	const [discovering, setDiscovering] = useState(false);
 
 	if (!selectedToolId) {
 		return (
-			<div className="flex h-full items-center justify-center p-8 text-muted-foreground">
-				选择一个工具查看详情
+			<div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-muted-foreground">
+				<span>选择一个工具查看详情</span>
+				<Button
+					type="button"
+					size="lg"
+					variant="ghost"
+					icon={<RefreshCw size={14} aria-hidden="true" />}
+					onClick={async () => {
+						setDiscovering(true);
+						await discoverMcp();
+						setDiscovering(false);
+					}}
+				>
+					{discovering ? "发现中…" : "发现 MCP 工具"}
+				</Button>
 			</div>
 		);
 	}
@@ -21,11 +48,85 @@ export function ToolDetail() {
 		);
 	}
 
+	const currentPerm = permissions.find((p) => p.toolId === tool.id);
+
+	const handleExecute = async () => {
+		try {
+			const args = JSON.parse(argsText) as Record<string, unknown>;
+			await execute(tool.id, args);
+		} catch (err) {
+			// JSON parse error — the error state won't catch this, show inline
+			useToolsStore.getState().setError(`参数格式错误：${String(err)}`);
+		}
+	};
+
 	return (
 		<div className="flex flex-col gap-4 p-4">
-			<div className="flex flex-col gap-2">
-				<h2 className="text-xl font-semibold">{tool.name}</h2>
-				<p className="text-sm text-muted-foreground">{tool.description}</p>
+			<div className="flex items-start justify-between gap-4">
+				<div className="flex flex-col gap-1">
+					<h2 className="text-xl font-semibold">{tool.name}</h2>
+					<p className="text-sm text-muted-foreground">{tool.description}</p>
+				</div>
+				<Button
+					type="button"
+					size="lg"
+					icon={<Play size={13} aria-hidden="true" />}
+					onClick={handleExecute}
+					disabled={isExecuting}
+				>
+					{isExecuting ? "执行中…" : "执行"}
+				</Button>
+			</div>
+
+			<div className="flex flex-col gap-2 rounded-lg border p-4">
+				<h3 className="font-medium">参数（JSON）</h3>
+				<textarea
+					className="min-h-24 w-full rounded border bg-background p-2 font-mono text-xs"
+					value={argsText}
+					onChange={(e) => setArgsText(e.target.value)}
+					spellCheck={false}
+				/>
+			</div>
+
+			{lastResult && (
+				<div className="flex flex-col gap-2 rounded-lg border p-4">
+					<h3 className="font-medium">执行结果</h3>
+					<div className="flex items-center gap-2 text-sm">
+						<span className={lastResult.status === "success" ? "text-green-600" : "text-red-600"}>
+							{lastResult.status}
+						</span>
+						<span className="text-muted-foreground">{lastResult.metadata.durationMs}ms</span>
+					</div>
+					<pre className="max-h-40 overflow-auto rounded bg-accent p-2 text-xs">
+						{JSON.stringify(lastResult.content, null, 2)}
+					</pre>
+				</div>
+			)}
+
+			{error && <p className="rounded bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+
+			<div className="flex flex-col gap-2 rounded-lg border p-4">
+				<h3 className="font-medium">权限控制</h3>
+				<div className="flex items-center gap-2">
+					{currentPerm ? (
+						<span className="text-sm text-muted-foreground">当前：{currentPerm.decision}</span>
+					) : (
+						<span className="text-sm text-muted-foreground">当前：默认</span>
+					)}
+					<div className="flex gap-1">
+						{(["allow", "ask", "deny"] as const).map((d) => (
+							<Button
+								key={d}
+								type="button"
+								size="lg"
+								variant={currentPerm?.decision === d ? "primary" : "ghost"}
+								onClick={() => setToolPermission(tool.id, d)}
+							>
+								{d === "allow" ? "允许" : d === "ask" ? "询问" : "拒绝"}
+							</Button>
+						))}
+					</div>
+				</div>
 			</div>
 
 			<div className="flex flex-col gap-2 rounded-lg border p-4">
@@ -65,12 +166,6 @@ export function ToolDetail() {
 							<div>{tool.executor.server}</div>
 						</>
 					)}
-					{tool.executor.runtime && (
-						<>
-							<div className="text-muted-foreground">运行时</div>
-							<div>{tool.executor.runtime}</div>
-						</>
-					)}
 				</div>
 			</div>
 
@@ -85,19 +180,6 @@ export function ToolDetail() {
 					)}
 					{tool.annotations.openWorldHint && (
 						<span className="rounded bg-blue-100 px-2 py-1 text-xs text-blue-700">开放世界</span>
-					)}
-					{tool.annotations.idempotentHint && (
-						<span className="rounded bg-purple-100 px-2 py-1 text-xs text-purple-700">幂等</span>
-					)}
-					{tool.annotations.requiresScreenCapture && (
-						<span className="rounded bg-yellow-100 px-2 py-1 text-xs text-yellow-700">
-							需要屏幕捕获
-						</span>
-					)}
-					{tool.annotations.requiresInputControl && (
-						<span className="rounded bg-orange-100 px-2 py-1 text-xs text-orange-700">
-							需要输入控制
-						</span>
 					)}
 					{tool.annotations.requiresAdmin && (
 						<span className="rounded bg-red-100 px-2 py-1 text-xs text-red-700">需要管理员</span>
