@@ -57,8 +57,8 @@ export function PackManagement() {
 							<span className="text-2xs text-muted-foreground">{pack.tools.length} 个工具</span>
 						</div>
 						<div className="flex items-center gap-3 text-xs text-muted-foreground">
-							<span className="text-green-600">成功 {pack.successCount}</span>
-							<span className="text-red-600">失败 {pack.errorCount}</span>
+							<span className="">成功 {pack.successCount}</span>
+							<span className="text-destructive">失败 {pack.errorCount}</span>
 						</div>
 						<div className="flex flex-wrap gap-1">
 							{pack.tools.map((tool) => (

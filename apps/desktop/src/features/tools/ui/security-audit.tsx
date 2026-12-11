@@ -76,14 +76,6 @@ function analyzeToolSecurity(tool: {
 	return findings;
 }
 
-const RISK_COLORS = {
-	none: "text-green-600",
-	low: "text-blue-600",
-	medium: "text-yellow-600",
-	high: "text-orange-600",
-	critical: "text-red-600",
-};
-
 const RISK_LABELS = {
 	none: "无风险",
 	low: "低风险",
@@ -91,6 +83,10 @@ const RISK_LABELS = {
 	high: "高风险",
 	critical: "严重",
 };
+
+function riskClassName(risk: string): string {
+	return risk === "high" || risk === "critical" ? "text-destructive" : "text-muted-foreground";
+}
 
 export function SecurityAudit() {
 	const tools = useToolsStore((s) => s.tools);
@@ -121,7 +117,7 @@ export function SecurityAudit() {
 						<span>{totalFindings} 个发现</span>
 					</div>
 					{highRiskCount > 0 && (
-						<div className="mt-1 flex items-center gap-2 text-xs text-red-600">
+						<div className="mt-1 flex items-center gap-2 text-xs text-destructive">
 							<ShieldAlert size={14} aria-hidden="true" />
 							<span>{highRiskCount} 个高风险</span>
 						</div>
@@ -147,7 +143,7 @@ export function SecurityAudit() {
 								}`}
 							>
 								<span className="truncate">{tool.name}</span>
-								<span className={RISK_COLORS[maxRisk as keyof typeof RISK_COLORS]}>
+								<span className={riskClassName(maxRisk)}>
 									{RISK_LABELS[maxRisk as keyof typeof RISK_LABELS]}
 								</span>
 							</button>
@@ -164,23 +160,19 @@ export function SecurityAudit() {
 				) : (
 					<>
 						<div className="flex items-center gap-2">
-							<ShieldCheck size={20} className="text-green-600" aria-hidden="true" />
+							<ShieldCheck size={20} className="text-foreground" aria-hidden="true" />
 							<h2 className="text-lg font-semibold">{selectedAudit.tool.name}</h2>
 						</div>
 
 						{selectedAudit.findings.length === 0 ? (
-							<div className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700">
-								未发现安全问题
-							</div>
+							<div className="rounded-lg border p-4 text-sm">未发现安全问题</div>
 						) : (
 							<div className="flex flex-col gap-2">
 								{selectedAudit.findings.map((finding) => (
 									<div key={finding.id} className="flex flex-col gap-1 rounded-lg border p-3">
 										<div className="flex items-center justify-between">
 											<span className="text-sm font-medium">{finding.category}</span>
-											<span
-												className={`text-xs ${RISK_COLORS[finding.risk as keyof typeof RISK_COLORS]}`}
-											>
+											<span className={`text-xs ${riskClassName(finding.risk)}`}>
 												{RISK_LABELS[finding.risk as keyof typeof RISK_LABELS]}
 											</span>
 										</div>

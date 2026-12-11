@@ -92,7 +92,9 @@ export function ToolDetail() {
 				<div className="flex flex-col gap-2 rounded-lg border p-4">
 					<h3 className="font-medium">执行结果</h3>
 					<div className="flex items-center gap-2 text-sm">
-						<span className={lastResult.status === "success" ? "text-green-600" : "text-red-600"}>
+						<span
+							className={lastResult.status === "success" ? "text-foreground" : "text-destructive"}
+						>
 							{lastResult.status}
 						</span>
 						<span className="text-muted-foreground">{lastResult.metadata.durationMs}ms</span>
@@ -173,16 +175,22 @@ export function ToolDetail() {
 				<h3 className="font-medium">权限注解</h3>
 				<div className="flex flex-wrap gap-2">
 					{tool.annotations.readOnlyHint && (
-						<span className="rounded bg-green-100 px-2 py-1 text-xs text-green-700">只读</span>
+						<span className="rounded bg-accent px-2 py-1 text-xs text-foreground">只读</span>
 					)}
 					{tool.annotations.destructiveHint && (
-						<span className="rounded bg-red-100 px-2 py-1 text-xs text-red-700">破坏性</span>
+						<span className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
+							破坏性
+						</span>
 					)}
 					{tool.annotations.openWorldHint && (
-						<span className="rounded bg-blue-100 px-2 py-1 text-xs text-blue-700">开放世界</span>
+						<span className="rounded bg-accent px-2 py-1 text-xs text-muted-foreground">
+							开放世界
+						</span>
 					)}
 					{tool.annotations.requiresAdmin && (
-						<span className="rounded bg-red-100 px-2 py-1 text-xs text-red-700">需要管理员</span>
+						<span className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
+							需要管理员
+						</span>
 					)}
 				</div>
 			</div>

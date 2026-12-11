@@ -1,11 +1,11 @@
 import { useToolsStore } from "../model/tools-store";
 
 const STATUS_COLORS = {
-	success: "bg-green-100 text-green-700",
-	error: "bg-red-100 text-red-700",
-	cancelled: "bg-gray-100 text-gray-700",
-	"timed-out": "bg-yellow-100 text-yellow-700",
-	denied: "bg-orange-100 text-orange-700",
+	success: "bg-accent text-foreground",
+	error: "bg-destructive/10 text-destructive",
+	cancelled: "bg-muted text-muted-foreground",
+	"timed-out": "bg-muted text-muted-foreground",
+	denied: "bg-destructive/10 text-destructive",
 };
 
 const STATUS_LABELS = {
@@ -49,7 +49,7 @@ export function ExecutionHistory() {
 							<span>{new Date(execution.timestamp).toLocaleString("zh-CN")}</span>
 						</div>
 						{execution.errorCode && (
-							<div className="text-xs text-red-600">错误码: {execution.errorCode}</div>
+							<div className="text-xs text-destructive">错误码: {execution.errorCode}</div>
 						)}
 					</div>
 				))}

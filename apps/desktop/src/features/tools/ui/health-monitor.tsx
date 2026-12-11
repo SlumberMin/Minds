@@ -49,11 +49,11 @@ export function HealthMonitor() {
 	const statusIcon = (status: string) => {
 		switch (status) {
 			case "healthy":
-				return <CheckCircle2 size={16} className="text-green-600" aria-hidden="true" />;
+				return <CheckCircle2 size={16} className="text-foreground" aria-hidden="true" />;
 			case "degraded":
-				return <Clock size={16} className="text-yellow-600" aria-hidden="true" />;
+				return <Clock size={16} className="text-muted-foreground" aria-hidden="true" />;
 			case "unhealthy":
-				return <AlertCircle size={16} className="text-red-600" aria-hidden="true" />;
+				return <AlertCircle size={16} className="text-destructive" aria-hidden="true" />;
 			default:
 				return <Activity size={16} className="text-muted-foreground" aria-hidden="true" />;
 		}
@@ -77,17 +77,17 @@ export function HealthMonitor() {
 			<h2 className="text-lg font-semibold">健康监控</h2>
 
 			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-				<div className="flex flex-col gap-1 rounded-lg border border-green-200 p-3">
-					<span className="text-2xs text-green-600">健康</span>
-					<span className="text-xl font-semibold text-green-600">{healthy}</span>
+				<div className="flex flex-col gap-1 rounded-lg border p-3">
+					<span className="text-2xs text-muted-foreground">健康</span>
+					<span className="text-xl font-semibold">{healthy}</span>
 				</div>
-				<div className="flex flex-col gap-1 rounded-lg border border-yellow-200 p-3">
-					<span className="text-2xs text-yellow-600">降级</span>
-					<span className="text-xl font-semibold text-yellow-600">{degraded}</span>
+				<div className="flex flex-col gap-1 rounded-lg border p-3">
+					<span className="text-2xs text-muted-foreground">降级</span>
+					<span className="text-xl font-semibold">{degraded}</span>
 				</div>
-				<div className="flex flex-col gap-1 rounded-lg border border-red-200 p-3">
-					<span className="text-2xs text-red-600">异常</span>
-					<span className="text-xl font-semibold text-red-600">{unhealthy}</span>
+				<div className="flex flex-col gap-1 rounded-lg border p-3">
+					<span className="text-2xs text-destructive">异常</span>
+					<span className="text-xl font-semibold text-destructive">{unhealthy}</span>
 				</div>
 				<div className="flex flex-col gap-1 rounded-lg border p-3">
 					<span className="text-2xs text-muted-foreground">未知</span>

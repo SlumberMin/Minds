@@ -72,7 +72,7 @@ export function UsageAnalytics() {
 				</div>
 				<div className="flex flex-col gap-1 rounded-lg border p-3">
 					<span className="text-2xs text-muted-foreground">成功率</span>
-					<span className="text-xl font-semibold text-green-600">{successRate}%</span>
+					<span className="text-xl font-semibold">{successRate}%</span>
 				</div>
 				<div className="flex flex-col gap-1 rounded-lg border p-3">
 					<span className="text-2xs text-muted-foreground">成功 / 失败</span>
@@ -98,11 +98,11 @@ export function UsageAnalytics() {
 								<span className="min-w-0 flex-1 truncate text-sm font-medium">{s.toolId}</span>
 								<div className="flex items-center gap-3 text-xs text-muted-foreground">
 									<span>{s.total} 次</span>
-									<span className="text-green-600">{rate}%</span>
+									<span className="text-foreground">{rate}%</span>
 									<span>{s.avgDurationMs}ms</span>
 								</div>
 								<div className="h-1.5 w-20 overflow-hidden rounded-full bg-accent">
-									<div className="h-full bg-green-500" style={{ width: `${rate}%` }} />
+									<div className="h-full bg-primary" style={{ width: `${rate}%` }} />
 								</div>
 							</div>
 						);

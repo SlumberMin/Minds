@@ -64,12 +64,12 @@ export function PerformanceAnalysis() {
 				<div className="flex flex-col gap-1 rounded-lg border p-3">
 					<span className="text-2xs text-muted-foreground">最慢工具</span>
 					<span className="truncate text-sm font-medium">{slowest?.toolId}</span>
-					<span className="text-xs text-red-600">{slowest?.avgMs}ms</span>
+					<span className="text-xs text-destructive">{slowest?.avgMs}ms</span>
 				</div>
 				<div className="flex flex-col gap-1 rounded-lg border p-3">
 					<span className="text-2xs text-muted-foreground">最快工具</span>
 					<span className="truncate text-sm font-medium">{fastest?.toolId}</span>
-					<span className="text-xs text-green-600">{fastest?.avgMs}ms</span>
+					<span className="text-xs text-foreground">{fastest?.avgMs}ms</span>
 				</div>
 				<div className="flex flex-col gap-1 rounded-lg border p-3">
 					<span className="text-2xs text-muted-foreground">工具数</span>
@@ -93,7 +93,7 @@ export function PerformanceAnalysis() {
 								<span>{s.count} 次</span>
 								<span>平均 {s.avgMs}ms</span>
 								<span>P95 {s.p95Ms}ms</span>
-								<span className={s.successRate >= 90 ? "text-green-600" : "text-red-600"}>
+								<span className={s.successRate >= 90 ? "text-foreground" : "text-destructive"}>
 									{s.successRate}%
 								</span>
 							</div>

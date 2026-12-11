@@ -107,12 +107,12 @@ export function ToolList() {
 									<div className="flex items-center gap-2">
 										<span className="font-medium">{tool.name}</span>
 										{tool.annotations.readOnlyHint && (
-											<span className="rounded bg-green-100 px-1.5 py-0.5 text-xs text-green-700">
+											<span className="rounded bg-accent px-1.5 py-0.5 text-xs text-foreground">
 												只读
 											</span>
 										)}
 										{tool.annotations.destructiveHint && (
-											<span className="rounded bg-red-100 px-1.5 py-0.5 text-xs text-red-700">
+											<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive">
 												破坏性
 											</span>
 										)}
