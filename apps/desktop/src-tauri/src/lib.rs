@@ -13,14 +13,15 @@
 mod approval;
 mod commands;
 mod context_inject;
-mod repo_map_cache;
 mod evidence_observer;
 mod glass_overlay;
 mod logging;
 mod material;
+mod memory_approval;
 mod native_glass;
 mod policy_inject;
 mod policy_registry;
+mod repo_map_cache;
 mod session;
 mod session_watcher;
 mod settings;
@@ -233,6 +234,7 @@ pub fn run() {
             Ok(())
         })
         .manage(policy_registry::PolicyRegistry::default())
+        .manage(memory_approval::MemoryApprovals::default())
         .manage(session::SessionManager::new())
         .manage(approval::PendingApprovals::new())
         // One index for every command: its cache is keyed by file size and mtime,

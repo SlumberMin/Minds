@@ -165,6 +165,23 @@ pub fn submit_command(
                 Some((id, root)) => (Some(id), root),
                 None => (None, None),
             };
+            // ADR-0029: explicit "记住：" lines in the user's own prompt become
+            // Confirm cards; nothing is written until the user accepts.
+            {
+                use tauri::Manager;
+                let scope = workspace_id
+                    .clone()
+                    .map_or(minds_memory::Scope::Global, minds_memory::Scope::Project);
+                for card in app
+                    .state::<crate::memory_approval::MemoryApprovals>()
+                    .propose(&scope, &text)
+                {
+                    let _ = sessions.inject(
+                        &session_id,
+                        minds_runtime::domain::RuntimeEvent::UiRequested { request: card },
+                    );
+                }
+            }
             let text =
                 crate::context_inject::with_context(&app, workspace_id, workspace_root, text);
             let text = match policy_registry.get(&session_id) {
@@ -208,6 +225,20 @@ pub fn submit_command(
         use tauri::Manager;
         app.state::<crate::tool_approval::HostToolApprover>()
             .resolve(answer);
+        return Ok(());
+    }
+    // Memory approval cards are the host's own (ADR-0029): never forwarded.
+    if let HostCommand::AnswerUi { answer } = &command
+        && crate::memory_approval::MemoryApprovals::owns(answer.request_id())
+    {
+        use tauri::Manager;
+        let base = app.path().app_data_dir().map_err(|e| RpcError {
+            code: "memory".into(),
+            message: e.to_string(),
+        })?;
+        let store = minds_memory::MemoryStore::new(minds_memory::default_memory_root(&base));
+        app.state::<crate::memory_approval::MemoryApprovals>()
+            .resolve(&store, answer);
         return Ok(());
     }
     sessions

@@ -4,11 +4,11 @@
 pub mod agents;
 pub mod approval;
 pub mod checks;
-pub mod memory;
 pub mod engine;
 pub mod git;
 pub mod glass;
 pub mod mcp;
+pub mod memory;
 pub mod personality;
 pub mod providers;
 pub mod runtime;

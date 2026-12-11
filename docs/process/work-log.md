@@ -3042,3 +3042,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - EvidenceObserver 与 TraceObserver 并列挂在会话 sink：回合结束时用本回合已发生的检查退出码 + 工作区 git diff 判定，追加一条 advisory Notice 到批次（Q3-A：只显示，不拦截）。当前不自动补跑检查，留给 durable 队列（Phase 5）。
 - 门禁：`bun run check:all` 全绿（前端 416 测试）。注意 `cargo fmt` 仍按包执行，避免改到 vendor。
 - 未核实：`--append-system-prompt` 会话中途变更语义；真实 OMP 下注入是否被 systemPrompt 字段回读校验，留待 Phase 2 基线时验证。
+
+## 2026-12-11：记忆提取与写入审批（ADR-0029）
+
+- `minds-memory::extract`：规则版，只认用户消息行首的“记住：/remember:”，助手与工具输出不作来源（OWASP LLM01）。
+- `memory_approval`：候选经 `decide` 判定（annotation=Ask），以宿主 Confirm 卡注入会话；批准才 `upsert`，拒绝不落盘，卡片答复不转发给 runtime。
+- 触发点从 SessionSettled 改为提交 Prompt 时：宿主在那里才拿得到用户原文。
+- 未做：前端 Confirm 卡的端到端测试；“本会话都允许”的 session 阶段开关；模型提取。
