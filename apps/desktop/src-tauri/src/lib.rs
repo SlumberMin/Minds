@@ -293,7 +293,14 @@ pub fn run() {
             commands::terminal::resize_terminal,
             commands::terminal::close_terminal,
             commands::trace::list_traces,
-            commands::trace::load_trace
+            commands::trace::load_trace,
+            commands::tools::list_tools,
+            commands::tools::get_tool,
+            commands::tools::search_tools,
+            commands::tools::list_tool_executions,
+            commands::tools::list_tool_permissions,
+            commands::tools::set_tool_permission,
+            commands::tools::execute_tool
         ])
         .run(tauri::generate_context!())
         .expect("Minds failed to start");

@@ -15,6 +15,7 @@ const PAGE: Record<View, string> = {
 	conversation: "工作台",
 	workspace: "工作区文件",
 	traces: "追踪",
+	tools: "工具",
 	settings: "设置",
 };
 const STATUS: Record<ConversationPhase, string> = {

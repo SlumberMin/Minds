@@ -12,3 +12,4 @@ export { useToolsStore } from "./model/tools-store";
 export { ExecutionHistory } from "./ui/execution-history";
 export { ToolDetail } from "./ui/tool-detail";
 export { ToolList } from "./ui/tool-list";
+export { ToolsView } from "./ui/tools-view";

@@ -28,6 +28,7 @@ minds-agent-trace = { path = "../../../crates/agent-trace" }
 minds-git = { path = "../../../crates/git" }
 minds-runtime = { path = "../../../crates/runtime" }
 minds-runtime-omp = { path = "../../../crates/runtime-omp" }
+minds-tool-system = { path = "../../../crates/tool-system" }
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }
 minds-terminal = { path = "../../../crates/terminal" }
 minds-workspace = { path = "../../../crates/workspace" }

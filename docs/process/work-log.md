@@ -4,6 +4,46 @@
 
 ---
 
+## 2026-12-11 · MTS 全链路接线完成
+
+完成 MTS 从后端到前端的完整接线：统一执行器路由、Tauri 命令、Recipe YAML 加载、前端工具页面挂载。
+
+### 已完成
+
+- **统一执行器路由**（`routing.rs`）：
+  - RoutingExecutor 根据 ToolManifest.executor 自动分发到 Native/Script/MCP
+  - 支持 Native、Script、MCP、System、HostTool 五种 ExecutorRef
+  - 构建器模式注册各后端：`.with_native().with_script().with_mcp()`
+
+- **Recipe YAML 加载**（`recipe.rs`）：
+  - `Recipe::from_yaml()` 从 YAML 字符串解析
+  - `Recipe::from_yaml_file()` 从文件加载
+  - `Recipe::load_dir()` 批量加载目录下所有 .yaml/.yml
+  - `Recipe::to_yaml()` 序列化回 YAML
+  - RecipeError 错误类型
+
+- **Tauri 命令**（`commands/tools.rs`）：
+  - `list_tools` / `get_tool` / `search_tools` — 工具发现
+  - `list_tool_executions` — 审计日志查询（SQLite）
+  - `list_tool_permissions` / `set_tool_permission` — 权限管理
+  - `execute_tool` — 工具执行入口
+  - 已注册到 Tauri invoke_handler
+
+- **前端工具页面**：
+  - `ToolsView` 组合组件（工具列表 + 详情 + 执行历史）
+  - NavRail 新增"工具"导航项（Wrench 图标，Ctrl/Cmd+4）
+  - App.tsx 挂载 tools 视图（lazy 加载）
+  - AppHeader 新增"工具"页面标题
+  - 提取 SetupShell 到独立文件，App.tsx 回到 400 行以内
+
+### 测试统计
+
+- **tool-system**：58 个单元测试 + 6 个集成测试全部通过
+- **前端**：383 个测试全部通过
+- **全部门禁**：typecheck + lint + design-lint + arch-check 全绿
+
+---
+
 ## 2026-12-11 · MTS P5 完成：扩展生态
 
 完成 MTS 扩展生态：Script 执行器、MCP 桥接、Recipe 工作流、Tool Pack 打包。

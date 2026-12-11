@@ -10,10 +10,8 @@ import { ConversationView } from "../features/conversation/ui/conversation-view"
 import { RequestModalHost } from "../features/conversation/ui/request-modal";
 import { useEngineStore } from "../features/engine/model/engine-store";
 import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
-import { tourSeen } from "../features/onboarding/ui/welcome-tour";
 import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
 import { useSettingsFocusStore } from "../features/settings/model/settings-focus";
-import { installCommand } from "../features/setup/model/wizard-state";
 import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
 import { useShellStore } from "../features/shell/model/shell-store";
 import { useLayoutTier } from "../features/shell/model/use-layout-tier";
@@ -27,6 +25,7 @@ import { useOpenTargetStore } from "../features/workspace/model/open-target-stor
 import { useTaskWorkspaceStore } from "../features/workspace/model/task-workspace-store";
 import { useSessionWorkspace } from "../features/workspace/model/use-session-workspace";
 import { useWorkspaceStore } from "../features/workspace/model/workspace-store";
+import { SetupShell } from "./setup-shell";
 import { useShellCommands } from "./use-shell-commands";
 import { useShellShortcuts } from "./use-shell-shortcuts";
 
@@ -54,19 +53,14 @@ const TraceView = lazy(async () => {
 	return { default: module.TraceView };
 });
 
+const ToolsView = lazy(async () => {
+	const module = await import("../features/tools/ui/tools-view");
+	return { default: module.ToolsView };
+});
+
 const CommandPalette = lazy(async () => {
 	const module = await import("../features/palette/ui/command-palette");
 	return { default: module.CommandPalette };
-});
-
-const SetupWizard = lazy(async () => {
-	const module = await import("../features/setup/ui/setup-wizard");
-	return { default: module.SetupWizard };
-});
-
-const WelcomeTour = lazy(async () => {
-	const module = await import("../features/onboarding/ui/welcome-tour");
-	return { default: module.WelcomeTour };
 });
 
 /** A fresh UUID — OMP refuses non-UUID session ids. */
@@ -133,9 +127,11 @@ export function App() {
 	const [view, setView] = useState<View>("conversation");
 	const [workspaceVisited, setWorkspaceVisited] = useState(false);
 	const [tracesVisited, setTracesVisited] = useState(false);
+	const [toolsVisited, setToolsVisited] = useState(false);
 	useEffect(() => {
 		if (view === "workspace") setWorkspaceVisited(true);
 		if (view === "traces") setTracesVisited(true);
+		if (view === "tools") setToolsVisited(true);
 	}, [view]);
 	// Two ways to read the sidebar: the list of sessions, or the current one's
 	// branches. The tree only makes sense for the session that is open.
@@ -315,7 +311,25 @@ export function App() {
 							</ViewBoundary>
 						</div>
 					)}
-					{!completed || view === "workspace" || view === "traces" ? null : view === "settings" ? (
+					{completed && toolsVisited && (
+						<div className={view === "tools" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
+							<ViewBoundary title="工具加载失败。">
+								<Suspense
+									fallback={
+										<div className="flex flex-1 items-center justify-center" aria-busy="true">
+											<span className="text-2xs text-muted-foreground">正在加载工具…</span>
+										</div>
+									}
+								>
+									<ToolsView />
+								</Suspense>
+							</ViewBoundary>
+						</div>
+					)}
+					{!completed ||
+					view === "workspace" ||
+					view === "traces" ||
+					view === "tools" ? null : view === "settings" ? (
 						<ViewBoundary title="设置加载失败。">
 							<Suspense
 								fallback={
@@ -353,43 +367,4 @@ function shellContextMenu(event: MouseEvent): void {
 	if (!(event.target instanceof Element) || !event.target.closest(".workbench-shell")) return;
 	if (event.target.closest("input, textarea, [contenteditable], .monaco-editor, .xterm")) return;
 	event.preventDefault();
-}
-
-/** Setup wizard shell with tour. Split out to isolate wizard subscriptions. */
-function SetupShell() {
-	const state = useWizardStore();
-	const runDetection = useWizardStore((store) => store.runDetection);
-	const [touring, setTouring] = useState(() => !tourSeen());
-	const detecting = state.step === "detecting" && !touring;
-
-	useEffect(() => {
-		if (!detecting) return;
-		void runDetection();
-	}, [detecting, runDetection]);
-
-	if (touring) {
-		return (
-			<Suspense fallback={<div className="flex flex-1 items-center justify-center">加载中…</div>}>
-				<WelcomeTour onDone={() => setTouring(false)} />
-			</Suspense>
-		);
-	}
-	return (
-		<Suspense fallback={<div className="flex flex-1 items-center justify-center">加载中…</div>}>
-			<SetupWizard
-				state={state}
-				platform={state.platform}
-				installCommandFor={installCommand}
-				onRetryDetection={() => void runDetection()}
-				onBeginDownload={state.beginDownload}
-				onAcceptInstalled={state.acceptInstalled}
-				onCopyCommand={state.copyInstallCommand}
-				onProviderContinue={state.resolveProvider}
-				onChooseMode={state.setApprovalMode}
-				onFinish={state.finish}
-				onBack={state.goBack}
-				onRetry={state.retry}
-			/>
-		</Suspense>
-	);
 }

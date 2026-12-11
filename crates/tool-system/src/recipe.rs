@@ -5,6 +5,7 @@
 //! without writing code — just YAML configuration.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,6 +30,57 @@ pub struct Recipe {
 	/// Input parameters the recipe expects.
 	#[serde(default)]
 	pub inputs: Vec<RecipeInput>,
+}
+
+impl Recipe {
+	/// Load a recipe from a YAML file.
+	pub fn from_yaml_file(path: &Path) -> Result<Self, RecipeError> {
+		let content =
+			std::fs::read_to_string(path).map_err(|e| RecipeError::Io(e.to_string()))?;
+		Self::from_yaml(&content)
+	}
+
+	/// Parse a recipe from a YAML string.
+	pub fn from_yaml(yaml: &str) -> Result<Self, RecipeError> {
+		serde_yml::from_str(yaml).map_err(|e| RecipeError::Parse(e.to_string()))
+	}
+
+	/// Serialize to YAML string.
+	pub fn to_yaml(&self) -> Result<String, RecipeError> {
+		serde_yml::to_string(self).map_err(|e| RecipeError::Serialize(e.to_string()))
+	}
+
+	/// Load all recipes from a directory (each .yaml/.yml file is one recipe).
+	pub fn load_dir(dir: &Path) -> Result<Vec<Self>, RecipeError> {
+		if !dir.is_dir() {
+			return Err(RecipeError::Io(format!("{} is not a directory", dir.display())));
+		}
+
+		let mut recipes = Vec::new();
+		for entry in std::fs::read_dir(dir).map_err(|e| RecipeError::Io(e.to_string()))? {
+			let entry = entry.map_err(|e| RecipeError::Io(e.to_string()))?;
+			let path = entry.path();
+			if path.is_file()
+				&& path
+					.extension()
+					.is_some_and(|ext| ext == "yaml" || ext == "yml")
+			{
+				recipes.push(Self::from_yaml_file(&path)?);
+			}
+		}
+		Ok(recipes)
+	}
+}
+
+/// Recipe-related errors.
+#[derive(Debug, thiserror::Error)]
+pub enum RecipeError {
+	#[error("I/O error: {0}")]
+	Io(String),
+	#[error("YAML parse error: {0}")]
+	Parse(String),
+	#[error("serialization error: {0}")]
+	Serialize(String),
 }
 
 /// A single step in a recipe.

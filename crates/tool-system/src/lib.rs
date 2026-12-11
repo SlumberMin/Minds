@@ -31,6 +31,7 @@ pub mod permission;
 pub mod recipe;
 pub mod registry;
 pub mod result;
+pub mod routing;
 pub mod script;
 pub mod validate;
 
@@ -47,7 +48,8 @@ pub use pack::{PackError, PackInfo, PackManager, PackStatus};
 pub use permission::{
 	PermissionDecision, PolicyMode, RuleDecision, ToolPermissionManager, ToolRule,
 };
-pub use recipe::{Recipe, RecipeContext, RecipeExecutor, RecipeInput, RecipeResult, RecipeStep};
+pub use recipe::{Recipe, RecipeContext, RecipeError, RecipeExecutor, RecipeInput, RecipeResult, RecipeStep};
 pub use registry::{ToolContext, ToolRegistry, current_platform};
 pub use result::{ToolContent, ToolMetadata, ToolResult, ToolStatus};
+pub use routing::RoutingExecutor;
 pub use script::ScriptExecutor;

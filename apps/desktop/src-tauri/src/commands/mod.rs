@@ -16,5 +16,6 @@ pub mod session;
 pub mod settings;
 pub mod skills;
 pub mod terminal;
+pub mod tools;
 pub mod trace;
 pub mod workspace;

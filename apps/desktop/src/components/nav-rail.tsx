@@ -1,14 +1,15 @@
 import { cn } from "@minds/ui";
-import { Activity, Folders, LayoutGrid, Plus, Settings } from "lucide-react";
+import { Activity, Folders, LayoutGrid, Plus, Settings, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import mindsIcon from "../../src-tauri/icons/icon.png";
 
-export type View = "conversation" | "workspace" | "traces" | "settings";
+export type View = "conversation" | "workspace" | "traces" | "tools" | "settings";
 
 const ITEMS = [
 	{ view: "conversation", icon: LayoutGrid, label: "工作台", shortcut: "Ctrl/Cmd+1" },
 	{ view: "workspace", icon: Folders, label: "工作区文件", shortcut: "Ctrl/Cmd+2" },
 	{ view: "traces", icon: Activity, label: "追踪", shortcut: "Ctrl/Cmd+3" },
+	{ view: "tools", icon: Wrench, label: "工具", shortcut: "Ctrl/Cmd+4" },
 	{ view: "settings", icon: Settings, label: "设置", shortcut: "Ctrl/Cmd+," },
 ] as const;
 

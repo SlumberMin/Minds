@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::executor::{ExecutionContext, ToolError, ToolExecutor};
-use crate::manifest::{ExecutionPolicy, ExecutorRef, Platform, ToolAnnotations, ToolCategory, ToolManifest};
+use crate::manifest::{ExecutionPolicy, ExecutorRef, ToolAnnotations, ToolCategory, ToolManifest};
 use crate::result::ToolResult;
 
 /// MCP tool definition (subset of MCP protocol).

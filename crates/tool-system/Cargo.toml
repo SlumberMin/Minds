@@ -12,6 +12,7 @@ minds-agent-trace = { path = "../agent-trace" }
 omp-rpc = { path = "../vendor/omp-rpc" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_yml = { workspace = true }
 jsonschema = "0.28"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
