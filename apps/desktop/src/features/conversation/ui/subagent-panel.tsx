@@ -42,7 +42,7 @@ export function SubagentPanel({ subagents, taskTitle, taskPhase }: SubagentPanel
 	const visible = folded ? subagents.filter((entry) => !entry.finished) : subagents;
 
 	return (
-		<section className="mb-3">
+		<section className="minds-enter mb-3 rounded-lg border border-border bg-card px-2.5 py-2">
 			<div className="flex items-baseline gap-2 text-2xs">
 				<span className="shrink-0 text-muted-foreground">主任务</span>
 				<span className="min-w-0 flex-1 truncate font-medium">{taskTitle ?? "当前对话"}</span>
@@ -73,7 +73,7 @@ export function SubagentPanel({ subagents, taskTitle, taskPhase }: SubagentPanel
 			{finished > 0 && (
 				<button
 					type="button"
-					className="minds-pressable mt-1 rounded-md px-1 py-0.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground"
+					className="minds-pressable mt-1 rounded-md px-1 py-0.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={() => setFolded((current) => !current)}
 				>
 					{folded ? `展开已完成的 ${finished} 个` : "收起已完成的"}

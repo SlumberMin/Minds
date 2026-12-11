@@ -86,7 +86,7 @@ export const MessageItem = memo(function MessageItem({
 	return (
 		<article
 			aria-label={label}
-			className="group flex flex-col gap-1"
+			className="group minds-enter flex flex-col gap-1"
 			onContextMenu={(event) => {
 				// Selected text keeps the WebView's own copy menu.
 				if (window.getSelection()?.toString()) return;
@@ -104,13 +104,15 @@ export const MessageItem = memo(function MessageItem({
 			<div
 				className={
 					isUser
-						? "max-w-[85%] self-end rounded-[14px] bg-accent px-4 py-4 text-sm whitespace-pre-wrap"
-						: "text-base leading-[1.6]"
+						? "max-w-[85%] self-end rounded-(--radius-card) rounded-br-md bg-accent px-3.5 py-2.5 text-sm leading-relaxed break-words whitespace-pre-wrap"
+						: "min-w-0 text-base leading-[1.6]"
 				}
 			>
 				{message.reasoning.length > 0 && (
 					<details className="mb-2 text-2xs text-muted-foreground">
-						<summary className="cursor-pointer select-none">查看思考过程</summary>
+						<summary className="w-fit cursor-pointer rounded-sm select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+							查看思考过程
+						</summary>
 						<p className="mt-1 border-l border-border pl-2.5 whitespace-pre-wrap">
 							{message.reasoning}
 						</p>
@@ -127,7 +129,9 @@ export const MessageItem = memo(function MessageItem({
 			</div>
 			{/* Hover-only, but reachable by keyboard: `focus-within` keeps it
 			    available without a pointer, and it never takes layout space. */}
-			<div className="flex h-5 items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+			<div
+				className={`flex h-5 items-center gap-2 opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none ${isUser ? "self-end" : ""}`}
+			>
 				<CopyButton
 					text={message.text}
 					label="复制"

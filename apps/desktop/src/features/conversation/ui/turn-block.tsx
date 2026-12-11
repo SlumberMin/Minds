@@ -83,9 +83,11 @@ function TurnHeader({
 	const status = turn.status ? STATUS_LABEL[turn.status] : live ? "进行中" : null;
 
 	return (
-		<header className="flex items-center gap-2 text-2xs text-muted-foreground">
+		<header className="flex items-center gap-2 border-b border-border/60 pb-1.5 text-2xs text-muted-foreground tabular-nums">
 			<span className="font-medium text-foreground">回合 {number}</span>
-			{status && <span>{status}</span>}
+			{status && (
+				<span className={turn.status === "failed" ? "text-destructive" : undefined}>{status}</span>
+			)}
 			{duration !== null && (
 				<span className="font-mono" title="由本机观测到的耗时，不是 AI 引擎上报的">
 					{formatDuration(duration)}
@@ -119,8 +121,8 @@ function ToolCallGroup({
 	onOpenPath?: OpenPathHandler;
 }) {
 	return (
-		<details className="group rounded-lg border border-border bg-card/60">
-			<summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 text-2xs">
+		<details className="group minds-enter rounded-lg border border-border/70 bg-card/60 transition-colors open:bg-card hover:border-border">
+			<summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-2xs tabular-nums select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
 				<ChevronRight
 					size={12}
 					strokeWidth={2}

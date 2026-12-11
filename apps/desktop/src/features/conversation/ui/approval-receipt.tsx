@@ -11,19 +11,21 @@ export function ApprovalReceipt({ outcome }: { outcome: ApprovalOutcome }) {
 	return (
 		<section
 			aria-label="已处理"
-			className="minds-enter rounded-xl border border-border bg-card/50 p-3"
+			className="minds-enter inline-flex max-w-full items-center gap-2 rounded-full border border-border bg-muted px-2.5 py-1 text-2xs text-muted-foreground"
 		>
-			<div className="flex items-center gap-2 text-2xs text-muted-foreground">
-				<Check size={14} strokeWidth={2} className="shrink-0 text-muted-foreground" />
-				{outcome.tool ? (
-					<>
-						<span>工具</span>
-						<span className="font-mono text-foreground">{outcome.tool}</span>
-						<span>·</span>
-					</>
-				) : null}
-				<span className="text-foreground">{outcome.choice}</span>
-			</div>
+			<span
+				aria-hidden="true"
+				className="flex size-4 shrink-0 items-center justify-center rounded-full bg-[var(--tint-soft)] text-primary"
+			>
+				<Check size={10} strokeWidth={2.5} />
+			</span>
+			{outcome.tool ? (
+				<>
+					<span className="truncate font-mono text-foreground">{outcome.tool}</span>
+					<span aria-hidden="true">·</span>
+				</>
+			) : null}
+			<span className="shrink-0 text-foreground">{outcome.choice}</span>
 		</section>
 	);
 }

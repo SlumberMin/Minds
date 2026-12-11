@@ -1,4 +1,5 @@
 import { BreathOrb } from "@minds/ui";
+import { MessageSquarePlus } from "lucide-react";
 import type { ReactNode } from "react";
 import { visibleMessages } from "../model/branch";
 import { currentRequest } from "../model/conversation-state";
@@ -16,12 +17,31 @@ import { VirtualizedTranscript } from "./virtualized-transcript";
  * when the first real message arrives, and so the wait reads as "starting"
  * instead of "loading a page".
  */
+const SKELETON_ROWS = [
+	{ id: "user", own: true, lines: ["w-40"] },
+	{ id: "reply", own: false, lines: ["w-full", "w-11/12", "w-2/3"] },
+	{ id: "follow", own: true, lines: ["w-56"] },
+] as const;
+
 function ConnectingState() {
 	return (
-		<div className="flex flex-1 flex-col items-center justify-center gap-2 py-16" aria-busy="true">
-			<p className="text-sm">正在连接 AI 引擎…</p>
-			<p className="max-w-sm text-2xs leading-relaxed text-muted-foreground">
-				AI 引擎启动通常需要一秒左右。连接后会自动显示这个会话的历史。
+		<div className="minds-enter flex flex-1 flex-col gap-5 py-6" aria-busy="true">
+			<p role="status" className="sr-only">
+				正在连接 AI 引擎…
+			</p>
+			{SKELETON_ROWS.map((row) => (
+				<div
+					key={row.id}
+					aria-hidden="true"
+					className={row.own ? "flex flex-col items-end gap-1.5" : "flex flex-col gap-1.5"}
+				>
+					{row.lines.map((width) => (
+						<span key={width} className={`minds-skeleton h-3 rounded-full ${width}`} />
+					))}
+				</div>
+			))}
+			<p className="mt-2 text-center text-2xs leading-relaxed text-muted-foreground">
+				正在连接 AI 引擎，通常需要一秒左右。连接后会自动显示这个会话的历史。
 			</p>
 		</div>
 	);
@@ -29,10 +49,16 @@ function ConnectingState() {
 
 function EmptyState() {
 	return (
-		<div className="flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
-			<p className="text-sm">这个会话还没有消息。</p>
+		<div className="minds-enter flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
+			<span
+				aria-hidden="true"
+				className="mb-1 flex size-10 items-center justify-center rounded-xl bg-[var(--tint-soft)] text-primary"
+			>
+				<MessageSquarePlus size={18} strokeWidth={1.5} />
+			</span>
+			<p className="text-sm font-medium">这个会话还没有消息</p>
 			<p className="max-w-sm text-2xs leading-relaxed text-muted-foreground">
-				发出第一条消息开始对话。
+				描述你想完成的事，或输入 <kbd className="rounded bg-muted px-1 font-mono">/</kbd> 打开命令。
 			</p>
 		</div>
 	);
@@ -185,7 +211,7 @@ export function ConversationView({
 							<button
 								type="button"
 								onClick={transcript.expand}
-								className="mb-2 w-full rounded-md border border-border px-3 py-1.5 text-2xs text-muted-foreground hover:bg-accent"
+								className="minds-pressable mb-2 w-full rounded-md border border-border px-3 py-1.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 							>
 								加载更早的记录（还有 {transcript.hidden} 条）
 							</button>

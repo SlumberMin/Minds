@@ -157,7 +157,7 @@ export function UsagePanel({
 								<span className="truncate">{segment.label}</span>
 							</dt>
 							<dd
-								className="font-mono"
+								className="font-mono tabular-nums"
 								title={`${segment.tokens} tokens（${Math.round(segment.share * 100)}%）`}
 							>
 								{formatTokens(segment.tokens)}
@@ -227,7 +227,7 @@ function RuntimeAccount({
 					<div className="flex items-baseline justify-between gap-2">
 						<dt className="text-muted-foreground">消息</dt>
 						<dd
-							className="font-mono"
+							className="font-mono tabular-nums"
 							title={`用户 ${stats.userMessages} / 助手 ${stats.assistantMessages} / 工具调用 ${stats.toolCalls}`}
 						>
 							{stats.totalMessages}
@@ -236,13 +236,13 @@ function RuntimeAccount({
 					{stats.reasoningTokens > 0 && (
 						<div className="flex items-baseline justify-between gap-2">
 							<dt className="text-muted-foreground">推理 token</dt>
-							<dd className="font-mono">{formatTokens(stats.reasoningTokens)}</dd>
+							<dd className="font-mono tabular-nums">{formatTokens(stats.reasoningTokens)}</dd>
 						</div>
 					)}
 					{stats.premiumRequests > 0 && (
 						<div className="flex items-baseline justify-between gap-2">
 							<dt className="text-muted-foreground">高级请求</dt>
-							<dd className="font-mono">{stats.premiumRequests}</dd>
+							<dd className="font-mono tabular-nums">{stats.premiumRequests}</dd>
 						</div>
 					)}
 				</dl>

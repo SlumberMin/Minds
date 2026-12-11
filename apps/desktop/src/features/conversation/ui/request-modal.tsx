@@ -131,7 +131,7 @@ export function RequestModalHost() {
 					<div className="mt-2 flex justify-end">
 						<button
 							type="button"
-							className="minds-pressable rounded-md px-2 py-1 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground"
+							className="minds-pressable rounded-md px-2 py-1 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 							onClick={close}
 						>
 							稍后处理

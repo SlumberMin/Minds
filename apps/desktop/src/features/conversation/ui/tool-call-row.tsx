@@ -21,7 +21,7 @@ export function ToolCallRow({ call }: { call: ToolCallEntry }) {
 	const duration = toolDuration(call.startedAt, call.finishedAt);
 
 	return (
-		<div className="flex items-center gap-1.5 text-2xs">
+		<div className="flex min-h-5 items-center gap-2 text-2xs tabular-nums">
 			<StatusMark running={running} waiting={waiting} failed={failed} />
 			<span className="shrink-0 font-mono text-foreground">{call.tool}</span>
 			{target && (
@@ -65,10 +65,9 @@ function StatusMark({
 }) {
 	if (running) {
 		return (
-			<span
-				aria-hidden="true"
-				className="size-1.5 shrink-0 rounded-full border border-muted-foreground motion-safe:animate-pulse"
-			/>
+			<span aria-hidden="true" className="grid size-3 shrink-0 place-items-center">
+				<span className="size-1.5 rounded-full border border-muted-foreground motion-safe:animate-pulse" />
+			</span>
 		);
 	}
 	if (waiting) {

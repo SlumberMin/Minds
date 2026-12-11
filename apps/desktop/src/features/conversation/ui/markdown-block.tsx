@@ -1,6 +1,7 @@
 // biome-ignore-all lint/suspicious/noArrayIndexKey: every list here is positional and immutable
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import type { InlineSpan, MarkdownBlock, TableAlignment } from "../model/markdown-model";
+import { CopyButton } from "./copy-button";
 
 /**
  * Renders the block model from `parseMarkdownBlocks`.
@@ -33,7 +34,9 @@ function InlineSpanView({ span }: { span: InlineSpan }) {
 			return <>{span.text}</>;
 		case "code":
 			return (
-				<code className="rounded bg-code px-1 py-0.5 font-mono text-[0.92em]">{span.text}</code>
+				<code className="rounded-sm border border-border/60 bg-code px-1 py-px font-mono text-[0.88em] break-words">
+					{span.text}
+				</code>
 			);
 		case "strong":
 			return (
@@ -67,6 +70,21 @@ function InlineSpanView({ span }: { span: InlineSpan }) {
 	}
 }
 
+const HEADING_TAGS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
+
+function Heading({
+	level,
+	className,
+	children,
+}: {
+	level: number;
+	className: string;
+	children: ReactNode;
+}) {
+	const Tag = HEADING_TAGS[Math.min(Math.max(level, 1), 6) - 1] ?? "h6";
+	return <Tag className={className}>{children}</Tag>;
+}
+
 function alignClass(align: TableAlignment): string {
 	return align === "center" ? "text-center" : align === "right" ? "text-right" : "text-left";
 }
@@ -81,26 +99,33 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 			);
 		case "heading": {
 			const size =
-				block.level <= 2
-					? "text-base font-semibold"
-					: block.level === 3
-						? "text-sm font-semibold"
-						: "text-sm font-medium";
+				block.level <= 1
+					? "text-lg font-semibold tracking-tight"
+					: block.level === 2
+						? "text-base font-semibold tracking-tight"
+						: block.level === 3
+							? "text-sm font-semibold"
+							: "text-sm font-medium text-muted-foreground";
 			return (
-				<p className={`${size} mt-1`}>
+				<Heading level={block.level} className={`${size} pt-2 leading-snug first:pt-0`}>
 					<Inline spans={block.spans} />
-				</p>
+				</Heading>
 			);
 		}
 		case "code":
 			return (
-				<div className="overflow-hidden rounded-lg border border-border bg-code">
-					{block.language && (
-						<div className="border-b border-border px-3 py-1 font-mono text-2xs text-muted-foreground">
-							{block.language}
-						</div>
-					)}
-					<pre className="overflow-x-auto px-3 py-2 font-mono text-2xs leading-relaxed">
+				<div className="group/code overflow-hidden rounded-lg border border-border bg-code">
+					<div className="flex h-7 items-center justify-between gap-2 border-b border-border pr-1 pl-3">
+						<span className="truncate font-mono text-2xs text-muted-foreground">
+							{block.language || "text"}
+						</span>
+						<CopyButton
+							text={block.code}
+							label="复制代码"
+							className="minds-pressable rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground opacity-70 transition-opacity group-hover/code:opacity-100 hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+						/>
+					</div>
+					<pre className="overflow-x-auto px-3 py-2.5 font-mono text-2xs leading-relaxed">
 						<code>{block.code}</code>
 					</pre>
 				</div>
@@ -113,23 +138,26 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 				</li>
 			));
 			return block.ordered ? (
-				<ol start={block.start} className="ml-5 list-decimal space-y-1">
+				<ol
+					start={block.start}
+					className="ml-5 list-decimal space-y-1 marker:text-muted-foreground marker:tabular-nums"
+				>
 					{items}
 				</ol>
 			) : (
-				<ul className="ml-5 list-disc space-y-1">{items}</ul>
+				<ul className="ml-5 list-disc space-y-1 marker:text-muted-foreground">{items}</ul>
 			);
 		}
 		case "table":
 			return (
-				<div className="overflow-x-auto">
-					<table className="w-full border-collapse text-2xs">
+				<div className="overflow-x-auto rounded-lg border border-border">
+					<table className="w-full border-collapse text-xs tabular-nums [&_tbody_tr:last-child_td]:border-b-0">
 						<thead>
 							<tr>
 								{block.header.map((cell, index) => (
 									<th
 										key={`head-${index}`}
-										className={`border-b border-border px-2 py-1 font-medium ${alignClass(block.align[index] ?? null)}`}
+										className={`border-b border-border bg-muted/60 px-2.5 py-1.5 font-medium ${alignClass(block.align[index] ?? null)}`}
 									>
 										<Inline spans={cell} />
 									</th>
@@ -142,7 +170,7 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 									{row.map((cell, cellIndex) => (
 										<td
 											key={`cell-${cellIndex}`}
-											className={`border-b border-border px-2 py-1 ${alignClass(block.align[cellIndex] ?? null)}`}
+											className={`border-b border-border px-2.5 py-1.5 ${alignClass(block.align[cellIndex] ?? null)}`}
 										>
 											<Inline spans={cell} />
 										</td>
@@ -154,7 +182,7 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 				</div>
 			);
 		case "rule":
-			return <hr className="border-border" />;
+			return <hr className="my-1 border-border" />;
 		case "plain":
 			return (
 				<pre className="overflow-x-auto font-mono text-2xs whitespace-pre-wrap text-muted-foreground">
@@ -174,7 +202,7 @@ export const MarkdownBlockView = memo(BlockView, (previous, next) => previous.bl
 /** Renders a whole set of blocks. */
 export function MarkdownBody({ blocks }: { blocks: readonly MarkdownBlock[] }) {
 	return (
-		<div className="space-y-2.5 text-sm leading-relaxed">
+		<div className="space-y-3 text-sm leading-relaxed break-words">
 			{blocks.map((block) => (
 				<MarkdownBlockView key={block.id} block={block} />
 			))}

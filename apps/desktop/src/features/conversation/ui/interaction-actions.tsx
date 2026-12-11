@@ -1,4 +1,5 @@
 import type { UiAnswer } from "@minds/runtime-contract";
+import { BUTTON_GHOST, BUTTON_PRIMARY } from "./interaction-styles";
 
 interface InteractionActionsProps {
 	requestId: string;
@@ -27,23 +28,23 @@ export function InteractionActions({
 }: InteractionActionsProps) {
 	return (
 		<div className="mt-3 flex items-center gap-2">
-			<button
-				type="button"
-				disabled={!canSubmit || busy}
-				className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
-				onClick={onSubmit}
-			>
-				{busy ? "提交中…" : submitLabel}
-			</button>
+			{hint && <span className="mr-auto text-2xs text-muted-foreground">{hint}</span>}
 			<button
 				type="button"
 				disabled={busy}
-				className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+				className={hint ? BUTTON_GHOST : `ml-auto ${BUTTON_GHOST}`}
 				onClick={() => onAnswer({ kind: "cancel", requestId })}
 			>
 				跳过
 			</button>
-			{hint && <span className="ml-auto text-2xs text-muted-foreground">{hint}</span>}
+			<button
+				type="button"
+				disabled={!canSubmit || busy}
+				className={BUTTON_PRIMARY}
+				onClick={onSubmit}
+			>
+				{busy ? "提交中…" : submitLabel}
+			</button>
 		</div>
 	);
 }

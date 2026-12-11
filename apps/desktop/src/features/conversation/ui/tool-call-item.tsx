@@ -30,11 +30,11 @@ export const ToolCallItem = memo(function ToolCallItem({ call, onOpenPath }: Too
 	const first = paths[0];
 
 	return (
-		<details className="group rounded-lg border border-border bg-card/60">
+		<details className="group minds-enter rounded-lg border border-border/70 bg-card/60 transition-colors open:bg-card hover:border-border">
 			{menu.element}
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the details toggle (focusable); the menu is a pointer and Shift+F10 shortcut */}
 			<summary
-				className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5"
+				className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-1.5 select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
 				onContextMenu={(event) =>
 					menu.openAt(event, [
 						{
@@ -62,13 +62,13 @@ export const ToolCallItem = memo(function ToolCallItem({ call, onOpenPath }: Too
 					size={12}
 					strokeWidth={2}
 					aria-hidden="true"
-					className="shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+					className="shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) ease-(--ease-standard) group-open:rotate-90 motion-reduce:transition-none"
 				/>
 				<div className="min-w-0 flex-1">
 					<ToolCallRow call={call} />
 				</div>
 			</summary>
-			<div className="space-y-2 border-t border-border px-3 py-2">
+			<div className="space-y-2.5 border-t border-border/70 px-3 py-2.5">
 				{call.input !== null && <ToolCallInput input={call.input} />}
 				{paths.length > 0 && onOpenPath && <ToolCallPaths paths={paths} onOpen={onOpenPath} />}
 				<ToolCallOutput call={call} />
