@@ -8,7 +8,6 @@ license.workspace = true
 description = "Minds Tool System — tool definitions, registry, execution, and permission"
 
 [dependencies]
-minds-runtime = { path = "../runtime" }
 minds-agent-trace = { path = "../agent-trace" }
 omp-rpc = { path = "../vendor/omp-rpc" }
 serde = { workspace = true }

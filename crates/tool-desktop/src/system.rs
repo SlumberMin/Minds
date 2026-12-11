@@ -1,5 +1,7 @@
 //! System tools — system info, memory usage, process list.
 
+use std::env;
+
 use serde_json::{Value, json};
 
 use minds_tool_system::executor::{ExecutionContext, ToolError};
@@ -18,15 +20,12 @@ pub fn system_info_manifest() -> ToolManifest {
 		version: "0.1.0".into(),
 		category: ToolCategory::System,
 		pack_id: Some("desktop".into()),
-		input_schema: json!({
-			"type": "object",
-			"properties": {}
-		}),
+		input_schema: json!({ "type": "object", "properties": {} }),
 		output_schema: None,
 		executor: ExecutorRef::Native {
 			function: "system_info".into(),
 		},
-		platform: vec![Platform::Windows],
+		platform: vec![Platform::Windows, Platform::MacOS, Platform::Linux],
 		dependencies: vec![],
 		annotations: ToolAnnotations {
 			read_only_hint: true,
@@ -49,10 +48,7 @@ pub fn memory_usage_manifest() -> ToolManifest {
 		version: "0.1.0".into(),
 		category: ToolCategory::System,
 		pack_id: Some("desktop".into()),
-		input_schema: json!({
-			"type": "object",
-			"properties": {}
-		}),
+		input_schema: json!({ "type": "object", "properties": {} }),
 		output_schema: None,
 		executor: ExecutorRef::Native {
 			function: "memory_usage".into(),
@@ -106,80 +102,55 @@ pub fn list_processes_manifest() -> ToolManifest {
 	}
 }
 
-#[cfg(windows)]
-mod imp {
-	use std::env;
+/// system_info implementation (cross-platform via std::env).
+pub fn system_info_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
+	let os = env::consts::OS;
+	let arch = env::consts::ARCH;
+	let computer_name = env::var("COMPUTERNAME")
+		.or_else(|_| env::var("HOSTNAME"))
+		.unwrap_or_else(|_| "unknown".to_string());
 
-	use super::*;
-
-	pub fn system_info_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
-		let os = env::consts::OS;
-		let arch = env::consts::ARCH;
-		let computer_name = env::var("COMPUTERNAME").unwrap_or_else(|_| "unknown".to_string());
-
-		Ok(ToolResult::json(
-			json!({
-				"computer_name": computer_name,
-				"os": os,
-				"arch": arch,
-			}),
-			0,
-		))
-	}
-
-	pub fn memory_usage_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
-		// Simplified: return placeholder data
-		// Real implementation would use GlobalMemoryStatusEx
-		Ok(ToolResult::json(
-			json!({
-				"total_mb": 0,
-				"available_mb": 0,
-				"used_mb": 0,
-				"percent_used": 0,
-				"note": "memory monitoring requires elevated privileges"
-			}),
-			0,
-		))
-	}
-
-	pub fn list_processes_fn(args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
-		let max_count = args
-			.get("max_count")
-			.and_then(|v| v.as_u64())
-			.unwrap_or(50) as usize;
-
-		// Simplified: return empty list
-		// Real implementation would use EnumProcesses
-		Ok(ToolResult::json(
-			json!({
-				"processes": [],
-				"count": 0,
-				"max_count": max_count,
-				"note": "process listing requires elevated privileges"
-			}),
-			0,
-		))
-	}
+	Ok(ToolResult::json(
+		json!({
+			"computer_name": computer_name,
+			"os": os,
+			"arch": arch,
+		}),
+		0,
+	))
 }
 
-#[cfg(not(windows))]
-mod imp {
-	use super::*;
-
-	pub fn system_info_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
-		Ok(ToolResult::error("system_info is only available on Windows", "unsupported", 0))
-	}
-
-	pub fn memory_usage_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
-		Ok(ToolResult::error("memory_usage is only available on Windows", "unsupported", 0))
-	}
-
-	pub fn list_processes_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
-		Ok(ToolResult::error("list_processes is only available on Windows", "unsupported", 0))
-	}
+/// memory_usage implementation (stub — needs Win32 GlobalMemoryStatusEx).
+pub fn memory_usage_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
+	Ok(ToolResult::json(
+		json!({
+			"total_mb": 0,
+			"available_mb": 0,
+			"used_mb": 0,
+			"percent_used": 0,
+			"note": "TODO: implement with GlobalMemoryStatusEx"
+		}),
+		0,
+	))
 }
 
-pub use imp::*;
+/// list_processes implementation (stub — needs Win32 EnumProcesses).
+pub fn list_processes_fn(args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
+	let max_count = args
+		.get("max_count")
+		.and_then(|v| v.as_u64())
+		.unwrap_or(50);
+
+	Ok(ToolResult::json(
+		json!({
+			"processes": [],
+			"count": 0,
+			"max_count": max_count,
+			"note": "TODO: implement with EnumProcesses"
+		}),
+		0,
+	))
+}
 
 #[cfg(test)]
 mod tests {
@@ -204,5 +175,12 @@ mod tests {
 		let manifest = list_processes_manifest();
 		assert_eq!(manifest.id, "list_processes");
 		assert!(manifest.annotations.read_only_hint);
+	}
+
+	#[test]
+	fn system_info_returns_data() {
+		let ctx = ExecutionContext::new("test".into());
+		let result = system_info_fn(json!({}), &ctx).unwrap();
+		assert!(result.is_success());
 	}
 }

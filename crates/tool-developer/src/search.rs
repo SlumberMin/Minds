@@ -148,11 +148,11 @@ pub fn find_files_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult, 
 		}
 
 		let path = entry.path();
-		if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-			if re.is_match(file_name) {
-				let relative = path.strip_prefix(&cwd).unwrap_or(path);
-				results.push(relative.to_string_lossy().to_string());
-			}
+		if let Some(file_name) = path.file_name().and_then(|n| n.to_str())
+			&& re.is_match(file_name)
+		{
+			let relative = path.strip_prefix(&cwd).unwrap_or(path);
+			results.push(relative.to_string_lossy().to_string());
 		}
 	}
 
@@ -216,19 +216,18 @@ pub fn search_code_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult,
 		}
 
 		// Check file pattern filter
-		if let Some(ref fre) = file_re {
-			if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-				if !fre.is_match(name) {
-					continue;
-				}
-			}
+		if let Some(ref fre) = file_re
+			&& let Some(name) = path.file_name().and_then(|n| n.to_str())
+			&& !fre.is_match(name)
+		{
+			continue;
 		}
 
 		// Skip binary files and large files
-		if let Ok(metadata) = path.metadata() {
-			if metadata.len() > 1_000_000 {
-				continue;
-			}
+		if let Ok(metadata) = path.metadata()
+			&& metadata.len() > 1_000_000
+		{
+			continue;
 		}
 
 		// Read and search file

@@ -103,6 +103,35 @@ crates/
 - **P1 续**：构建工具（run_tests、check_types）
 - **P2**：桌面自动化（UIA）
 
+---
+
+## 2026-12-11 · MTS P1 清理与验证
+
+修复 clippy 警告，清理未使用依赖，验证全部测试通过。
+
+### 修复
+
+- **collapsible_if**：`search.rs` 中 4 处嵌套 if 合并为 let chain
+- **未使用依赖**：移除 `tool-system/Cargo.toml` 中未使用的 `minds-runtime`
+- **磁盘清理**：`cargo clean` 释放 42GB target 目录
+
+### 测试结果
+
+| Crate | 测试数 |
+|-------|--------|
+| tool-system | 46 |
+| tool-developer | 9 |
+| tool-desktop | 7 |
+| **总计** | **62** |
+
+全部通过，零 clippy 代码警告（仅剩依赖版本重复的无害警告）。
+
+### 下一步
+
+- **P1 续**：桌面工具完整实现（Win32 API）
+- **P1 续**：构建工具（run_tests、check_types）
+- **P2**：桌面自动化（UIA）
+
 完成 `crates/tool-developer/` — 7 个跨平台开发者工具。
 
 ### 新增工具

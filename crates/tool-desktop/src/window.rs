@@ -54,10 +54,7 @@ pub fn get_active_window_manifest() -> ToolManifest {
 		version: "0.1.0".into(),
 		category: ToolCategory::Desktop,
 		pack_id: Some("desktop".into()),
-		input_schema: json!({
-			"type": "object",
-			"properties": {}
-		}),
+		input_schema: json!({ "type": "object", "properties": {} }),
 		output_schema: None,
 		executor: ExecutorRef::Native {
 			function: "get_active_window".into(),
@@ -85,10 +82,7 @@ pub fn get_display_info_manifest() -> ToolManifest {
 		version: "0.1.0".into(),
 		category: ToolCategory::Desktop,
 		pack_id: Some("desktop".into()),
-		input_schema: json!({
-			"type": "object",
-			"properties": {}
-		}),
+		input_schema: json!({ "type": "object", "properties": {} }),
 		output_schema: None,
 		executor: ExecutorRef::Native {
 			function: "get_display_info".into(),
@@ -106,37 +100,26 @@ pub fn get_display_info_manifest() -> ToolManifest {
 	}
 }
 
-/// list_windows implementation (stub).
+/// list_windows implementation (stub — needs Win32 EnumWindows).
 pub fn list_windows_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
 	Ok(ToolResult::json(
-		json!({
-			"windows": [],
-			"count": 0,
-			"note": "window listing not yet implemented"
-		}),
+		json!({ "windows": [], "count": 0, "note": "TODO: implement with EnumWindows" }),
 		0,
 	))
 }
 
-/// get_active_window implementation (stub).
+/// get_active_window implementation (stub — needs Win32 GetForegroundWindow).
 pub fn get_active_window_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
 	Ok(ToolResult::json(
-		json!({
-			"active": null,
-			"note": "active window detection not yet implemented"
-		}),
+		json!({ "active": null, "note": "TODO: implement with GetForegroundWindow" }),
 		0,
 	))
 }
 
-/// get_display_info implementation (stub).
+/// get_display_info implementation (stub — needs Win32 EnumDisplayMonitors).
 pub fn get_display_info_fn(_args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
 	Ok(ToolResult::json(
-		json!({
-			"displays": [],
-			"count": 0,
-			"note": "display info not yet implemented"
-		}),
+		json!({ "displays": [], "count": 0, "note": "TODO: implement with EnumDisplayMonitors" }),
 		0,
 	))
 }
