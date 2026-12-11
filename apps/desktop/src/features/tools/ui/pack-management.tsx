@@ -1,7 +1,10 @@
+import { Boxes, CheckCircle2, Package, XCircle } from "lucide-react";
 import { useMemo } from "react";
 
 import type { ToolManifest } from "../model/tools-store";
 import { useToolsStore } from "../model/tools-store";
+
+import { Badge, EmptyState, Page, PageHeader, StatCard } from "./kit";
 
 interface PackInfo {
 	packId: string;
@@ -40,39 +43,73 @@ export function PackManagement() {
 
 	if (packs.length === 0) {
 		return (
-			<div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-				暂无工具包
-			</div>
+			<EmptyState
+				icon={<Boxes size={18} aria-hidden="true" />}
+				title="暂无工具包"
+				description="加载或发现工具后，会按工具包自动归组。"
+			/>
 		);
 	}
 
+	const totalOk = packs.reduce((s, p) => s + p.successCount, 0);
+	const totalErr = packs.reduce((s, p) => s + p.errorCount, 0);
+
 	return (
-		<div className="flex flex-col gap-4 p-4">
-			<h2 className="text-lg font-semibold">工具包管理</h2>
+		<Page>
+			<PageHeader title="工具包" description="按来源分组的工具，以及各组的执行情况。" />
+			<div className="grid grid-cols-3 gap-3">
+				<StatCard
+					label="工具包"
+					value={packs.length}
+					icon={<Boxes size={14} aria-hidden="true" />}
+				/>
+				<StatCard
+					label="成功执行"
+					value={totalOk}
+					icon={<CheckCircle2 size={14} aria-hidden="true" />}
+				/>
+				<StatCard
+					label="失败执行"
+					value={totalErr}
+					tone={totalErr > 0 ? "danger" : "default"}
+					icon={<XCircle size={14} aria-hidden="true" />}
+				/>
+			</div>
 			<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 				{packs.map((pack) => (
-					<div key={pack.packId} className="flex flex-col gap-2 rounded-lg border p-4">
-						<div className="flex items-center justify-between">
-							<span className="font-medium">{pack.packId}</span>
-							<span className="text-2xs text-muted-foreground">{pack.tools.length} 个工具</span>
-						</div>
-						<div className="flex items-center gap-3 text-xs text-muted-foreground">
-							<span className="">成功 {pack.successCount}</span>
-							<span className="text-destructive">失败 {pack.errorCount}</span>
+					<article
+						key={pack.packId}
+						className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm transition-colors hover:border-ring/40"
+					>
+						<div className="flex items-center gap-3">
+							<div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+								<Package size={15} aria-hidden="true" />
+							</div>
+							<div className="flex min-w-0 flex-1 flex-col">
+								<span className="truncate text-sm font-medium">{pack.packId}</span>
+								<span className="text-2xs tabular-nums text-muted-foreground">
+									{pack.tools.length} 个工具
+								</span>
+							</div>
+							<Badge tone="muted">
+								<span className="tabular-nums">成功 {pack.successCount}</span>
+							</Badge>
+							{pack.errorCount > 0 && (
+								<Badge tone="danger">
+									<span className="tabular-nums">失败 {pack.errorCount}</span>
+								</Badge>
+							)}
 						</div>
 						<div className="flex flex-wrap gap-1">
 							{pack.tools.map((tool) => (
-								<span
-									key={tool.id}
-									className="rounded bg-accent px-2 py-0.5 text-2xs text-muted-foreground"
-								>
+								<Badge key={tool.id} tone="neutral">
 									{tool.name}
-								</span>
+								</Badge>
 							))}
 						</div>
-					</div>
+					</article>
 				))}
 			</div>
-		</div>
+		</Page>
 	);
 }

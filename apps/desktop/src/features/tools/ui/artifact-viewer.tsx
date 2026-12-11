@@ -1,7 +1,9 @@
-import { FileText, Image } from "lucide-react";
+import { FileText, Image, PackageOpen } from "lucide-react";
 
 import type { ExecutionResult } from "../model/tools-store";
 import { useToolsStore } from "../model/tools-store";
+
+import { Badge, EmptyState, Page, PageHeader, Section } from "./kit";
 
 interface ContentItem {
 	type: string;
@@ -9,7 +11,6 @@ interface ContentItem {
 	data?: unknown;
 	text?: string;
 	mimeType?: string;
-	resource?: { uri?: string; mimeType?: string; text?: string };
 }
 
 function isImageMime(mime: string | undefined): boolean {
@@ -71,23 +72,27 @@ function ArtifactCard({ item }: { item: ContentItem }) {
 			? item.data
 			: `data:${item.mimeType ?? "image/png"};base64,${item.data}`;
 		return (
-			<div className="flex flex-col gap-2 rounded-lg border p-3">
-				<div className="flex items-center gap-2 text-xs text-muted-foreground">
-					<Image size={13} aria-hidden="true" />
-					<span>图片 · {item.mimeType}</span>
+			<Section
+				title="图片"
+				icon={<Image size={13} aria-hidden="true" />}
+				actions={<Badge tone="muted">{item.mimeType}</Badge>}
+			>
+				<div className="flex justify-center rounded-lg bg-muted p-3">
+					<img src={src} alt="工具输出" className="max-h-72 rounded object-contain" />
 				</div>
-				<img src={src} alt="工具输出" className="max-h-64 rounded object-contain" />
-			</div>
+			</Section>
 		);
 	}
 	return (
-		<div className="flex flex-col gap-2 rounded-lg border p-3">
-			<div className="flex items-center gap-2 text-xs text-muted-foreground">
-				<FileText size={13} aria-hidden="true" />
-				<span>{item.mimeType ?? "text/plain"}</span>
-			</div>
-			<pre className="max-h-48 overflow-auto rounded bg-accent p-2 text-xs">{item.text}</pre>
-		</div>
+		<Section
+			title="文本"
+			icon={<FileText size={13} aria-hidden="true" />}
+			actions={<Badge tone="muted">{item.mimeType ?? "text/plain"}</Badge>}
+		>
+			<pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 font-mono text-xs">
+				{item.text}
+			</pre>
+		</Section>
 	);
 }
 
@@ -96,36 +101,36 @@ export function ArtifactViewer() {
 
 	if (!lastResult) {
 		return (
-			<div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-				执行工具后，产物将显示在此处
-			</div>
+			<EmptyState
+				icon={<PackageOpen size={18} aria-hidden="true" />}
+				title="还没有产物"
+				description="在「工具」页执行一个工具后，它输出的文本和图片会显示在这里。"
+			/>
 		);
 	}
 
-	const artifacts = extractArtifacts((lastResult as ExecutionResult).content as unknown[]);
-
-	if (artifacts.length === 0) {
-		return (
-			<div className="flex flex-col gap-3 p-4">
-				<h3 className="text-sm font-medium">产物查看器</h3>
-				<div className="rounded-lg border p-4 text-sm text-muted-foreground">
-					本次执行未产生可视化产物。
-				</div>
-				<pre className="max-h-48 overflow-auto rounded bg-accent p-2 text-xs">
-					{JSON.stringify((lastResult as ExecutionResult).content, null, 2)}
-				</pre>
-			</div>
-		);
-	}
+	const content = (lastResult as ExecutionResult).content as unknown[];
+	const artifacts = extractArtifacts(content);
 
 	return (
-		<div className="flex flex-col gap-3 p-4">
-			<h3 className="text-sm font-medium">产物查看器 · {artifacts.length} 项</h3>
-			<div className="flex flex-col gap-3">
-				{artifacts.map((item) => (
-					<ArtifactCard key={item.id} item={item} />
-				))}
-			</div>
-		</div>
+		<Page>
+			<PageHeader
+				title="产物"
+				description="最近一次执行输出的内容。"
+				actions={
+					<span className="text-2xs tabular-nums text-muted-foreground">{artifacts.length} 项</span>
+				}
+			/>
+			{artifacts.length === 0 ? (
+				<Section title="原始输出" icon={<FileText size={13} aria-hidden="true" />}>
+					<p className="text-xs text-muted-foreground">本次执行未产生可视化产物。</p>
+					<pre className="max-h-60 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">
+						{JSON.stringify(content, null, 2)}
+					</pre>
+				</Section>
+			) : (
+				artifacts.map((item) => <ArtifactCard key={item.id} item={item} />)
+			)}
+		</Page>
 	);
 }

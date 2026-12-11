@@ -1,7 +1,10 @@
+import { Activity, BarChart3, CheckCircle2, Timer, XCircle } from "lucide-react";
 import { useMemo } from "react";
 
 import type { ToolExecution } from "../model/tools-store";
 import { useToolsStore } from "../model/tools-store";
+
+import { EmptyState, formatMs, Page, PageHeader, ProgressBar, Section, StatCard } from "./kit";
 
 interface ToolStats {
 	toolId: string;
@@ -34,7 +37,6 @@ function computeStats(executions: ToolExecution[]): ToolStats[] {
 
 export function UsageAnalytics() {
 	const executions = useToolsStore((s) => s.executions);
-
 	const stats = useMemo(() => computeStats(executions), [executions]);
 
 	const totals = useMemo(() => {
@@ -51,64 +53,74 @@ export function UsageAnalytics() {
 		return { total, success, error, sumMs };
 	}, [executions]);
 
-	const successRate = totals.total > 0 ? Math.round((totals.success / totals.total) * 100) : 0;
-
 	if (executions.length === 0) {
 		return (
-			<div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-				暂无执行数据
-			</div>
+			<EmptyState
+				icon={<BarChart3 size={18} aria-hidden="true" />}
+				title="暂无执行数据"
+				description="执行工具后，这里会统计调用次数与成功率。"
+			/>
 		);
 	}
 
+	const successRate = Math.round((totals.success / totals.total) * 100);
+	const avg = Math.round(totals.sumMs / totals.total);
+
 	return (
-		<div className="flex flex-col gap-4 p-4">
-			<h2 className="text-lg font-semibold">使用分析</h2>
-
+		<Page>
+			<PageHeader title="使用分析" description="工具调用量、成功率与平均耗时。" />
 			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-				<div className="flex flex-col gap-1 rounded-lg border p-3">
-					<span className="text-2xs text-muted-foreground">总执行</span>
-					<span className="text-xl font-semibold">{totals.total}</span>
-				</div>
-				<div className="flex flex-col gap-1 rounded-lg border p-3">
-					<span className="text-2xs text-muted-foreground">成功率</span>
-					<span className="text-xl font-semibold">{successRate}%</span>
-				</div>
-				<div className="flex flex-col gap-1 rounded-lg border p-3">
-					<span className="text-2xs text-muted-foreground">成功 / 失败</span>
-					<span className="text-xl font-semibold">
-						{totals.success} / {totals.error}
-					</span>
-				</div>
-				<div className="flex flex-col gap-1 rounded-lg border p-3">
-					<span className="text-2xs text-muted-foreground">平均耗时</span>
-					<span className="text-xl font-semibold">
-						{totals.total > 0 ? Math.round(totals.sumMs / totals.total) : 0}ms
-					</span>
-				</div>
+				<StatCard
+					label="总执行"
+					value={totals.total}
+					icon={<Activity size={14} aria-hidden="true" />}
+				/>
+				<StatCard
+					label="成功率"
+					value={`${successRate}%`}
+					tone={successRate < 90 ? "danger" : "default"}
+					icon={<CheckCircle2 size={14} aria-hidden="true" />}
+				/>
+				<StatCard
+					label="失败"
+					value={totals.error}
+					hint={`成功 ${totals.success}`}
+					tone={totals.error > 0 ? "danger" : "default"}
+					icon={<XCircle size={14} aria-hidden="true" />}
+				/>
+				<StatCard
+					label="平均耗时"
+					value={formatMs(avg)}
+					icon={<Timer size={14} aria-hidden="true" />}
+				/>
 			</div>
-
-			<div className="flex flex-col gap-2">
-				<h3 className="text-sm font-medium">按工具统计</h3>
-				<div className="flex flex-col gap-1">
+			<Section title="按工具统计" icon={<BarChart3 size={13} aria-hidden="true" />}>
+				<ul className="flex flex-col">
 					{stats.map((s) => {
 						const rate = s.total > 0 ? Math.round((s.success / s.total) * 100) : 0;
 						return (
-							<div key={s.toolId} className="flex items-center gap-3 rounded border p-2.5">
-								<span className="min-w-0 flex-1 truncate text-sm font-medium">{s.toolId}</span>
-								<div className="flex items-center gap-3 text-xs text-muted-foreground">
-									<span>{s.total} 次</span>
-									<span className="text-foreground">{rate}%</span>
-									<span>{s.avgDurationMs}ms</span>
+							<li
+								key={s.toolId}
+								className="grid grid-cols-[minmax(0,1fr)_auto_6rem] items-center gap-4 rounded-lg px-2 py-2 text-xs transition-colors hover:bg-accent"
+							>
+								<span className="truncate font-medium" title={s.toolId}>
+									{s.toolId}
+								</span>
+								<div className="flex items-center gap-4 tabular-nums text-muted-foreground">
+									<span className="w-12 text-right">{s.total} 次</span>
+									<span
+										className={`w-10 text-right ${rate < 90 ? "text-destructive" : "text-foreground"}`}
+									>
+										{rate}%
+									</span>
+									<span className="w-16 text-right">{formatMs(s.avgDurationMs)}</span>
 								</div>
-								<div className="h-1.5 w-20 overflow-hidden rounded-full bg-accent">
-									<div className="h-full bg-primary" style={{ width: `${rate}%` }} />
-								</div>
-							</div>
+								<ProgressBar value={rate} tone={rate < 90 ? "danger" : "primary"} />
+							</li>
 						);
 					})}
-				</div>
-			</div>
-		</div>
+				</ul>
+			</Section>
+		</Page>
 	);
 }

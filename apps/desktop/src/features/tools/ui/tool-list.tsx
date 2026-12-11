@@ -1,10 +1,13 @@
-import { Search } from "lucide-react";
+import { Button } from "@minds/ui";
+import { Search, SearchX } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { ToolCategory, ToolManifest } from "../model/tools-store";
 import { useToolsStore } from "../model/tools-store";
 
-const CATEGORY_LABELS: Record<ToolCategory, string> = {
+import { Badge, EmptyState } from "./kit";
+
+export const CATEGORY_LABELS: Record<ToolCategory, string> = {
 	desktop: "桌面工具",
 	developer: "开发工具",
 	"file-media": "文件媒体",
@@ -18,12 +21,58 @@ const CATEGORY_LABELS: Record<ToolCategory, string> = {
 
 const ALL_CATEGORIES = Object.keys(CATEGORY_LABELS) as ToolCategory[];
 
+const CHIP_BASE =
+	"shrink-0 rounded-full border px-2.5 py-0.5 text-2xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const CHIP_ON = "border-transparent bg-[var(--tint-soft)] text-[var(--tint)]";
+const CHIP_OFF = "bg-card text-muted-foreground hover:bg-accent hover:text-foreground";
+
+function ToolRow({
+	tool,
+	selected,
+	onSelect,
+}: {
+	tool: ToolManifest;
+	selected: boolean;
+	onSelect: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={onSelect}
+			aria-current={selected ? "true" : undefined}
+			className={`flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+				selected ? "bg-[var(--tint-soft)]" : "hover:bg-accent"
+			}`}
+		>
+			<div className="flex min-w-0 items-center gap-1.5">
+				<span
+					className={`min-w-0 flex-1 truncate text-sm font-medium ${selected ? "text-[var(--tint)]" : ""}`}
+				>
+					{tool.name}
+				</span>
+				{tool.annotations.readOnlyHint && <Badge tone="muted">只读</Badge>}
+				{tool.annotations.destructiveHint && <Badge tone="danger">破坏性</Badge>}
+			</div>
+			<p className="truncate text-xs text-muted-foreground">{tool.description}</p>
+			<span className="truncate text-2xs tabular-nums text-muted-foreground">
+				v{tool.version}
+				{tool.packId && ` · ${tool.packId}`}
+			</span>
+		</button>
+	);
+}
+
 export function ToolList() {
 	const tools = useToolsStore((s) => s.tools);
 	const selectedToolId = useToolsStore((s) => s.selectedToolId);
 	const selectTool = useToolsStore((s) => s.selectTool);
 	const [query, setQuery] = useState("");
 	const [categoryFilter, setCategoryFilter] = useState<ToolCategory | "all">("all");
+
+	const presentCategories = useMemo(
+		() => ALL_CATEGORIES.filter((c) => tools.some((t) => t.category === c)),
+		[tools],
+	);
 
 	const filtered = useMemo(() => {
 		let result = tools;
@@ -45,92 +94,102 @@ export function ToolList() {
 	const grouped = useMemo(() => {
 		const groups = new Map<ToolCategory, ToolManifest[]>();
 		for (const tool of filtered) {
-			const group = groups.get(tool.category) || [];
+			const group = groups.get(tool.category) ?? [];
 			group.push(tool);
 			groups.set(tool.category, group);
 		}
 		return groups;
 	}, [filtered]);
 
+	const chips: { id: ToolCategory | "all"; label: string }[] = [
+		{ id: "all", label: "全部" },
+		...presentCategories.map((c) => ({ id: c, label: CATEGORY_LABELS[c] })),
+	];
+
 	return (
-		<div className="flex flex-col gap-2 p-4">
-			<h2 className="text-lg font-semibold">工具列表</h2>
+		<div className="flex flex-col gap-3 p-3">
+			<div className="flex items-baseline justify-between px-1">
+				<h2 className="text-sm font-semibold tracking-tight">工具</h2>
+				<span className="text-2xs tabular-nums text-muted-foreground">
+					{filtered.length} / {tools.length}
+				</span>
+			</div>
 
 			<div className="relative">
 				<Search
 					size={14}
-					className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+					className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
 					aria-hidden="true"
 				/>
 				<input
 					type="search"
-					placeholder="搜索工具…"
+					aria-label="搜索工具"
+					placeholder="搜索名称、ID 或描述…"
 					value={query}
 					onChange={(e) => setQuery(e.target.value)}
-					className="w-full rounded border bg-background py-1.5 pl-8 pr-2 text-sm"
+					className="w-full rounded-lg border bg-card py-1.5 pl-8 pr-2 text-xs transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
 				/>
 			</div>
 
-			<select
-				value={categoryFilter}
-				onChange={(e) => setCategoryFilter(e.target.value as ToolCategory | "all")}
-				className="rounded border bg-background px-2 py-1 text-sm"
-			>
-				<option value="all">全部分类</option>
-				{ALL_CATEGORIES.map((cat) => (
-					<option key={cat} value={cat}>
-						{CATEGORY_LABELS[cat]}
-					</option>
-				))}
-			</select>
+			<fieldset className="flex flex-wrap gap-1">
+				<legend className="sr-only">按分类筛选</legend>
+				{chips.map((chip) => {
+					const on = categoryFilter === chip.id;
+					return (
+						<button
+							type="button"
+							key={chip.id}
+							aria-pressed={on}
+							onClick={() => setCategoryFilter(chip.id)}
+							className={`${CHIP_BASE} ${on ? CHIP_ON : CHIP_OFF}`}
+						>
+							{chip.label}
+						</button>
+					);
+				})}
+			</fieldset>
 
-			<span className="text-xs text-muted-foreground">
-				{filtered.length} / {tools.length} 个工具
-			</span>
-
-			<div className="flex flex-col gap-4">
-				{Array.from(grouped.entries()).map(([category, categoryTools]) => (
-					<div key={category} className="flex flex-col gap-1">
-						<h3 className="text-sm font-medium text-muted-foreground">
-							{CATEGORY_LABELS[category]}
-						</h3>
-						<div className="flex flex-col gap-1">
+			{filtered.length === 0 ? (
+				<EmptyState
+					icon={<SearchX size={18} aria-hidden="true" />}
+					title={tools.length === 0 ? "还没有工具" : "没有匹配的工具"}
+					description={tools.length === 0 ? "可在右侧发现 MCP 工具" : "换个关键词或分类试试"}
+					action={
+						tools.length > 0 ? (
+							<Button
+								type="button"
+								size="sm"
+								variant="secondary"
+								onClick={() => {
+									setQuery("");
+									setCategoryFilter("all");
+								}}
+							>
+								清除筛选
+							</Button>
+						) : undefined
+					}
+				/>
+			) : (
+				<div className="flex flex-col gap-3">
+					{Array.from(grouped.entries()).map(([category, categoryTools]) => (
+						<section key={category} className="flex flex-col gap-0.5">
+							<h3 className="flex items-center justify-between px-2.5 pb-1 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+								<span>{CATEGORY_LABELS[category]}</span>
+								<span className="tabular-nums">{categoryTools.length}</span>
+							</h3>
 							{categoryTools.map((tool) => (
-								<button
-									type="button"
+								<ToolRow
 									key={tool.id}
-									onClick={() => selectTool(tool.id)}
-									className={`flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors hover:bg-accent ${
-										selectedToolId === tool.id ? "border-primary bg-accent" : "border-border"
-									}`}
-								>
-									<div className="flex items-center gap-2">
-										<span className="font-medium">{tool.name}</span>
-										{tool.annotations.readOnlyHint && (
-											<span className="rounded bg-accent px-1.5 py-0.5 text-xs text-foreground">
-												只读
-											</span>
-										)}
-										{tool.annotations.destructiveHint && (
-											<span className="rounded bg-destructive/10 px-1.5 py-0.5 text-xs text-destructive">
-												破坏性
-											</span>
-										)}
-									</div>
-									<p className="text-sm text-muted-foreground">{tool.description}</p>
-									<div className="flex items-center gap-2 text-xs text-muted-foreground">
-										<span>v{tool.version}</span>
-										{tool.packId && <span>• {tool.packId}</span>}
-									</div>
-								</button>
+									tool={tool}
+									selected={selectedToolId === tool.id}
+									onSelect={() => selectTool(tool.id)}
+								/>
 							))}
-						</div>
-					</div>
-				))}
-				{filtered.length === 0 && (
-					<p className="py-8 text-center text-sm text-muted-foreground">没有匹配的工具</p>
-				)}
-			</div>
+						</section>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }

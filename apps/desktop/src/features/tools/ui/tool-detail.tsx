@@ -1,8 +1,66 @@
 import { Button } from "@minds/ui";
-import { Play, RefreshCw } from "lucide-react";
+import {
+	Braces,
+	Cpu,
+	Info,
+	MousePointerClick,
+	Play,
+	RefreshCw,
+	ShieldCheck,
+	Timer,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useToolsStore } from "../model/tools-store";
+
+import { Badge, EmptyState, formatMs, KeyValue, Page, PageHeader, Section } from "./kit";
+import { CATEGORY_LABELS } from "./tool-list";
+
+type Decision = "allow" | "ask" | "deny";
+
+const DECISIONS: { id: Decision; label: string }[] = [
+	{ id: "allow", label: "允许" },
+	{ id: "ask", label: "询问" },
+	{ id: "deny", label: "拒绝" },
+];
+
+function formatBytes(n: number): string {
+	if (n < 1024) return `${n} B`;
+	if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+	return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function PermissionControl({
+	value,
+	onChange,
+}: {
+	value: Decision | undefined;
+	onChange: (d: Decision) => void;
+}) {
+	return (
+		<fieldset className="inline-flex rounded-lg border bg-muted p-0.5">
+			<legend className="sr-only">工具权限</legend>
+			{DECISIONS.map((d) => {
+				const on = value === d.id;
+				return (
+					<button
+						type="button"
+						key={d.id}
+						aria-pressed={on}
+						onClick={() => onChange(d.id)}
+						className={`rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+							on
+								? `bg-card shadow-sm ${d.id === "deny" ? "text-destructive" : "text-foreground"}`
+								: "text-muted-foreground hover:text-foreground"
+						}`}
+					>
+						{d.label}
+					</button>
+				);
+			})}
+		</fieldset>
+	);
+}
 
 export function ToolDetail() {
 	const selectedToolId = useToolsStore((s) => s.selectedToolId);
@@ -20,31 +78,38 @@ export function ToolDetail() {
 
 	if (!selectedToolId) {
 		return (
-			<div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-muted-foreground">
-				<span>选择一个工具查看详情</span>
-				<Button
-					type="button"
-					size="lg"
-					variant="ghost"
-					icon={<RefreshCw size={14} aria-hidden="true" />}
-					onClick={async () => {
-						setDiscovering(true);
-						await discoverMcp();
-						setDiscovering(false);
-					}}
-				>
-					{discovering ? "发现中…" : "发现 MCP 工具"}
-				</Button>
-			</div>
+			<EmptyState
+				icon={<MousePointerClick size={18} aria-hidden="true" />}
+				title="选择一个工具"
+				description="从左侧列表选择工具查看详情、调整权限并试运行。"
+				action={
+					<Button
+						type="button"
+						size="sm"
+						variant="secondary"
+						disabled={discovering}
+						icon={<RefreshCw size={13} aria-hidden="true" />}
+						onClick={async () => {
+							setDiscovering(true);
+							await discoverMcp();
+							setDiscovering(false);
+						}}
+					>
+						{discovering ? "发现中…" : "发现 MCP 工具"}
+					</Button>
+				}
+			/>
 		);
 	}
 
 	const tool = getToolById(selectedToolId);
 	if (!tool) {
 		return (
-			<div className="flex h-full items-center justify-center p-8 text-muted-foreground">
-				工具未找到
-			</div>
+			<EmptyState
+				icon={<Info size={18} aria-hidden="true" />}
+				title="工具未找到"
+				description="它可能已被移除，请重新选择。"
+			/>
 		);
 	}
 
@@ -60,152 +125,142 @@ export function ToolDetail() {
 		}
 	};
 
+	const a = tool.annotations;
+	const ok = lastResult?.status === "success";
+
 	return (
-		<div className="flex flex-col gap-4 p-4">
-			<div className="flex items-start justify-between gap-4">
-				<div className="flex flex-col gap-1">
-					<h2 className="text-xl font-semibold">{tool.name}</h2>
-					<p className="text-sm text-muted-foreground">{tool.description}</p>
-				</div>
-				<Button
-					type="button"
-					size="lg"
-					icon={<Play size={13} aria-hidden="true" />}
-					onClick={handleExecute}
-					disabled={isExecuting}
-				>
-					{isExecuting ? "执行中…" : "执行"}
-				</Button>
+		<Page>
+			<PageHeader
+				title={tool.name}
+				description={tool.description}
+				actions={
+					<Button
+						type="button"
+						size="md"
+						icon={<Play size={13} aria-hidden="true" />}
+						onClick={handleExecute}
+						disabled={isExecuting}
+					>
+						{isExecuting ? "执行中…" : "执行"}
+					</Button>
+				}
+			/>
+
+			<div className="flex flex-wrap gap-1.5">
+				<Badge tone="neutral">{CATEGORY_LABELS[tool.category]}</Badge>
+				<Badge tone="muted">v{tool.version}</Badge>
+				{a.readOnlyHint && <Badge tone="muted">只读</Badge>}
+				{a.destructiveHint && <Badge tone="danger">破坏性</Badge>}
+				{a.openWorldHint && <Badge tone="muted">开放世界</Badge>}
+				{a.idempotentHint && <Badge tone="muted">幂等</Badge>}
+				{a.requiresAdmin && <Badge tone="danger">需要管理员</Badge>}
 			</div>
 
-			<div className="flex flex-col gap-2 rounded-lg border p-4">
-				<h3 className="font-medium">参数（JSON）</h3>
-				<textarea
-					className="min-h-24 w-full rounded border bg-background p-2 font-mono text-xs"
-					value={argsText}
-					onChange={(e) => setArgsText(e.target.value)}
-					spellCheck={false}
-				/>
-			</div>
-
-			{lastResult && (
-				<div className="flex flex-col gap-2 rounded-lg border p-4">
-					<h3 className="font-medium">执行结果</h3>
-					<div className="flex items-center gap-2 text-sm">
-						<span
-							className={lastResult.status === "success" ? "text-foreground" : "text-destructive"}
-						>
-							{lastResult.status}
-						</span>
-						<span className="text-muted-foreground">{lastResult.metadata.durationMs}ms</span>
+			<Section title="参数" icon={<Braces size={13} aria-hidden="true" />}>
+				<div className="overflow-hidden rounded-lg border bg-muted focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
+					<div className="flex items-center justify-between border-b px-3 py-1.5 text-2xs text-muted-foreground">
+						<span>JSON</span>
+						<span className="tabular-nums">{argsText.length} 字符</span>
 					</div>
-					<pre className="max-h-40 overflow-auto rounded bg-accent p-2 text-xs">
-						{JSON.stringify(lastResult.content, null, 2)}
-					</pre>
+					<textarea
+						aria-label="参数 JSON"
+						className="block min-h-28 w-full resize-y bg-transparent p-3 font-mono text-xs leading-relaxed focus:outline-none"
+						value={argsText}
+						onChange={(e) => setArgsText(e.target.value)}
+						spellCheck={false}
+					/>
 				</div>
+			</Section>
+
+			{error && (
+				<p
+					role="alert"
+					className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+				>
+					{error}
+				</p>
 			)}
 
-			{error && <p className="rounded bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
+			{lastResult && (
+				<Section
+					title="执行结果"
+					icon={<Play size={13} aria-hidden="true" />}
+					actions={
+						<div className="flex items-center gap-2">
+							<Badge tone={ok ? "primary" : "danger"}>{ok ? "成功" : lastResult.status}</Badge>
+							<span className="text-2xs tabular-nums text-muted-foreground">
+								{formatMs(lastResult.metadata.durationMs)}
+							</span>
+						</div>
+					}
+				>
+					<pre className="max-h-60 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">
+						{JSON.stringify(lastResult.content, null, 2)}
+					</pre>
+				</Section>
+			)}
 
-			<div className="flex flex-col gap-2 rounded-lg border p-4">
-				<h3 className="font-medium">权限控制</h3>
-				<div className="flex items-center gap-2">
-					{currentPerm ? (
-						<span className="text-sm text-muted-foreground">当前：{currentPerm.decision}</span>
-					) : (
-						<span className="text-sm text-muted-foreground">当前：默认</span>
-					)}
-					<div className="flex gap-1">
-						{(["allow", "ask", "deny"] as const).map((d) => (
-							<Button
-								key={d}
-								type="button"
-								size="lg"
-								variant={currentPerm?.decision === d ? "primary" : "ghost"}
-								onClick={() => setToolPermission(tool.id, d)}
-							>
-								{d === "allow" ? "允许" : d === "ask" ? "询问" : "拒绝"}
-							</Button>
-						))}
-					</div>
-				</div>
+			<Section
+				title="权限"
+				icon={<ShieldCheck size={13} aria-hidden="true" />}
+				actions={
+					<span className="text-2xs text-muted-foreground">
+						{currentPerm ? "已自定义" : "使用默认策略"}
+					</span>
+				}
+			>
+				<PermissionControl
+					value={currentPerm?.decision}
+					onChange={(d) => void setToolPermission(tool.id, d)}
+				/>
+			</Section>
+
+			<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+				<Section title="元信息" icon={<Info size={13} aria-hidden="true" />}>
+					<KeyValue
+						items={[
+							{ label: "ID", value: <span className="font-mono">{tool.id}</span> },
+							{ label: "版本", value: <span className="tabular-nums">{tool.version}</span> },
+							{ label: "工具包", value: tool.packId ?? "内置" },
+							{ label: "平台", value: tool.platform.join(", ") || "全平台" },
+						]}
+					/>
+				</Section>
+				<Section title="执行器" icon={<Cpu size={13} aria-hidden="true" />}>
+					<KeyValue
+						items={[
+							{ label: "类型", value: tool.executor.type },
+							...(tool.executor.function
+								? [
+										{
+											label: "函数",
+											value: <span className="font-mono">{tool.executor.function}</span>,
+										},
+									]
+								: []),
+							...(tool.executor.server ? [{ label: "服务器", value: tool.executor.server }] : []),
+						]}
+					/>
+				</Section>
 			</div>
 
-			<div className="flex flex-col gap-2 rounded-lg border p-4">
-				<h3 className="font-medium">元信息</h3>
-				<div className="grid grid-cols-2 gap-2 text-sm">
-					<div className="text-muted-foreground">ID</div>
-					<div>{tool.id}</div>
-					<div className="text-muted-foreground">版本</div>
-					<div>{tool.version}</div>
-					<div className="text-muted-foreground">分类</div>
-					<div>{tool.category}</div>
-					{tool.packId && (
-						<>
-							<div className="text-muted-foreground">工具包</div>
-							<div>{tool.packId}</div>
-						</>
-					)}
-					<div className="text-muted-foreground">平台</div>
-					<div>{tool.platform.join(", ") || "全平台"}</div>
-				</div>
-			</div>
-
-			<div className="flex flex-col gap-2 rounded-lg border p-4">
-				<h3 className="font-medium">执行器</h3>
-				<div className="grid grid-cols-2 gap-2 text-sm">
-					<div className="text-muted-foreground">类型</div>
-					<div>{tool.executor.type}</div>
-					{tool.executor.function && (
-						<>
-							<div className="text-muted-foreground">函数</div>
-							<div className="font-mono text-xs">{tool.executor.function}</div>
-						</>
-					)}
-					{tool.executor.server && (
-						<>
-							<div className="text-muted-foreground">服务器</div>
-							<div>{tool.executor.server}</div>
-						</>
-					)}
-				</div>
-			</div>
-
-			<div className="flex flex-col gap-2 rounded-lg border p-4">
-				<h3 className="font-medium">权限注解</h3>
-				<div className="flex flex-wrap gap-2">
-					{tool.annotations.readOnlyHint && (
-						<span className="rounded bg-accent px-2 py-1 text-xs text-foreground">只读</span>
-					)}
-					{tool.annotations.destructiveHint && (
-						<span className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
-							破坏性
-						</span>
-					)}
-					{tool.annotations.openWorldHint && (
-						<span className="rounded bg-accent px-2 py-1 text-xs text-muted-foreground">
-							开放世界
-						</span>
-					)}
-					{tool.annotations.requiresAdmin && (
-						<span className="rounded bg-destructive/10 px-2 py-1 text-xs text-destructive">
-							需要管理员
-						</span>
-					)}
-				</div>
-			</div>
-
-			<div className="flex flex-col gap-2 rounded-lg border p-4">
-				<h3 className="font-medium">执行策略</h3>
-				<div className="grid grid-cols-2 gap-2 text-sm">
-					<div className="text-muted-foreground">超时</div>
-					<div>{tool.execution.timeoutMs}ms</div>
-					<div className="text-muted-foreground">可取消</div>
-					<div>{tool.execution.cancellable ? "是" : "否"}</div>
-					<div className="text-muted-foreground">最大输出</div>
-					<div>{tool.execution.maxOutputBytes} 字节</div>
-				</div>
-			</div>
-		</div>
+			<Section title="执行策略" icon={<Timer size={13} aria-hidden="true" />}>
+				<KeyValue
+					items={[
+						{
+							label: "超时",
+							value: <span className="tabular-nums">{formatMs(tool.execution.timeoutMs)}</span>,
+						},
+						{ label: "可取消", value: tool.execution.cancellable ? "是" : "否" },
+						{
+							label: "最大输出",
+							value: (
+								<span className="tabular-nums">{formatBytes(tool.execution.maxOutputBytes)}</span>
+							),
+						},
+					]}
+				/>
+			</Section>
+		</Page>
 	);
 }
