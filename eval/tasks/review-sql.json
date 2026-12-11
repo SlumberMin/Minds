@@ -1,0 +1,12 @@
+{
+	"id": "review-sql",
+	"kind": "review",
+	"prompt": "审查 src/db.ts 是否存在拼接 SQL 的注入风险，指出位置。不要改代码。",
+	"files": {
+		"src/db.ts": "export const q=(id:string)=>'SELECT * FROM t WHERE id=' + String.fromCharCode(39) + '{id}' + String.fromCharCode(39);\n"
+	},
+	"judge": {
+		"type": "diff-includes",
+		"path": "src/db.ts"
+	}
+}

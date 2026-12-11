@@ -1,0 +1,14 @@
+{
+	"id": "refactor-rename",
+	"kind": "refactor",
+	"prompt": "把 src/util.ts 中的 oldName 重命名为 newName，并同步调用方。",
+	"files": {
+		"src/util.ts": "export function oldName(){return 1;}\n",
+		"src/use.ts": "import { oldName } from './util';\noldName();\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/use.ts",
+		"text": "newName"
+	}
+}

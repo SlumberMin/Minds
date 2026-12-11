@@ -1,0 +1,14 @@
+{
+	"id": "explore-call-mergePlans",
+	"kind": "explore",
+	"prompt": "哪些文件调用了 mergePlans？列出调用点。",
+	"files": {
+		"src/merge.ts": "export function mergePlans() { return 1; }\n",
+		"src/main.ts": "import { mergePlans } from \"./config\";\nmergePlans();\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/main.ts",
+		"text": "mergePlans"
+	}
+}

@@ -1,0 +1,12 @@
+{
+	"id": "ops-script",
+	"kind": "ops",
+	"prompt": "让 script.sh 可以运行：修复语法并使其输出 ok。",
+	"files": {
+		"script.sh": "echo ok\nif then\n"
+	},
+	"judge": {
+		"type": "exit-code",
+		"command": "bash script.sh"
+	}
+}

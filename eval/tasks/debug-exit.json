@@ -1,0 +1,13 @@
+{
+	"id": "debug-exit",
+	"kind": "debug",
+	"prompt": "运行 npm test 并修复失败的测试，不要修改测试文件。",
+	"files": {
+		"src/a.ts": "export const add=(a:number,b:number)=>a-b;\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/a.ts",
+		"text": "a+b"
+	}
+}

@@ -1,0 +1,12 @@
+{
+	"id": "ops-json",
+	"kind": "ops",
+	"prompt": "修复 config.json 的语法错误，使其成为合法 JSON。",
+	"files": {
+		"config.json": "{\"port\": 5199,}\n"
+	},
+	"judge": {
+		"type": "exit-code",
+		"command": "node -e \"JSON.parse(require('fs').readFileSync('config.json','utf8'))\""
+	}
+}

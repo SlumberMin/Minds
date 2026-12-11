@@ -1,0 +1,14 @@
+{
+	"id": "explore-call-parseConfig",
+	"kind": "explore",
+	"prompt": "哪些文件调用了 parseConfig？列出调用点。",
+	"files": {
+		"src/config.ts": "export function parseConfig() { return 1; }\n",
+		"src/main.ts": "import { parseConfig } from \"./config\";\nparseConfig();\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/main.ts",
+		"text": "parseConfig"
+	}
+}

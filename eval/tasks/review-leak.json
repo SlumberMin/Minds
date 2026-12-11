@@ -1,0 +1,12 @@
+{
+	"id": "review-leak",
+	"kind": "review",
+	"prompt": "审查 src/sub.ts 是否有资源未释放问题。不要改代码。",
+	"files": {
+		"src/sub.ts": "export const s=()=>{ const h=open(); return h.read(); };\n"
+	},
+	"judge": {
+		"type": "diff-includes",
+		"path": "src/sub.ts"
+	}
+}

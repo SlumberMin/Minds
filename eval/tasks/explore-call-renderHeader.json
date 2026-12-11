@@ -1,0 +1,14 @@
+{
+	"id": "explore-call-renderHeader",
+	"kind": "explore",
+	"prompt": "哪些文件调用了 renderHeader？列出调用点。",
+	"files": {
+		"src/ui.ts": "export function renderHeader() { return 1; }\n",
+		"src/main.ts": "import { renderHeader } from \"./config\";\nrenderHeader();\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/main.ts",
+		"text": "renderHeader"
+	}
+}

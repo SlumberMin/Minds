@@ -1,0 +1,13 @@
+{
+	"id": "ops-tsconfig",
+	"kind": "ops",
+	"prompt": "补全 tsconfig.json 使其包含合法的 compilerOptions。",
+	"files": {
+		"tsconfig.json": "{}\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "tsconfig.json",
+		"text": "compilerOptions"
+	}
+}

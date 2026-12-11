@@ -1,0 +1,13 @@
+{
+	"id": "refactor-extract",
+	"kind": "refactor",
+	"prompt": "把 src/logic.ts 里重复的格式化抽成独立函数 formatLine 并复用。",
+	"files": {
+		"src/logic.ts": "const fmt=(s:string)=>s.toUpperCase();\nexport const a=()=>fmt('a');\nexport const b=()=>fmt('b');\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/logic.ts",
+		"text": "formatLine"
+	}
+}

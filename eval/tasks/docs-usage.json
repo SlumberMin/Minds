@@ -1,0 +1,14 @@
+{
+	"id": "docs-usage",
+	"kind": "docs",
+	"prompt": "根据 package.json 的 scripts 补全 README 的“开发命令”小节。",
+	"files": {
+		"package.json": "{\"scripts\":{\"dev\":\"vite\",\"build\":\"vite build\"}}\n",
+		"README.md": "# 项目\n\n## 开发命令\n\n待补充。\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "README.md",
+		"text": "dev"
+	}
+}

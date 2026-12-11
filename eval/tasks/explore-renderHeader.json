@@ -1,0 +1,13 @@
+{
+	"id": "explore-renderHeader",
+	"kind": "explore",
+	"prompt": "在代码库中找到函数 renderHeader 的定义，并说明它所在的模块职责。",
+	"files": {
+		"src/ui.ts": "export function renderHeader() { return 1; }\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/ui.ts",
+		"text": "renderHeader"
+	}
+}

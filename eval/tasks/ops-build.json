@@ -1,0 +1,12 @@
+{
+	"id": "ops-build",
+	"kind": "ops",
+	"prompt": "修复 src/main.ts 的语法错误，使 `node --check src/main.ts` 通过。",
+	"files": {
+		"src/main.ts": "const x = ;\n"
+	},
+	"judge": {
+		"type": "exit-code",
+		"command": "node --check src/main.ts"
+	}
+}

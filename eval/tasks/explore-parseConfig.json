@@ -1,0 +1,13 @@
+{
+	"id": "explore-parseConfig",
+	"kind": "explore",
+	"prompt": "在代码库中找到函数 parseConfig 的定义，并说明它所在的模块职责。",
+	"files": {
+		"src/config.ts": "export function parseConfig() { return 1; }\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/config.ts",
+		"text": "parseConfig"
+	}
+}

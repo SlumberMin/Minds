@@ -1,0 +1,13 @@
+{
+	"id": "implement-chunk",
+	"kind": "implement",
+	"prompt": "实现 chunk(arr, n)：按 n 切分成二维数组。",
+	"files": {
+		"src/chunk.ts": "export function chunk(a:any[],n:number){return [a];}\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/chunk.ts",
+		"text": "slice"
+	}
+}

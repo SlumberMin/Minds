@@ -1,0 +1,13 @@
+{
+	"id": "refactor-types",
+	"kind": "refactor",
+	"prompt": "为 src/types.ts 中的接口补上缺失的字段类型，不改变运行时行为。",
+	"files": {
+		"src/types.ts": "export interface P { name: string }\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/types.ts",
+		"text": "id"
+	}
+}

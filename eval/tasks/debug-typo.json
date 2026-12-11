@@ -1,0 +1,13 @@
+{
+	"id": "debug-typo",
+	"kind": "debug",
+	"prompt": "修复 src/name.ts 中的拼写错误，使导出名与测试一致。",
+	"files": {
+		"src/name.ts": "export const frmatDate = () => '';\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/name.ts",
+		"text": "formatDate"
+	}
+}

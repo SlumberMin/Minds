@@ -1,0 +1,13 @@
+{
+	"id": "implement-sum",
+	"kind": "implement",
+	"prompt": "实现 sum(numbers)：返回数组元素之和，空数组返回 0。",
+	"files": {
+		"src/sum.ts": "export function sum(ns:number[]){return 0;}\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "src/sum.ts",
+		"text": "reduce"
+	}
+}

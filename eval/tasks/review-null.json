@@ -1,0 +1,12 @@
+{
+	"id": "review-null",
+	"kind": "review",
+	"prompt": "审查 src/get.ts 的空指针风险，指出哪一行可能崩。不要改代码。",
+	"files": {
+		"src/get.ts": "export const g=(o:any)=>o.a.b.c;\n"
+	},
+	"judge": {
+		"type": "diff-includes",
+		"path": "src/get.ts"
+	}
+}

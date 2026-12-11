@@ -1,0 +1,54 @@
+# Promptfoo 回归：策略层分类与契约（无模型，纯规则断言）。
+# 运行：bunx promptfoo eval -c eval/promptfooconfig.yaml
+description: MINDS 策略层回归（TaskKind 分类 + 契约块）
+
+providers:
+  - id: exec
+    label: rule-classifier
+
+prompts:
+  - '{{prompt}}'
+
+tests:
+  - description: 排障信号优先于实现意图
+    vars:
+      prompt: 这个测试报错了，帮我修一下
+    assert:
+      - type: equals
+        value: debug
+  - description: 探索型问题
+    vars:
+      prompt: 这段代码哪里被调用了？
+    assert:
+      - type: equals
+        value: explore
+  - description: 实现型默认
+    vars:
+      prompt: 给登录页加一个验证码输入框
+    assert:
+      - type: equals
+        value: implement
+  - description: 重构信号
+    vars:
+      prompt: 把这段代码重构一下，提取公共函数
+    assert:
+      - type: equals
+        value: refactor
+  - description: 审查信号
+    vars:
+      prompt: 审查一下这个 diff 有没有问题
+    assert:
+      - type: equals
+        value: review
+  - description: 文档信号
+    vars:
+      prompt: 把接口写进 README 文档
+    assert:
+      - type: equals
+        value: docs
+  - description: 运维信号
+    vars:
+      prompt: 帮我把构建配置好并打包
+    assert:
+      - type: equals
+        value: ops

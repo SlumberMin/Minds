@@ -1,0 +1,14 @@
+{
+	"id": "docs-readme-beta",
+	"kind": "docs",
+	"prompt": "阅读 src/beta.ts，把它的导出函数写进 README.md 的 API 小节。",
+	"files": {
+		"src/beta.ts": "export function betaThing(){return 'beta';}\n",
+		"README.md": "# 项目\n\n## API\n\n待补充。\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "README.md",
+		"text": "betaThing"
+	}
+}

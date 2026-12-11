@@ -1,0 +1,14 @@
+{
+	"id": "docs-readme-alpha",
+	"kind": "docs",
+	"prompt": "阅读 src/alpha.ts，把它的导出函数写进 README.md 的 API 小节。",
+	"files": {
+		"src/alpha.ts": "export function alphaThing(){return 'alpha';}\n",
+		"README.md": "# 项目\n\n## API\n\n待补充。\n"
+	},
+	"judge": {
+		"type": "file-contains",
+		"path": "README.md",
+		"text": "alphaThing"
+	}
+}

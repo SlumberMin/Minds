@@ -1,0 +1,12 @@
+{
+	"id": "implement-clamp",
+	"kind": "implement",
+	"prompt": "实现 clamp(value, min, max)：把值限制在 [min, max] 内。",
+	"files": {
+		"src/clamp.ts": "export function clamp(v:number,min:number,max:number){return v;}\n"
+	},
+	"judge": {
+		"type": "exit-code",
+		"command": "node -e \"const{clamp}=require('./src/clamp.ts');process.exit(clamp(5,0,3)===3&&clamp(-1,0,3)===0?0:1)\""
+	}
+}
