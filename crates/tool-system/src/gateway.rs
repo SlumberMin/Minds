@@ -173,3 +173,103 @@ impl ToolGateway {
             .map(GatewayOutcome::Completed)
     }
 }
+
+impl GatewayOutcome {
+    /// The outcome as the standard result shape both callers return, so a
+    /// refused or invalid call reads like any other failed tool result.
+    pub fn into_result(self) -> ToolResult {
+        match self {
+            Self::Completed(result) => result,
+            Self::Invalid(errors) => ToolResult::error("invalid_args", errors.join("; "), 0),
+            Self::Denied { reason } => ToolResult::error("permission_denied", reason, 0),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::executor::NativeExecutor;
+    use crate::manifest::{ExecutionPolicy, ExecutorRef, Platform, ToolAnnotations, ToolCategory};
+    use crate::permission::{PolicyMode, RuleDecision, ToolRule};
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn tool(id: &str) -> ToolManifest {
+        ToolManifest {
+            id: id.into(),
+            name: id.into(),
+            description: id.into(),
+            version: "0.1.0".into(),
+            category: ToolCategory::Developer,
+            pack_id: None,
+            input_schema: json!({"type": "object", "properties": {"n": {"type": "integer"}}}),
+            output_schema: None,
+            executor: ExecutorRef::Native {
+                function: id.into(),
+            },
+            platform: vec![Platform::Windows, Platform::MacOS, Platform::Linux],
+            dependencies: vec![],
+            annotations: ToolAnnotations {
+                read_only_hint: true,
+                ..Default::default()
+            },
+            execution: ExecutionPolicy::default(),
+        }
+    }
+
+    fn counting_gateway(calls: Arc<AtomicUsize>) -> ToolGateway {
+        let mut registry = ToolRegistry::new();
+        registry.register(tool("count"));
+        let mut native = NativeExecutor::new();
+        native.register("count", move |_args, _ctx| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(ToolResult::text("ran", 0))
+        });
+        ToolGateway::new(
+            registry,
+            Arc::new(native),
+            ToolPermissionManager::new(PolicyMode::default()),
+        )
+    }
+
+    #[test]
+    fn a_denied_manual_call_does_not_run() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let gateway = counting_gateway(Arc::clone(&calls));
+        gateway.permissions().write().unwrap().add_rule(ToolRule {
+            pattern: "count".into(),
+            decision: RuleDecision::Deny,
+            reason: Some("blocked".into()),
+        });
+        let outcome = gateway
+            .invoke("count", json!({}), &CallContext::manual("m"))
+            .unwrap();
+        assert!(matches!(outcome, GatewayOutcome::Denied { .. }));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let result = outcome.into_result();
+        assert!(!result.is_success());
+    }
+
+    #[test]
+    fn invalid_args_do_not_run() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let gateway = counting_gateway(Arc::clone(&calls));
+        let outcome = gateway
+            .invoke("count", json!({"n": "x"}), &CallContext::manual("m"))
+            .unwrap();
+        assert!(matches!(outcome, GatewayOutcome::Invalid(_)));
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn an_allowed_manual_call_runs_once() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let gateway = counting_gateway(Arc::clone(&calls));
+        let outcome = gateway
+            .invoke("count", json!({"n": 1}), &CallContext::manual("m"))
+            .unwrap();
+        assert!(matches!(outcome, GatewayOutcome::Completed(_)));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+}
