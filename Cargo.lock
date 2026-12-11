@@ -2361,6 +2361,7 @@ dependencies = [
  "minds-capability",
  "minds-code-intel",
  "minds-context-compiler",
+ "minds-credential",
  "minds-git",
  "minds-glass-host",
  "minds-host-tools",
@@ -2387,6 +2388,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-snap-layout",
  "tauri-plugin-updater",
+ "uuid",
  "window-vibrancy",
 ]
 

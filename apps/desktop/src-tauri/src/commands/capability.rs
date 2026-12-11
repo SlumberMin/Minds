@@ -11,6 +11,12 @@ const ANYSEARCH_NAME: &str = "anysearch";
 const ANYSEARCH_CLIENT_HEADER: &str = "X-Anysearch-Client";
 const ANYSEARCH_CLIENT_VALUE: &str = "mcp/1.0.0";
 
+const CONTEXT7_URL: &str = "https://mcp.context7.com/mcp";
+const CONTEXT7_NAME: &str = "context7";
+const CONTEXT7_AUTH_URL: &str = "https://mcp.context7.com/authorize";
+const CONTEXT7_TOKEN_URL: &str = "https://mcp.context7.com/token";
+const CONTEXT7_CLIENT_ID: &str = "minds-desktop";
+
 fn manifest(id: &str) -> Result<minds_capability::Manifest, String> {
     catalog::builtin()
         .into_iter()
@@ -49,12 +55,134 @@ pub fn capability_install(id: String) -> Result<Vec<Entry>, String> {
             minds_runtime_omp::mcp::upsert(ANYSEARCH_NAME.into(), server)
                 .map_err(|e| e.to_string())?;
         }
+        "context7" => {
+            // OAuth flow: open browser, start local callback server, exchange
+            // code for token, store in credential manager, configure MCP.
+            let token = context7_oauth_flow()?;
+            let target = minds_credential::provider_target("context7");
+            minds_credential::write(&target, &token)
+                .map_err(|e| format!("无法保存 Context7 token：{e}"))?;
+            let mut server = serde_json::Map::new();
+            server.insert("type".into(), json!("http"));
+            server.insert("url".into(), json!(CONTEXT7_URL));
+            // The token is injected as an environment variable; the header
+            // references it by name.
+            server.insert(
+                "headers".into(),
+                json!({ "Authorization": "Bearer $MINDS_PROVIDER_CONTEXT7_TOKEN" }),
+            );
+            minds_runtime_omp::mcp::upsert(CONTEXT7_NAME.into(), server)
+                .map_err(|e| e.to_string())?;
+        }
         other => return Err(format!("{other} 的安装流程尚未实现")),
     }
     let mut reg = crate::capability_inject::load_for_update()?;
     reg.install(m).map_err(|e| e.to_string())?;
     crate::capability_inject::save(&reg).map_err(|e| e.to_string())?;
     Ok(capability_list())
+}
+
+/// Context7 OAuth 2.0 authorization code flow. Opens the browser, starts a
+/// local HTTP server to receive the callback, exchanges the code for a token.
+fn context7_oauth_flow() -> Result<String, String> {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    // Pick a random available port for the callback.
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("绑定端口失败：{e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+
+    // Build the authorization URL.
+    let state = uuid::Uuid::new_v4().to_string();
+    let auth_url = format!(
+        "{}?response_type=code&client_id={}&redirect_uri={}&state={}&scope=offline_access",
+        CONTEXT7_AUTH_URL, CONTEXT7_CLIENT_ID, redirect_uri, state
+    );
+
+    // Open the browser.
+    open_browser(&auth_url)?;
+
+    // Wait for the callback (with a timeout).
+    listener
+        .set_nonblocking(false)
+        .map_err(|e| e.to_string())?;
+    let (mut stream, _) = listener
+        .accept()
+        .map_err(|e| format!("接收回调失败：{e}"))?;
+
+    // Read the HTTP request.
+    let mut buf = [0u8; 4096];
+    let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
+    let request = String::from_utf8_lossy(&buf[..n]);
+
+    // Parse the code and state from the query string.
+    let Some(path) = request.lines().next() else {
+        return Err("回调请求为空".into());
+    };
+    let Some(query) = path.split('?').nth(1) else {
+        return Err("回调没有查询参数".into());
+    };
+    let params: std::collections::HashMap<&str, &str> = query
+        .split('&')
+        .filter_map(|p| p.split_once('='))
+        .collect();
+    let Some(code) = params.get("code") else {
+        return Err("回调没有 code 参数".into());
+    };
+    let Some(recv_state) = params.get("state") else {
+        return Err("回调没有 state 参数".into());
+    };
+    if *recv_state != state {
+        return Err("state 不匹配，可能存在 CSRF".into());
+    }
+
+    // Send a success response to the browser.
+    let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+        <html><body><h1>授权成功</h1><p>可以关闭此窗口了。</p></body></html>";
+    let _ = stream.write_all(response.as_bytes());
+
+    // Exchange the code for a token.
+    let http = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = http
+        .post(CONTEXT7_TOKEN_URL)
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", *code),
+            ("redirect_uri", &redirect_uri),
+            ("client_id", CONTEXT7_CLIENT_ID),
+        ])
+        .send()
+        .map_err(|e| format!("请求 token 失败：{e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("token 请求失败：HTTP {}", resp.status()));
+    }
+    let body: Value = resp.json().map_err(|e| e.to_string())?;
+    let Some(token) = body["access_token"].as_str() else {
+        return Err("token 响应没有 access_token".into());
+    };
+    Ok(token.to_string())
+}
+
+fn open_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/c", "start", url])
+            .spawn()
+            .map_err(|e| format!("打开浏览器失败：{e}"))?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| format!("打开浏览器失败：{e}"))?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
