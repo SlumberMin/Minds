@@ -10,10 +10,14 @@ export type {
 } from "./model/tools-store";
 export { useToolsStore } from "./model/tools-store";
 export { ArtifactViewer } from "./ui/artifact-viewer";
+export { DependencyGraphView } from "./ui/dependency-graph";
+export { DocsViewer } from "./ui/docs-viewer";
 export { ExecutionHistory } from "./ui/execution-history";
 export { PackManagement } from "./ui/pack-management";
+export { PerformanceAnalysis } from "./ui/performance-analysis";
 export { RecipeView } from "./ui/recipe-view";
 export { ToolDetail } from "./ui/tool-detail";
 export { ToolList } from "./ui/tool-list";
+export { ToolMarketplace } from "./ui/tool-marketplace";
 export { ToolsView } from "./ui/tools-view";
 export { UsageAnalytics } from "./ui/usage-analytics";

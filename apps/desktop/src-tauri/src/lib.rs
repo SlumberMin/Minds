@@ -305,7 +305,13 @@ pub fn run() {
             commands::tools::execute_tool,
             commands::tools::discover_mcp_tools,
             commands::tools::list_recipes,
-            commands::tools::execute_recipe
+            commands::tools::execute_recipe,
+            commands::tools::reload_tools,
+            commands::tools::generate_tool_documentation,
+            commands::tools::generate_all_documentation,
+            commands::tools::export_tool_bundle,
+            commands::tools::import_tool_bundle,
+            commands::tools::get_tool_dependency_graph
         ])
         .run(tauri::generate_context!())
         .expect("Minds failed to start");

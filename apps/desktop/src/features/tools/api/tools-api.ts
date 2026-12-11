@@ -55,3 +55,32 @@ export async function executeRecipe(
 ): Promise<unknown> {
 	return invoke("execute_recipe", { path, inputs });
 }
+
+export async function reloadTools(recipesPath?: string): Promise<number> {
+	return invoke("reload_tools", { recipesPath });
+}
+
+export async function generateToolDocumentation(toolId: string): Promise<string> {
+	return invoke("generate_tool_documentation", { toolId });
+}
+
+export async function generateAllDocumentation(): Promise<string> {
+	return invoke("generate_all_documentation");
+}
+
+export async function exportToolBundle(toolIds?: string[], outputPath?: string): Promise<string> {
+	return invoke("export_tool_bundle", { toolIds, outputPath });
+}
+
+export async function importToolBundle(inputPath: string): Promise<number> {
+	return invoke("import_tool_bundle", { inputPath });
+}
+
+export interface DependencyGraph {
+	nodes: { id: string; name: string; category: string }[];
+	edges: { from: string; to: string }[];
+}
+
+export async function getToolDependencyGraph(): Promise<DependencyGraph> {
+	return invoke("get_tool_dependency_graph");
+}

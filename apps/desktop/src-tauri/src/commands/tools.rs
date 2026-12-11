@@ -1,5 +1,5 @@
 //! Tool management commands: list, search, execute, permissions, audit, MCP
-//! discovery, and recipe execution.
+//! discovery, recipe execution, hot-reload, docs generation, and export.
 //!
 //! These commands bridge the frontend tools feature to the MTS backend.
 
@@ -10,7 +10,8 @@ use tauri::{Manager, State};
 
 use minds_tool_system::{
 	AuditEntryRef, AuditStatus, ExecutionContext, McpClient, Recipe, RecipeExecutor,
-	StdioMcpClient, ToolExecutor, ToolManifest, hash_args,
+	StdioMcpClient, ToolBundle, ToolExecutor, ToolManifest, export_tools, generate_docs,
+	generate_tool_doc, hash_args, reload_recipes,
 };
 
 use crate::tool_system::MtsState;
@@ -362,3 +363,143 @@ pub async fn execute_recipe(
 
 	Ok(serde_json::to_value(&result).unwrap_or(Value::Null))
 }
+
+/// Reload tools from a directory (hot-reload support).
+#[tauri::command]
+pub fn reload_tools(
+	recipes_path: Option<String>,
+	mts: State<'_, Mutex<MtsState>>,
+) -> Result<usize, String> {
+	let dir = recipes_path
+		.map(std::path::PathBuf::from)
+		.unwrap_or_else(|| std::path::PathBuf::from("recipes"));
+
+	let recipes = reload_recipes(&dir)?;
+	let count = recipes.len();
+
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let mut registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+
+	for recipe in recipes {
+		let manifest = minds_tool_system::recipe::recipe_to_manifest(&recipe);
+		registry.register(manifest);
+	}
+
+	Ok(count)
+}
+
+/// Generate markdown documentation for a tool.
+#[tauri::command]
+pub fn generate_tool_documentation(
+	tool_id: String,
+	mts: State<'_, Mutex<MtsState>>,
+) -> Result<String, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+
+	let tool = registry
+		.get(&tool_id)
+		.ok_or_else(|| format!("工具未找到：{tool_id}"))?;
+
+	Ok(generate_tool_doc(tool))
+}
+
+/// Generate documentation for all tools.
+#[tauri::command]
+pub fn generate_all_documentation(
+	mts: State<'_, Mutex<MtsState>>,
+) -> Result<String, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+
+	let tools: Vec<ToolManifest> = registry.all().into_iter().cloned().collect();
+	Ok(generate_docs(&tools))
+}
+
+/// Export tools to a portable bundle.
+#[tauri::command]
+pub fn export_tool_bundle(
+	tool_ids: Option<Vec<String>>,
+	output_path: String,
+	mts: State<'_, Mutex<MtsState>>,
+) -> Result<String, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let perms = state.permissions.lock().map_err(|e| format!("锁失败：{e}"))?;
+
+	let tools: Vec<ToolManifest> = if let Some(ids) = tool_ids {
+		ids.iter()
+			.filter_map(|id| registry.get(id).cloned())
+			.collect()
+	} else {
+		registry.all().into_iter().cloned().collect()
+	};
+
+	let permissions = perms.rules().to_vec();
+	let bundle = export_tools(&tools, &permissions, &[]);
+
+	let path = std::path::PathBuf::from(&output_path);
+	bundle.save_to_file(&path)?;
+
+	Ok(format!("已导出 {} 个工具到 {}", tools.len(), output_path))
+}
+
+/// Import tools from a bundle file.
+#[tauri::command]
+pub fn import_tool_bundle(
+	input_path: String,
+	mts: State<'_, Mutex<MtsState>>,
+) -> Result<usize, String> {
+	let path = std::path::PathBuf::from(&input_path);
+	let bundle = ToolBundle::load_from_file(&path)?;
+
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let mut registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let mut perms = state.permissions.lock().map_err(|e| format!("锁失败：{e}"))?;
+
+	let count = bundle.tools.len();
+
+	for tool in bundle.tools {
+		registry.register(tool);
+	}
+
+	for rule in bundle.permissions {
+		perms.add_rule(rule);
+	}
+
+	Ok(count)
+}
+
+/// Get tool dependency graph as JSON.
+#[tauri::command]
+pub fn get_tool_dependency_graph(
+	mts: State<'_, Mutex<MtsState>>,
+) -> Result<Value, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let registry = state.registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+
+	let tools = registry.all();
+	let mut nodes = Vec::new();
+	let mut edges = Vec::new();
+
+	for tool in &tools {
+		nodes.push(serde_json::json!({
+			"id": tool.id,
+			"name": tool.name,
+			"category": tool.category,
+		}));
+
+		for dep in &tool.dependencies {
+			edges.push(serde_json::json!({
+				"from": tool.id,
+				"to": dep,
+			}));
+		}
+	}
+
+	Ok(serde_json::json!({
+		"nodes": nodes,
+		"edges": edges,
+	}))
+}
+

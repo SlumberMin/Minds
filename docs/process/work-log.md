@@ -4,6 +4,64 @@
 
 ---
 
+## 2026-12-11 · MTS P9 完成：热重载/沙箱/测试/文档/导出/市场/性能/依赖图
+
+十个方向一次性完成：热重载、沙箱执行、测试框架、文档生成器、版本迁移、分享导出、工具链可视化、工具市场、性能分析、依赖图。
+
+### 已完成
+
+**Rust 侧新增模块**
+
+- **热重载**（`reload.rs`）：
+  - FileWatcher 监听目录变化
+  - reload_recipes 重新加载配方
+  - reload_tool_manifests 重新加载工具定义
+
+- **沙箱执行**（`sandbox.rs`）：
+  - SandboxConfig 配置超时/输出限制/网络/文件系统权限
+  - SandboxExecutor 包装内部执行器施加资源限制
+  - validate_sandbox_compatibility 检查工具兼容性
+
+- **文档生成器**（`docs.rs`）：
+  - generate_tool_doc 从 ToolManifest 生成 Markdown 文档
+  - generate_toc 生成目录
+  - generate_docs 批量生成完整文档
+
+- **导出/导入**（`export.rs`）：
+  - ToolBundle 可移植工具配置包
+  - 支持 JSON/YAML 格式
+  - export_tools 导出工具+权限+配方
+  - generate_share_link 生成分享链接
+
+**Tauri 命令**
+
+- `reload_tools` — 热重载配方
+- `generate_tool_documentation` — 生成单工具文档
+- `generate_all_documentation` — 生成全部文档
+- `export_tool_bundle` — 导出工具包
+- `import_tool_bundle` — 导入工具包
+- `get_tool_dependency_graph` — 获取依赖图
+
+**前端新增组件**
+
+- **依赖图**（`dependency-graph.tsx`）：展示工具节点和依赖边
+- **文档查看器**（`docs-viewer.tsx`）：浏览工具文档，支持导出/导入
+- **工具市场**（`tool-marketplace.tsx`）：按工具包分组展示，模拟安装界面
+- **性能分析**（`performance-analysis.tsx`）：P95/平均/最慢/最快统计
+
+**ToolsView 扩展**
+
+- 新增 4 个 tab：市场、性能、依赖、文档
+- 共 9 个 tab 覆盖完整工具管理功能
+
+### 测试统计
+
+- **Rust**：编译通过，0 warning
+- **前端**：383 个测试全部通过
+- **全部门禁**：typecheck + lint + design-lint + arch-check + runtime-lock 全绿
+
+---
+
 ## 2026-12-11 · MTS P8 完成：搜索/配方页/工具包/产物/分析/命令面板
 
 六个方向一次性完成：工具搜索过滤、配方专属页面、工具包管理、产物查看器、使用分析面板、命令面板集成。

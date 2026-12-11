@@ -3,21 +3,38 @@ import { useEffect, useState } from "react";
 import { useToolsStore } from "../model/tools-store";
 
 import { ArtifactViewer } from "./artifact-viewer";
+import { DependencyGraphView } from "./dependency-graph";
+import { DocsViewer } from "./docs-viewer";
 import { ExecutionHistory } from "./execution-history";
 import { PackManagement } from "./pack-management";
+import { PerformanceAnalysis } from "./performance-analysis";
 import { RecipeView } from "./recipe-view";
 import { ToolDetail } from "./tool-detail";
 import { ToolList } from "./tool-list";
+import { ToolMarketplace } from "./tool-marketplace";
 import { UsageAnalytics } from "./usage-analytics";
 
-type Tab = "tools" | "recipes" | "packs" | "artifacts" | "analytics";
+type Tab =
+	| "tools"
+	| "recipes"
+	| "packs"
+	| "marketplace"
+	| "artifacts"
+	| "analytics"
+	| "performance"
+	| "dependency"
+	| "docs";
 
 const TABS: { id: Tab; label: string }[] = [
 	{ id: "tools", label: "工具" },
 	{ id: "recipes", label: "配方" },
 	{ id: "packs", label: "工具包" },
+	{ id: "marketplace", label: "市场" },
 	{ id: "artifacts", label: "产物" },
 	{ id: "analytics", label: "分析" },
+	{ id: "performance", label: "性能" },
+	{ id: "dependency", label: "依赖" },
+	{ id: "docs", label: "文档" },
 ];
 
 export function ToolsView() {
@@ -32,13 +49,13 @@ export function ToolsView() {
 
 	return (
 		<div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-			<div className="flex shrink-0 items-center gap-1 border-b px-4 py-2">
+			<div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b px-4 py-2">
 				{TABS.map((t) => (
 					<button
 						type="button"
 						key={t.id}
 						onClick={() => setTab(t.id)}
-						className={`rounded-md px-3 py-1 text-sm transition-colors ${
+						className={`shrink-0 rounded-md px-3 py-1 text-sm transition-colors ${
 							tab === t.id
 								? "bg-accent font-medium text-foreground"
 								: "text-muted-foreground hover:bg-accent/50"
@@ -93,6 +110,12 @@ export function ToolsView() {
 				</div>
 			)}
 
+			{tab === "marketplace" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<ToolMarketplace />
+				</div>
+			)}
+
 			{tab === "artifacts" && (
 				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
 					<ArtifactViewer />
@@ -102,6 +125,24 @@ export function ToolsView() {
 			{tab === "analytics" && (
 				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
 					<UsageAnalytics />
+				</div>
+			)}
+
+			{tab === "performance" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<PerformanceAnalysis />
+				</div>
+			)}
+
+			{tab === "dependency" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<DependencyGraphView />
+				</div>
+			)}
+
+			{tab === "docs" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<DocsViewer />
 				</div>
 			)}
 		</div>
