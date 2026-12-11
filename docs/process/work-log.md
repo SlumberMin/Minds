@@ -3016,3 +3016,8 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 按反馈重做四种表达的形态：问候改为粒子从四周飞聚后点头两次；思考改为扫描光带加三颗绕行的念头点；庆祝改为三连跳（挤压拉伸）、爆开回弹、旋转、四道环波和 12 颗闪星；需要关注加入表面涟漪、双脉冲环和粒子组成的「!」；错误改为摇头、收缩下垂、裂环和「×」。粒子被限制在画布 0.47 半径内（ADR-0016）。
 - `packages/expression/runtime-bridge.ts`：RuntimeEvent → 表达事实事件，持续状态只在变化时发出；工具失败不报成功；上一轮出错或工具失败、本轮干净且用过工具时触发庆祝；7 个单测。
 - 接入：会话 store 的 apply 与 answer 各调用一次（异常被吞掉，不影响事件流）；导航栏品牌图标旁新增 Dock 光球；偏好（开关 / 档位 / 个性）保存在 localStorage，读取时做边界校验。
+
+## 2026-12-11：AES Phase 5 稳定性测试与 Rust 门禁修复
+
+- Rust：rustfmt、clippy 修复（tool-system / tool-desktop / src-tauri），workspace 与 tool-desktop 放行 Tauri 与 windows-rs 依赖树造成的 `multiple_crate_versions`；`cargo fmt --all` 会改到 `crates/vendor`，必须改用 `--package` 或事后还原。
+- AES 稳定性测试：重复事件合并（500 连发只播放一次）、20000 个随机事件后能回到 idle 且冷却记录有上限、error 打断 celebrate 后恢复原持续状态、attention 优先于 success、粒子与能量上限、idle 低帧率、Reduced Motion 和关闭动画时只画静帧、8 种表达在 24 小时时钟下数值稳定且轮廓互不相同。
