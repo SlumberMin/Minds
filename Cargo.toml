@@ -6,6 +6,7 @@ members = [
 	"apps/desktop/src-tauri",
 	"crates/agent-trace",
 	"crates/capability",
+	"crates/process-job",
 	"crates/git",
 	"crates/glass-broker",
 	"crates/glass-host",

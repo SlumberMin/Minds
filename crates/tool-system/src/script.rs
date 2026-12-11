@@ -84,6 +84,12 @@ impl ScriptExecutor {
             .spawn()
             .map_err(|e| ToolError::Executor(format!("failed to spawn {program}: {e}")))?;
 
+        // Job Object: killing the child also kills everything it spawned.
+        let job = minds_process_job::ProcessJob::new()
+            .map_err(|e| ToolError::Executor(format!("failed to create job for {program}: {e}")))?;
+        job.assign(&child)
+            .map_err(|e| ToolError::Executor(format!("failed to assign {program} to job: {e}")))?;
+
         // Write arguments to stdin, then close it so the script sees EOF.
         if let Some(mut stdin) = child.stdin.take() {
             let args_json = serde_json::to_string(args).unwrap_or_default();

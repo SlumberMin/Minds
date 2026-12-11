@@ -90,6 +90,8 @@ impl McpClient for MockMcpClient {
 pub struct StdioMcpClient {
     name: String,
     child: Mutex<Child>,
+    /// Job Object keeps the child's whole process tree in one kill group.
+    _job: minds_process_job::ProcessJob,
 }
 
 impl StdioMcpClient {
@@ -107,9 +109,15 @@ impl StdioMcpClient {
             .spawn()
             .map_err(|e| ToolError::Executor(format!("failed to spawn MCP server {name}: {e}")))?;
 
+        let job = minds_process_job::ProcessJob::new()
+            .map_err(|e| ToolError::Executor(format!("failed to create job for {name}: {e}")))?;
+        job.assign(&child)
+            .map_err(|e| ToolError::Executor(format!("failed to assign {name} to job: {e}")))?;
+
         let mut client = Self {
             name: name.to_string(),
             child: Mutex::new(child),
+            _job: job,
         };
 
         client.initialize()?;
