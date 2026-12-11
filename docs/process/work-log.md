@@ -128,8 +128,34 @@ crates/
 
 ### 下一步
 
-- **P1 续**：桌面工具完整实现（Win32 API）
 - **P2**：桌面自动化（UIA）
+
+---
+
+## 2026-12-11 · MTS P1 Win32 桌面工具实现
+
+完成 tool-desktop 的 Win32 API 实现，替换之前的 stub。
+
+### 实现的 Win32 工具
+
+| 工具 | API | 功能 |
+|------|-----|------|
+| `list_windows` | EnumWindows | 列出所有可见窗口 |
+| `get_active_window` | GetForegroundWindow | 获取前台窗口 |
+| `get_display_info` | EnumDisplayMonitors | 获取显示器信息 |
+| `memory_usage` | GlobalMemoryStatusEx | 获取内存使用情况 |
+| `list_processes` | CreateToolhelp32Snapshot | 列出进程 |
+
+### 技术细节
+
+- **unsafe 放行**：参照 glass-host，在 tool-desktop 单独设置 `unsafe_code = "allow"`
+- **Rust 2024 兼容**：unsafe extern fn 内部需要显式 unsafe 块
+- **条件编译**：`#[cfg(windows)]` 隔离 Win32 代码，非 Windows 返回错误
+
+### 测试
+
+- tool-desktop: 7 个测试
+- 总计: 65 个测试全部通过，零代码警告
 
 ---
 
