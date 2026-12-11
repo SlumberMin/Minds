@@ -152,17 +152,21 @@ pub fn submit_command(
     let command = match command {
         HostCommand::Prompt { text, images } => {
             // L5: memory hits scoped to the session's workspace (ADR-0024).
-            let workspace_id = sessions
+            let located = sessions
                 .snapshot(&session_id)
                 .and_then(|snapshot| snapshot.cwd)
                 .and_then(|cwd| {
-                    workspaces
-                        .lock()
-                        .ok()?
-                        .locate(std::path::Path::new(&cwd))
-                        .map(|(id, _)| id)
+                    let registry = workspaces.lock().ok()?;
+                    let (id, _) = registry.locate(std::path::Path::new(&cwd))?;
+                    let root = registry.root(&id).ok().map(std::path::Path::to_path_buf);
+                    Some((id, root))
                 });
-            let text = crate::context_inject::with_context(&app, workspace_id, text);
+            let (workspace_id, workspace_root) = match located {
+                Some((id, root)) => (Some(id), root),
+                None => (None, None),
+            };
+            let text =
+                crate::context_inject::with_context(&app, workspace_id, workspace_root, text);
             let text = match policy_registry.get(&session_id) {
                 Some((session_policy, observer)) => session_policy.prepare(&text, &observer),
                 None => text,

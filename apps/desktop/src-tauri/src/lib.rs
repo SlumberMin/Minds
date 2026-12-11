@@ -13,6 +13,7 @@
 mod approval;
 mod commands;
 mod context_inject;
+mod repo_map_cache;
 mod evidence_observer;
 mod glass_overlay;
 mod logging;

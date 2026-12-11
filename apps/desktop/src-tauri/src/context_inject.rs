@@ -27,6 +27,7 @@ fn hits(store: &MemoryStore, scope: &Scope, query: &str) -> Vec<String> {
 pub fn with_context<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     workspace_id: Option<String>,
+    workspace_root: Option<std::path::PathBuf>,
     text: String,
 ) -> String {
     let Ok(base) = app.path().app_data_dir() else {
@@ -34,6 +35,20 @@ pub fn with_context<R: tauri::Runtime>(
     };
     let store = MemoryStore::new(minds_memory::default_memory_root(&base));
     let mut layers = Vec::new();
+    if let Some(map) = workspace_root
+        .as_deref()
+        .and_then(crate::repo_map_cache::get_or_spawn)
+    {
+        layers.push(Layer {
+            name: "repo-map".into(),
+            items: map
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(str::to_string)
+                .collect(),
+            max_tokens: Some(BUDGET / 2),
+        });
+    }
     if let Some(id) = workspace_id {
         layers.push(Layer {
             name: "memory:project".into(),
