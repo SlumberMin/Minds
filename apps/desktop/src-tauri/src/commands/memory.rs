@@ -17,6 +17,23 @@ fn scope(workspace_id: Option<String>) -> Scope {
     workspace_id.map_or(Scope::Global, Scope::Project)
 }
 
+/// Whether "本会话都允许" is enabled for memory approvals.
+#[tauri::command]
+pub fn memory_session_override_enabled(
+    approvals: tauri::State<'_, crate::memory_approval::MemoryApprovals>,
+) -> bool {
+    approvals.session_override_enabled()
+}
+
+/// Toggle "本会话都允许" for memory approvals in this session.
+#[tauri::command]
+pub fn memory_set_session_override(
+    approvals: tauri::State<'_, crate::memory_approval::MemoryApprovals>,
+    enabled: bool,
+) {
+    approvals.set_session_override(enabled);
+}
+
 #[tauri::command]
 pub async fn list_memories<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,

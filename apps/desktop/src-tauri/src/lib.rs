@@ -274,6 +274,8 @@ pub fn run() {
             commands::memory::list_memories,
             commands::memory::search_memories,
             commands::memory::upsert_memory,
+            commands::memory::memory_session_override_enabled,
+            commands::memory::memory_set_session_override,
             commands::capability::capability_list,
             commands::capability::capability_install,
             commands::capability::capability_set_enabled,

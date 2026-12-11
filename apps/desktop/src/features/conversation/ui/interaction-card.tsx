@@ -1,6 +1,7 @@
 import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
 import { Clock } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { memorySessionOverrideEnabled, memorySetSessionOverride } from "../../../bridge/memory";
 import {
 	type ApprovalOutcome,
 	beginSubmission,
@@ -19,6 +20,40 @@ import { FormInteraction } from "./interaction-form";
 import { OpenUrlBody } from "./interaction-open-url";
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from "./interaction-styles";
 import { TextInteraction } from "./interaction-text";
+
+/** Memory approval cards have request ids starting with this prefix. */
+function isMemoryApproval(requestId: string): boolean {
+	return requestId.startsWith("mem-approval-");
+}
+
+/** Toggle for "本会话都允许" — auto-approves all future memory cards. */
+function SessionOverrideToggle() {
+	const [enabled, setEnabled] = useState(false);
+
+	useEffect(() => {
+		memorySessionOverrideEnabled()
+			.then(setEnabled)
+			.catch(() => {});
+	}, []);
+
+	const toggle = async () => {
+		const next = !enabled;
+		await memorySetSessionOverride(next);
+		setEnabled(next);
+	};
+
+	return (
+		<label className="mt-2 flex items-center gap-2 text-2xs text-muted-foreground">
+			<input
+				type="checkbox"
+				checked={enabled}
+				onChange={toggle}
+				className="rounded border-border"
+			/>
+			本会话都允许（自动记住后续提取的内容）
+		</label>
+	);
+}
 
 interface InteractionCardProps {
 	request: UiRequest;
@@ -162,6 +197,7 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 							确认
 						</button>
 					</div>
+					{isMemoryApproval(request.requestId) && <SessionOverrideToggle />}
 				</div>
 			)}
 

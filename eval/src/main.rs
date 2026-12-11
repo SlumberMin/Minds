@@ -9,14 +9,16 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize)]
 struct Task {
     id: String,
+    #[allow(dead_code)]
     kind: String,
+    #[allow(dead_code)]
     prompt: String,
     #[serde(default)]
     files: HashMap<String, String>,
@@ -77,12 +79,11 @@ fn main() {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                if let Ok(task) = serde_json::from_str::<Task>(&text) {
-                    if filter.is_empty() || filter.contains(&task.id) {
-                        tasks.push(task);
-                    }
-                }
+            if let Ok(text) = std::fs::read_to_string(&path)
+                && let Ok(task) = serde_json::from_str::<Task>(&text)
+                && (filter.is_empty() || filter.contains(&task.id))
+            {
+                tasks.push(task);
             }
         }
     }

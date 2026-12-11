@@ -92,3 +92,11 @@ export async function upsertMemory(
 		}),
 	);
 }
+
+export async function memorySessionOverrideEnabled(): Promise<boolean> {
+	return invoke<boolean>("memory_session_override_enabled");
+}
+
+export async function memorySetSessionOverride(enabled: boolean): Promise<void> {
+	await invoke("memory_set_session_override", { enabled });
+}
