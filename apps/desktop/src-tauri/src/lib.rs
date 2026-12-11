@@ -19,6 +19,7 @@ mod native_glass;
 mod session;
 mod session_watcher;
 mod settings;
+mod tool_approval;
 mod tool_system;
 mod trace_observer;
 mod warm_runtime;
@@ -160,6 +161,20 @@ pub fn run() {
             {
                 state.gateway.0.set_audit_path(directory.join("audit.db"));
             }
+            // `Ask` decisions on agent tool calls become approval cards (S4).
+            let approver = tool_approval::HostToolApprover::new(
+                app.state::<session::SessionManager>().inner().clone(),
+            );
+            if let Ok(state) = app
+                .state::<std::sync::Mutex<tool_system::MtsState>>()
+                .lock()
+            {
+                state
+                    .gateway
+                    .0
+                    .set_approver(std::sync::Arc::new(approver.clone()));
+            }
+            app.manage(approver);
             let gateway = app
                 .state::<std::sync::Mutex<tool_system::MtsState>>()
                 .lock()

@@ -232,6 +232,8 @@ enum Control {
     Ack(u64),
     /// A host question to answer through the adapter's query channel.
     Query(QueryJob),
+    /// A host-made event (a tool approval card) joining the runtime's stream.
+    Inject(Box<RuntimeEvent>),
     Stop(ShutdownMode),
 }
 
@@ -409,6 +411,12 @@ impl SessionManager {
             .map_err(|error| SessionError::Runtime(error.to_string()))
     }
 
+    /// Put a host-made event into the session's stream, in order with the
+    /// runtime's own, so it is batched, recorded and replayed like them.
+    pub fn inject(&self, session_id: &str, event: RuntimeEvent) -> Result<(), SessionError> {
+        self.send_control(session_id, Control::Inject(Box::new(event)))
+    }
+
     pub fn ack(&self, session_id: &str, seq: u64) -> Result<(), SessionError> {
         self.send_control(session_id, Control::Ack(seq))
     }
@@ -499,6 +507,7 @@ fn pump_loop(
                     let _ = adapter.submit(command);
                 }
                 Control::Ack(seq) => pump.ack(seq),
+                Control::Inject(event) => pump.push(*event),
                 Control::Query(job) => {
                     let _ = job.1.send(adapter.query(job.0));
                 }

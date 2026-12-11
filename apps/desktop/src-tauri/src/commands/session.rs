@@ -169,6 +169,16 @@ pub fn submit_command(
             crate::approval::snapshot_before_write(&app, &workspaces, &request);
         }
     }
+    // A tool approval card is the host's own (S4): its answer, reviewed above
+    // like any other, wakes the waiting tool call and never reaches the runtime.
+    if let HostCommand::AnswerUi { answer } = &command
+        && crate::tool_approval::HostToolApprover::owns(answer.request_id())
+    {
+        use tauri::Manager;
+        app.state::<crate::tool_approval::HostToolApprover>()
+            .resolve(answer);
+        return Ok(());
+    }
     sessions
         .submit(&session_id, command)
         .map_err(RpcError::from)

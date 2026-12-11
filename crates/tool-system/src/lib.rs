@@ -52,7 +52,10 @@ pub use audit::{AuditEntry, AuditEntryRef, AuditLog, AuditStatus, hash_args};
 pub use docs::{generate_docs, generate_toc, generate_tool_doc};
 pub use executor::{CancellationToken, ExecutionContext, NativeExecutor, ToolError, ToolExecutor};
 pub use export::{ToolBundle, export_tools, generate_share_link};
-pub use gateway::{CallContext, GatewayOutcome, Origin, SharedGateway, ToolGateway};
+pub use gateway::{
+    APPROVAL_TIMEOUT, ApprovalAnswer, ApprovalAsk, CallContext, GatewayOutcome, Origin,
+    SharedGateway, ToolApprover, ToolGateway,
+};
 pub use health::{
     HealthCheckConfig, HealthCheckResult, HealthMonitor, HealthStatus, HealthSummary,
 };
@@ -63,7 +66,7 @@ pub use manifest::{
 pub use mcp::{McpClient, McpExecutor, McpToolDefinition, MockMcpClient, StdioMcpClient};
 pub use pack::{PackError, PackInfo, PackManager, PackStatus};
 pub use permission::{
-    PermissionDecision, PolicyMode, RuleDecision, ToolPermissionManager, ToolRule,
+    PathArgRule, PermissionDecision, PolicyMode, RuleDecision, ToolPermissionManager, ToolRule,
 };
 pub use pipeline::{
     Pipeline, PipelineContext, PipelineExecutor, PipelineInput, PipelineResult, PipelineStage,

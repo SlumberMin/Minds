@@ -68,6 +68,39 @@ pub enum GatewayOutcome {
     Denied { reason: String },
 }
 
+/// A call the rules say needs the user's confirmation (S4).
+#[derive(Debug, Clone)]
+pub struct ApprovalAsk {
+    pub session_id: String,
+    pub tool_id: String,
+    pub tool_name: String,
+    pub reason: String,
+    /// Paths named in the arguments, with `true` for a write.
+    pub paths: Vec<(String, bool)>,
+}
+
+/// The user's answer, or the lack of one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApprovalAnswer {
+    Approved,
+    Denied {
+        reason: String,
+    },
+    /// Nobody answered in time; treated as a denial.
+    TimedOut,
+}
+
+/// Puts an [`ApprovalAsk`] in front of the user and blocks until answered.
+///
+/// HostTool callbacks are synchronous, so the gateway cannot suspend them;
+/// it blocks the callback thread instead, bounded by `timeout`.
+pub trait ToolApprover: Send + Sync {
+    fn ask(&self, ask: &ApprovalAsk, timeout: Duration) -> ApprovalAnswer;
+}
+
+/// How long an approval card may stay unanswered before it counts as a no.
+pub const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// A handle on the one gateway, comparable by identity so launch descriptions
 /// that carry it can still derive `PartialEq`.
 #[derive(Clone)]
@@ -95,6 +128,7 @@ pub struct ToolGateway {
     /// Where every call is recorded (S3); `None` until the host knows its
     /// data directory, in which case calls run unrecorded.
     audit_path: RwLock<Option<PathBuf>>,
+    approver: RwLock<Option<Arc<dyn ToolApprover>>>,
 }
 
 impl ToolGateway {
@@ -108,6 +142,14 @@ impl ToolGateway {
             executor,
             permissions: Arc::new(RwLock::new(permissions)),
             audit_path: RwLock::new(None),
+            approver: RwLock::new(None),
+        }
+    }
+
+    /// Route `Ask` decisions for agent calls to the host's approval cards.
+    pub fn set_approver(&self, approver: Arc<dyn ToolApprover>) {
+        if let Ok(mut slot) = self.approver.write() {
+            *slot = Some(approver);
         }
     }
 
@@ -204,9 +246,9 @@ impl ToolGateway {
         match self.check(&tool, &args)? {
             PermissionDecision::Allow => {}
             PermissionDecision::Ask { reason } => {
-                return Ok(GatewayOutcome::Denied {
-                    reason: format!("confirmation required: {reason}"),
-                });
+                if let Some(denied) = self.confirm(&tool, &args, ctx, reason) {
+                    return Ok(denied);
+                }
             }
             PermissionDecision::Deny { reason } => {
                 return Ok(GatewayOutcome::Denied { reason });
@@ -219,6 +261,47 @@ impl ToolGateway {
         self.executor
             .execute(&tool, args, &exec_ctx)
             .map(GatewayOutcome::Completed)
+    }
+}
+
+impl ToolGateway {
+    /// `None` when the user approved; otherwise the denial to return.
+    ///
+    /// Only agent calls have a session with an approval card. A manual call
+    /// that needs confirmation is refused with the reason, so the tools page
+    /// never runs it unconfirmed.
+    fn confirm(
+        &self,
+        tool: &ToolManifest,
+        args: &Value,
+        ctx: &CallContext,
+        reason: String,
+    ) -> Option<GatewayOutcome> {
+        let approver = self.approver.read().ok().and_then(|a| a.clone());
+        let (Origin::Agent, Some(approver)) = (ctx.origin, approver) else {
+            return Some(GatewayOutcome::Denied {
+                reason: format!("confirmation required: {reason}"),
+            });
+        };
+        let ask = ApprovalAsk {
+            session_id: ctx.session_id.clone(),
+            tool_id: tool.id.clone(),
+            tool_name: tool.name.clone(),
+            reason,
+            paths: crate::permission::path_args(args)
+                .into_iter()
+                .map(|p| (p, !tool.is_read_only()))
+                .collect(),
+        };
+        match approver.ask(&ask, APPROVAL_TIMEOUT) {
+            ApprovalAnswer::Approved => None,
+            ApprovalAnswer::Denied { reason } => Some(GatewayOutcome::Denied {
+                reason: format!("user denied: {reason}"),
+            }),
+            ApprovalAnswer::TimedOut => Some(GatewayOutcome::Denied {
+                reason: "approval timed out; treated as denied".into(),
+            }),
+        }
     }
 }
 
@@ -363,6 +446,70 @@ mod tests {
         assert!(
             rows.iter()
                 .any(|r| r.session_id == "m" && r.status == AuditStatus::Denied)
+        );
+    }
+
+    struct Fixed(ApprovalAnswer, Arc<AtomicUsize>);
+    impl ToolApprover for Fixed {
+        fn ask(&self, _ask: &ApprovalAsk, _timeout: Duration) -> ApprovalAnswer {
+            self.1.fetch_add(1, Ordering::SeqCst);
+            self.0.clone()
+        }
+    }
+
+    fn ask_gateway(answer: ApprovalAnswer) -> (ToolGateway, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let asked = Arc::new(AtomicUsize::new(0));
+        let gateway = counting_gateway(Arc::clone(&calls));
+        gateway.permissions().write().unwrap().add_rule(ToolRule {
+            pattern: "count".into(),
+            decision: RuleDecision::Ask,
+            reason: None,
+        });
+        gateway.set_approver(Arc::new(Fixed(answer, Arc::clone(&asked))));
+        (gateway, calls, asked)
+    }
+
+    #[test]
+    fn an_ask_goes_to_the_approver_and_runs_when_approved() {
+        let (gateway, calls, asked) = ask_gateway(ApprovalAnswer::Approved);
+        let outcome = gateway
+            .invoke("count", json!({}), &CallContext::agent("s"))
+            .unwrap();
+        assert!(matches!(outcome, GatewayOutcome::Completed(_)));
+        assert_eq!(
+            (asked.load(Ordering::SeqCst), calls.load(Ordering::SeqCst)),
+            (1, 1)
+        );
+    }
+
+    #[test]
+    fn a_denied_or_unanswered_ask_does_not_run() {
+        for answer in [
+            ApprovalAnswer::Denied {
+                reason: "no".into(),
+            },
+            ApprovalAnswer::TimedOut,
+        ] {
+            let (gateway, calls, _) = ask_gateway(answer);
+            let outcome = gateway
+                .invoke("count", json!({}), &CallContext::agent("s"))
+                .unwrap();
+            assert!(matches!(outcome, GatewayOutcome::Denied { .. }));
+            assert_eq!(calls.load(Ordering::SeqCst), 0);
+        }
+    }
+
+    #[test]
+    fn a_manual_ask_is_refused_without_a_card() {
+        let (gateway, calls, asked) = ask_gateway(ApprovalAnswer::Approved);
+        let outcome = gateway
+            .invoke("count", json!({}), &CallContext::manual("m"))
+            .unwrap();
+        assert!(matches!(outcome, GatewayOutcome::Denied { .. }));
+        assert_eq!(
+            (asked.load(Ordering::SeqCst), calls.load(Ordering::SeqCst)),
+            (0, 0)
         );
     }
 
