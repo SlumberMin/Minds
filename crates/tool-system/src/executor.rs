@@ -207,7 +207,37 @@ impl ToolExecutor for NativeExecutor {
             rec.begin_tool_span(None, &call_id, &tool.id, Some(&args));
         }
 
-        let result = function(args, ctx);
+        // Real timeout (S5): run on a worker thread and stop waiting at the
+        // deadline. A Rust thread cannot be killed, so a timed-out function
+        // keeps running detached; its cancel token is set so well-behaved
+        // functions stop, and its late result is discarded.
+        let function = Arc::clone(function);
+        let worker_ctx = ExecutionContext {
+            session_id: ctx.session_id.clone(),
+            workspace: ctx.workspace.clone(),
+            timeout: ctx.timeout,
+            cancel: ctx.cancel.clone(),
+            trace_recorder: ctx.trace_recorder.clone(),
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name(format!("tool-{}", tool.id))
+            .spawn(move || {
+                let _ = tx.send(function(args, &worker_ctx));
+            });
+        let result = match spawned {
+            Err(e) => Err(ToolError::Executor(format!("spawn tool thread: {e}"))),
+            Ok(_) => match rx.recv_timeout(ctx.timeout) {
+                Ok(result) => result,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    ctx.cancel.cancel();
+                    Err(ToolError::TimedOut(ctx.timeout.as_millis() as u64))
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    Err(ToolError::Executor("tool function panicked".into()))
+                }
+            },
+        };
 
         // Adjust duration and record trace
         match result {
@@ -311,6 +341,22 @@ mod tests {
 
         let result = executor.execute(&tool, json!({}), &ctx).unwrap();
         assert_eq!(result.status, crate::result::ToolStatus::Cancelled);
+    }
+
+    #[test]
+    fn a_slow_native_function_times_out() {
+        let mut executor = NativeExecutor::new();
+        executor.register("slow", |_args, _ctx| {
+            std::thread::sleep(Duration::from_secs(5));
+            Ok(ToolResult::text("late", 0))
+        });
+        let tool = make_native_tool("slow", "slow");
+        let ctx = ExecutionContext::new("t".into()).with_timeout(Duration::from_millis(100));
+        let start = Instant::now();
+        let result = executor.execute(&tool, json!({}), &ctx).unwrap();
+        assert_eq!(result.status, crate::result::ToolStatus::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(ctx.cancel.is_cancelled());
     }
 
     #[test]

@@ -4,8 +4,9 @@
 //! as JSON on stdin and return results as JSON on stdout. This allows extending
 //! MTS with quick scripts without recompiling the host.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -36,7 +37,8 @@ impl ScriptExecutor {
         runtime: ScriptRuntime,
         entry: &str,
         args: &Value,
-        _ctx: &ExecutionContext,
+        ctx: &ExecutionContext,
+        max_output: usize,
     ) -> Result<ToolResult, ToolError> {
         let (program, script_args) = match runtime {
             ScriptRuntime::PowerShell => {
@@ -82,15 +84,44 @@ impl ScriptExecutor {
             .spawn()
             .map_err(|e| ToolError::Executor(format!("failed to spawn {program}: {e}")))?;
 
-        // Write arguments to stdin
+        // Write arguments to stdin, then close it so the script sees EOF.
         if let Some(mut stdin) = child.stdin.take() {
             let args_json = serde_json::to_string(args).unwrap_or_default();
             let _ = stdin.write_all(args_json.as_bytes());
         }
 
-        let output = child
-            .wait_with_output()
-            .map_err(|e| ToolError::Executor(format!("failed to wait for {program}: {e}")))?;
+        // Drain both pipes on their own threads so a chatty script cannot
+        // block on a full pipe while we wait for the deadline.
+        let out_reader = spawn_reader(child.stdout.take(), max_output);
+        let err_reader = spawn_reader(child.stderr.take(), max_output);
+
+        // Real timeout (S5): poll until the deadline, then kill and reap.
+        let deadline = Instant::now() + ctx.timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() >= deadline || ctx.cancel.is_cancelled() => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    if ctx.cancel.is_cancelled() {
+                        return Err(ToolError::Cancelled);
+                    }
+                    return Err(ToolError::TimedOut(ctx.timeout.as_millis() as u64));
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+                Err(e) => {
+                    let _ = child.kill();
+                    return Err(ToolError::Executor(format!(
+                        "failed to wait for {program}: {e}"
+                    )));
+                }
+            }
+        };
+        let output = std::process::Output {
+            status,
+            stdout: out_reader.join().unwrap_or_default(),
+            stderr: err_reader.join().unwrap_or_default(),
+        };
 
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
@@ -132,7 +163,7 @@ impl ToolExecutor for ScriptExecutor {
     ) -> Result<ToolResult, ToolError> {
         match &tool.executor {
             crate::manifest::ExecutorRef::Script { runtime, entry } => {
-                Self::run_script(*runtime, entry, &args, ctx)
+                Self::run_script(*runtime, entry, &args, ctx, tool.execution.max_output_bytes)
             }
             _ => Err(ToolError::Executor(format!(
                 "tool {} is not a script tool",
@@ -144,6 +175,32 @@ impl ToolExecutor for ScriptExecutor {
     fn name(&self) -> &str {
         "script"
     }
+}
+
+/// Read a pipe to the end, keeping at most `limit` bytes (S5 truncation).
+/// The rest is still drained so the child never blocks on a full pipe.
+fn spawn_reader<R: Read + Send + 'static>(
+    pipe: Option<R>,
+    limit: usize,
+) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut kept = Vec::new();
+        let Some(mut pipe) = pipe else { return kept };
+        let mut buf = [0u8; 8192];
+        let mut truncated = false;
+        while let Ok(n) = pipe.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            let room = limit.saturating_sub(kept.len());
+            kept.extend_from_slice(&buf[..n.min(room)]);
+            truncated |= n > room;
+        }
+        if truncated {
+            kept.extend_from_slice(b"\n[output truncated]");
+        }
+        kept
+    })
 }
 
 /// Expected output format from scripts.
@@ -159,6 +216,47 @@ mod tests {
     use super::*;
     use crate::manifest::{ExecutionPolicy, ExecutorRef, Platform, ToolAnnotations, ToolCategory};
     use serde_json::json;
+
+    /// Fault injection (S5): a script that sleeps far past its timeout is
+    /// killed and reaped, and the call reports TimedOut promptly.
+    #[cfg(windows)]
+    #[test]
+    fn a_long_sleep_is_killed_at_the_timeout() {
+        let tool = ToolManifest {
+            id: "sleepy".into(),
+            name: "sleepy".into(),
+            description: "sleeps".into(),
+            version: "0.1.0".into(),
+            category: ToolCategory::Developer,
+            pack_id: None,
+            input_schema: json!({"type": "object"}),
+            output_schema: None,
+            executor: ExecutorRef::Script {
+                runtime: ScriptRuntime::PowerShell,
+                entry: "Start-Sleep -Seconds 999".into(),
+            },
+            platform: vec![Platform::Windows],
+            dependencies: vec![],
+            annotations: ToolAnnotations::default(),
+            execution: ExecutionPolicy::default(),
+        };
+        let ctx = ExecutionContext::new("t".into()).with_timeout(Duration::from_secs(2));
+        let start = Instant::now();
+        let result = ScriptExecutor::new().execute(&tool, json!({}), &ctx);
+        assert!(
+            matches!(result, Err(ToolError::TimedOut(2000))),
+            "{result:?}"
+        );
+        assert!(start.elapsed() < Duration::from_secs(20));
+    }
+
+    #[test]
+    fn a_reader_truncates_past_the_limit() {
+        let data: &[u8] = &[b'x'; 100];
+        let kept = spawn_reader(Some(data), 10).join().unwrap();
+        assert!(kept.starts_with(&[b'x'; 10]));
+        assert!(kept.ends_with(b"[output truncated]"));
+    }
 
     #[test]
     fn script_executor_name() {
