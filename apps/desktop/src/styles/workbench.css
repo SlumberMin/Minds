@@ -472,3 +472,122 @@ body,
 		animation: none;
 	}
 }
+
+/* Header status pill: neutral at rest, tinted while the agent runs. */
+.workbench-status {
+	padding: 3px 9px;
+	border-radius: 999px;
+	background: color-mix(in oklab, var(--muted-foreground) 10%, transparent);
+	transition:
+		background-color var(--motion-fast) var(--ease-standard),
+		color var(--motion-fast) var(--ease-standard);
+}
+.workbench-status[data-live="true"] {
+	background: var(--tint-soft);
+	color: var(--tint);
+}
+.workbench-status[data-live="true"]::before {
+	animation: minds-dot 900ms var(--ease-standard) infinite;
+}
+
+/* Session rows: hover surface, tinted active row with a leading bar,
+   actions revealed on hover or keyboard focus. */
+.session-row {
+	position: relative;
+	transition:
+		background-color var(--motion-fast) var(--ease-standard),
+		color var(--motion-fast) var(--ease-standard);
+}
+.session-row:hover {
+	background: var(--sidebar-accent);
+}
+.session-row[data-active="true"] {
+	background: var(--tint-soft);
+}
+.session-row[data-active="true"]::before {
+	content: "";
+	position: absolute;
+	inset-block: 8px;
+	inset-inline-start: 0;
+	width: 3px;
+	border-radius: 999px;
+	background: var(--tint);
+}
+.session-row:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+.session-row-actions {
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--motion-fast) var(--ease-standard);
+}
+.group:is(:hover, :focus-within) > .session-row-actions {
+	opacity: 1;
+	pointer-events: auto;
+}
+.group:is(:hover, :focus-within) .session-row-time {
+	visibility: hidden;
+}
+.session-row-live {
+	color: var(--tint);
+}
+.session-row-live::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 999px;
+	background: currentColor;
+	animation: minds-dot 900ms var(--ease-standard) infinite;
+}
+
+/* Command palette: tinted selection, tint match highlight, kbd chips. */
+.palette-row {
+	color: var(--foreground);
+	cursor: pointer;
+	transition: background-color var(--motion-instant) var(--ease-standard);
+}
+.palette-row:hover {
+	background: var(--accent);
+}
+.palette-row-selected,
+.palette-row-selected:hover {
+	background: var(--tint-soft);
+}
+.palette-match {
+	background: transparent;
+	color: var(--tint);
+	font-weight: 600;
+}
+.palette-kbd {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 18px;
+	height: 18px;
+	padding-inline: 5px;
+	border: 1px solid var(--border);
+	border-bottom-width: 2px;
+	border-radius: var(--radius-sm);
+	background: color-mix(in oklab, var(--background) 70%, transparent);
+	color: var(--muted-foreground);
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 10px;
+	line-height: 1;
+}
+.palette-panel {
+	box-shadow: 0 24px 60px var(--glass-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.workbench-status,
+	.session-row,
+	.session-row-actions,
+	.palette-row {
+		transition: none;
+	}
+	.workbench-status[data-live="true"]::before,
+	.session-row-live::before {
+		animation: none;
+	}
+}

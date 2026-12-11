@@ -3,6 +3,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { deleteSession, renameSession, type SessionSummaryDto } from "../../../bridge";
 import { useContextMenu } from "../../../components/context-menu";
 import { cwdLabel, formatSessionTime } from "../model/session-list-store";
+import { relativeTime } from "./relative-time";
 
 interface SessionRowProps {
 	session: SessionSummaryDto;
@@ -157,11 +158,9 @@ export function SessionRow({
 			<button
 				type="button"
 				aria-current={active ? "true" : undefined}
-				className={
-					active
-						? "minds-pressable w-full rounded-md border border-border bg-accent px-2 py-1.5 text-left"
-						: "minds-pressable w-full rounded-md px-2 py-1.5 text-left hover:bg-accent"
-				}
+				title={session.title}
+				data-active={active ? "true" : undefined}
+				className="session-row minds-pressable w-full rounded-lg px-2.5 py-2 text-left"
 				onClick={onOpen}
 				onContextMenu={(event) =>
 					menu.openAt(event, [
@@ -172,8 +171,19 @@ export function SessionRow({
 					])
 				}
 			>
-				<span className="flex items-baseline gap-1.5 pr-12">
-					<span className="truncate text-xs">{session.title}</span>
+				<span className="flex items-baseline gap-1.5">
+					<span
+						className={`min-w-0 flex-1 truncate text-xs ${active ? "font-medium text-foreground" : ""}`}
+					>
+						{session.title}
+					</span>
+					<time
+						dateTime={session.timestamp}
+						title={formatSessionTime(session.timestamp)}
+						className="session-row-time shrink-0 text-2xs text-muted-foreground tabular-nums"
+					>
+						{relativeTime(session.timestamp) ?? formatSessionTime(session.timestamp)}
+					</time>
 					{session.degraded && (
 						<span
 							className="shrink-0 text-2xs text-destructive"
@@ -184,21 +194,25 @@ export function SessionRow({
 					)}
 				</span>
 				<span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
-					<span className="truncate font-mono">{cwdLabel(session.cwd)}</span>
+					<span className="min-w-0 truncate font-mono" title={session.cwd}>
+						{cwdLabel(session.cwd)}
+					</span>
 					<span aria-hidden="true">·</span>
-					<span className="shrink-0">{session.entryCount} 条对话</span>
-					<span aria-hidden="true">·</span>
-					<span className="shrink-0">{formatSessionTime(session.timestamp)}</span>
+					<span className="shrink-0 tabular-nums">{session.entryCount} 条</span>
 				</span>
-				{liveLabel && <span className="mt-0.5 block text-2xs text-foreground">{liveLabel}</span>}
+				{liveLabel && (
+					<span className="session-row-live mt-1 inline-flex items-center gap-1.5 text-2xs">
+						{liveLabel}
+					</span>
+				)}
 			</button>
 
-			<div className="absolute top-1 right-1 hidden gap-0.5 group-hover:flex group-focus-within:flex">
+			<div className="session-row-actions absolute top-1.5 right-1.5 flex gap-0.5">
 				<button
 					type="button"
 					aria-label={`重命名「${session.title}」`}
 					title="重命名"
-					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground shadow-sm hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={startRename}
 				>
 					<Pencil size={13} strokeWidth={1.5} aria-hidden="true" />
@@ -207,7 +221,7 @@ export function SessionRow({
 					type="button"
 					aria-label={`查看「${session.title}」的分支`}
 					title="查看分支"
-					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground shadow-sm hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={onShowBranches}
 				>
 					<GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
@@ -216,7 +230,7 @@ export function SessionRow({
 					type="button"
 					aria-label={confirmDelete ? `确认删除「${session.title}」` : `删除「${session.title}」`}
 					title={confirmDelete ? "再次点击确认删除" : "删除"}
-					className={`minds-pressable flex size-6 items-center justify-center rounded-md bg-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${confirmDelete ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-destructive"}`}
+					className={`minds-pressable flex size-6 items-center justify-center rounded-md bg-background shadow-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${confirmDelete ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-destructive"}`}
 					onClick={() => void handleDelete()}
 				>
 					<Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />

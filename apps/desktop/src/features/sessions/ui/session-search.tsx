@@ -60,7 +60,7 @@ export function SessionSearch({ onOpen, onQueryChange }: SessionSearchProps) {
 					value={needle}
 					placeholder="搜索所有会话…"
 					aria-label="搜索所有会话"
-					className="h-6 w-full rounded-md border border-border bg-transparent px-2 text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					className="minds-field h-7 w-full rounded-full border border-border bg-background/60 px-3 text-2xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
 					onChange={(event) => setNeedle(event.target.value)}
 				/>
 			</div>
@@ -74,12 +74,12 @@ export function SessionSearch({ onOpen, onQueryChange }: SessionSearchProps) {
 					) : hits.length === 0 ? (
 						<p className="px-3 py-2 text-2xs text-muted-foreground">没有找到。</p>
 					) : (
-						<ul className="space-y-0.5">
+						<ul className="minds-stagger flex flex-col gap-0.5">
 							{hits.map((hit) => (
-								<li key={`${hit.sessionId}:${hit.entryId}`}>
+								<li key={`${hit.sessionId}:${hit.entryId}`} className="minds-enter">
 									<button
 										type="button"
-										className="w-full px-3 py-1 text-left hover:bg-accent"
+										className="minds-pressable mx-1.5 w-[calc(100%-12px)] rounded-lg px-2.5 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 										onClick={() => onOpen(hit.sessionId)}
 									>
 										<span className="flex items-baseline gap-2 text-2xs text-muted-foreground">

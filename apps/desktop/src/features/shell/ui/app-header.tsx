@@ -85,7 +85,7 @@ export function AppHeader({
 			</div>
 			<div className="workbench-tools">
 				{sessionId && (
-					<span className="workbench-status" role="status">
+					<span className="workbench-status" role="status" data-live={live ? "true" : undefined}>
 						{STATUS[phase]}
 					</span>
 				)}

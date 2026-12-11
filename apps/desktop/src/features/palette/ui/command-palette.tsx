@@ -1,3 +1,4 @@
+import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useModelsStore } from "../../conversation/model/models-store";
 import { useSessionListStore } from "../../sessions/model/session-list-store";
@@ -6,6 +7,7 @@ import { useWorkspaceStore } from "../../workspace/model/workspace-store";
 import { commands, commandVersion, subscribeCommands } from "../model/command-registry";
 import { rankCommands } from "../model/fuzzy";
 import { recentCommandIds } from "../model/recency";
+import { highlightParts, sectionsOf } from "./palette-sections";
 
 interface CommandPaletteProps {
 	open: boolean;
@@ -42,15 +44,26 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 	const tools = useToolsStore((state) => state.tools);
 	// The version is read here so the memo recomputes; the linter cannot see
 	// that the registry is external mutable state.
-	const ranked = useMemo(() => {
+	const { sections, ranked } = useMemo(() => {
 		void registryVersion;
 		void sessions;
 		void models;
 		void workspaces;
 		void tools;
 		void open;
-		return rankCommands(commands.all(), query, recentCommandIds());
+		const recent = recentCommandIds();
+		const grouped = sectionsOf(rankCommands(commands.all(), query, recent), query, recent);
+		// The keyboard walks the list in on-screen order, section by section.
+		return { sections: grouped, ranked: grouped.flatMap((section) => section.items) };
 	}, [query, registryVersion, sessions, models, workspaces, tools, open]);
+	const indexOf = new Map(ranked.map((command, index) => [command.id, index]));
+
+	// Keep the selected row in view as the arrow keys move past the edge.
+	const selectedId = ranked[selected]?.id;
+	useEffect(() => {
+		if (!selectedId) return;
+		document.getElementById(`command-${selectedId}`)?.scrollIntoView({ block: "nearest" });
+	}, [selectedId]);
 
 	// Reset whenever the panel opens, and remember where focus came from.
 	useEffect(() => {
@@ -150,9 +163,15 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 				role="dialog"
 				aria-modal="true"
 				aria-label="命令面板"
-				className="minds-modal-in-emphasized glass-modal relative w-full max-w-lg overflow-hidden rounded-xl border border-border"
+				className="minds-modal-in-emphasized glass-modal palette-panel relative w-full max-w-xl overflow-hidden rounded-2xl border border-border"
 				onKeyDown={onKeyDown}
 			>
+				<Search
+					size={16}
+					strokeWidth={1.65}
+					aria-hidden="true"
+					className="pointer-events-none absolute top-3.5 left-4 text-muted-foreground"
+				/>
 				<input
 					ref={inputRef}
 					type="text"
@@ -161,7 +180,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 					aria-label="搜索命令"
 					aria-controls="command-list"
 					aria-activedescendant={ranked[selected] ? `command-${ranked[selected].id}` : undefined}
-					className="w-full border-b border-border bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted-foreground"
+					className="h-11 w-full border-b border-border bg-transparent pr-4 pl-11 text-sm outline-none placeholder:text-muted-foreground"
 					onChange={(event) => {
 						setQuery(event.target.value);
 						setSelected(0);
@@ -169,46 +188,89 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 				/>
 
 				{ranked.length === 0 ? (
-					<p className="px-4 py-6 text-center text-2xs text-muted-foreground">没有匹配的命令。</p>
+					<div className="minds-enter flex flex-col items-center gap-1 px-4 py-8 text-center">
+						<p className="text-xs text-foreground">没有匹配「{query.trim()}」的命令</p>
+						<p className="text-2xs text-muted-foreground">
+							换个关键词，或用拼音首字母试试，例如 xjhh。
+						</p>
+					</div>
 				) : (
-					<div id="command-list" role="listbox" className="max-h-[46vh] overflow-y-auto py-1">
-						{ranked.map((command, index) => (
-							<div key={command.id}>
-								<button
-									id={`command-${command.id}`}
-									type="button"
-									role="option"
-									aria-selected={index === selected}
-									aria-disabled={command.disabled === null ? undefined : true}
-									className={rowClass(index === selected, command.disabled !== null)}
-									onMouseEnter={() => setSelected(index)}
-									onClick={() => {
-										if (command.disabled === null) run(command.id);
-									}}
+					<div
+						id="command-list"
+						role="listbox"
+						aria-label="命令"
+						className="max-h-[46vh] overflow-y-auto p-1.5"
+					>
+						{sections.map((section) => (
+							// biome-ignore lint/a11y/useSemanticElements: listbox option groups must be role="group"; <fieldset> is a form control, not a listbox child
+							<div key={section.key} role="group" aria-labelledby={`palette-${section.key}`}>
+								<div
+									id={`palette-${section.key}`}
+									className="px-2.5 pt-2 pb-1 text-2xs font-medium tracking-wide text-muted-foreground"
 								>
-									<span className="min-w-0 flex-1 truncate text-sm">{command.title}</span>
-									<span className="shrink-0 text-2xs text-muted-foreground">{command.group}</span>
-									{command.disabled !== null ? (
-										<span className="shrink-0 text-2xs text-muted-foreground">
-											{command.disabled}
-										</span>
-									) : (
-										command.shortcut && (
-											<kbd className="shrink-0 rounded border border-border px-1.5 py-0.5 font-mono text-2xs text-muted-foreground">
-												{command.shortcut}
-											</kbd>
-										)
-									)}
-								</button>
+									{section.label}
+								</div>
+								{section.items.map((command) => {
+									const index = indexOf.get(command.id) ?? 0;
+									return (
+										<button
+											key={command.id}
+											id={`command-${command.id}`}
+											type="button"
+											role="option"
+											aria-selected={index === selected}
+											aria-disabled={command.disabled === null ? undefined : true}
+											className={rowClass(index === selected, command.disabled !== null)}
+											onMouseEnter={() => setSelected(index)}
+											onClick={() => {
+												if (command.disabled === null) run(command.id);
+											}}
+										>
+											<span className="min-w-0 flex-1 truncate text-sm" title={command.title}>
+												{highlightParts(command.title, query).map((part) =>
+													part.match ? (
+														<mark key={part.key} className="palette-match">
+															{part.text}
+														</mark>
+													) : (
+														<span key={part.key}>{part.text}</span>
+													),
+												)}
+											</span>
+											{command.disabled !== null ? (
+												<span className="max-w-[45%] shrink-0 truncate text-2xs text-muted-foreground">
+													{command.disabled}
+												</span>
+											) : (
+												command.shortcut && (
+													<kbd className="palette-kbd shrink-0">{command.shortcut}</kbd>
+												)
+											)}
+										</button>
+									);
+								})}
 							</div>
 						))}
 					</div>
 				)}
 
-				<div className="flex items-center gap-3 border-t border-border px-4 py-1.5 text-2xs text-muted-foreground">
-					<span>↑↓ 选择</span>
-					<span>Enter 执行</span>
-					<span>Esc 关闭</span>
+				<div className="flex items-center gap-4 border-t border-border px-4 py-2 text-2xs text-muted-foreground">
+					<span className="inline-flex items-center gap-1">
+						<kbd className="palette-kbd">↑</kbd>
+						<kbd className="palette-kbd">↓</kbd>
+						选择
+					</span>
+					<span className="inline-flex items-center gap-1">
+						<kbd className="palette-kbd">Enter</kbd>
+						执行
+					</span>
+					<span className="inline-flex items-center gap-1">
+						<kbd className="palette-kbd">Esc</kbd>
+						关闭
+					</span>
+					<span className="ml-auto tabular-nums" aria-live="polite">
+						{ranked.length} 项
+					</span>
 				</div>
 			</div>
 		</div>
@@ -216,7 +278,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 }
 
 function rowClass(selected: boolean, disabled: boolean): string {
-	return `flex w-full items-center gap-3 px-4 py-2 text-left ${
-		selected ? "bg-accent" : "hover:bg-accent"
-	} ${disabled ? "opacity-60" : ""}`;
+	return `palette-row flex h-9 w-full items-center gap-3 rounded-lg px-2.5 text-left ${
+		selected ? "palette-row-selected" : ""
+	} ${disabled ? "cursor-not-allowed opacity-55" : ""}`;
 }

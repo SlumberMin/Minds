@@ -91,7 +91,7 @@ export function SessionList({ activeId, onOpen, onShowBranches }: SessionListPro
 				</p>
 				<button
 					type="button"
-					className="mt-1.5 rounded-md border border-border px-2 py-1 text-2xs hover:bg-accent"
+					className="minds-pressable mt-2 rounded-full border border-border px-3 py-1 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={() => void load()}
 				>
 					重试
@@ -112,7 +112,10 @@ export function SessionList({ activeId, onOpen, onShowBranches }: SessionListPro
 		<div className="flex flex-col gap-2">
 			{groups.map((group) => (
 				<section key={group.bucket} aria-label={group.label}>
-					<h3 className="px-3 py-1 text-2xs font-medium text-muted-foreground">{group.label}</h3>
+					<h3 className="sticky top-0 z-10 flex items-center gap-2 bg-sidebar/90 px-3 pt-2 pb-1 text-2xs font-semibold tracking-wide text-muted-foreground backdrop-blur-sm">
+						<span>{group.label}</span>
+						<span className="font-normal tabular-nums opacity-70">{group.sessions.length}</span>
+					</h3>
 					<ul className="minds-stagger flex flex-col gap-0.5 px-2">
 						{group.sessions.map((session, index) => (
 							<SessionRow
