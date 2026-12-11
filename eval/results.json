@@ -1,0 +1,20 @@
+[
+	{
+		"task_id": "debug-exit",
+		"passed": false,
+		"duration_ms": 1,
+		"error": "judge failed"
+	},
+	{
+		"task_id": "debug-null",
+		"passed": true,
+		"duration_ms": 1,
+		"error": null
+	},
+	{
+		"task_id": "debug-offbyone",
+		"passed": true,
+		"duration_ms": 1,
+		"error": null
+	}
+]

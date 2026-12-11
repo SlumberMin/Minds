@@ -1,0 +1,19 @@
+[package]
+name = "minds-eval-runner"
+description = "Eval baseline runner — drives OMP via RPC to execute tasks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "eval-runner"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

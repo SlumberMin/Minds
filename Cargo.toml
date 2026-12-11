@@ -27,6 +27,7 @@ members = [
 	"crates/verification",
 	"crates/workspace",
 	"crates/vendor/omp-rpc",
+	"eval",
 ]
 
 [workspace.package]
