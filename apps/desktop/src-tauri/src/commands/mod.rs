@@ -4,6 +4,7 @@
 pub mod agents;
 pub mod approval;
 pub mod checks;
+pub mod memory;
 pub mod engine;
 pub mod git;
 pub mod glass;

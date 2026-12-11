@@ -36,6 +36,7 @@ chrono = "0.4"
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }
 minds-terminal = { path = "../../../crates/terminal" }
 minds-code-intel = { path = "../../../crates/code-intel" }
+minds-memory = { path = "../../../crates/memory" }
 minds-intelligence-policy = { path = "../../../crates/intelligence-policy" }
 minds-verification = { path = "../../../crates/verification" }
 minds-workspace = { path = "../../../crates/workspace" }

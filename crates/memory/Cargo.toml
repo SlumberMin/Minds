@@ -1,0 +1,15 @@
+[package]
+name = "minds-memory"
+description = "Project-scoped memory: Markdown source of truth + SQLite FTS5 index (ADR-0024)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.34", features = ["bundled"] }
+serde = { workspace = true }
+
+[lints]
+workspace = true

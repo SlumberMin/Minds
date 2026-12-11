@@ -1,0 +1,26 @@
+# ADR-0024 记忆存储：Markdown 真相源 + SQLite FTS5
+
+状态：已接受（2026-12-11）
+
+## 背景
+
+架构方案 Q6-A：记忆需要用户可读可改，同时要能快速检索；验收 §4.13 要求按项目隔离（OWASP LLM08）、注入预算严格不超。
+
+## 决策
+
+- 新增 crate `minds-memory`：每条记忆是 `<app_data>/memory/<scope>/<id>.md`（front matter 含 id、invalid），为唯一真相源；同目录 `.index.sqlite` 的 FTS5 表由 Markdown 派生，可随时重建，检索按 BM25 排序。
+- Scope：`Global` 或 `Project(workspace_id)`，目录名经字符白名单清洗防路径穿越；检索永不跨 scope。
+- 写操作借鉴 Mem0：Add / Update / Invalidate / Noop。失效记忆保留在磁盘可审计，但不进入索引。
+- 查询文本拆成带引号的词并以 OR 连接，用户输入不会被解释成 FTS 语法。
+- 新增 crate `minds-context-compiler`：按优先级拼装 L5 层（repo-map、记忆命中等），整项保留或丢弃、不截断；输出分层 token 账，已用量永不超过预算；每层包 `<minds-context source=… trust="data">` 来源标签（OWASP LLM01）。
+- Tauri 命令：`list_memories`、`search_memories`、`upsert_memory`，scope 由宿主根据 workspace id 推导。写入只来自 UI 中的用户显式操作（S8）。
+
+## 后果
+
+- 每次检索都重建索引，数据量小时足够；条目多时改为按文件 mtime 增量同步。
+- token 估算为 chars/4 近似，偏保守。
+- context-compiler 尚未接入回合提交；自动记忆提取（SessionSettled）留待后续，并需审批。
+
+## 备选
+
+SQLite 为真相源 + 导出 Markdown：一致性更强，但用户不能直接编辑文件，不采用。

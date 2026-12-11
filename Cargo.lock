@@ -2329,6 +2329,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "minds-context-compiler"
+version = "0.1.2"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "minds-desktop"
 version = "0.1.2"
 dependencies = [
@@ -2340,6 +2347,7 @@ dependencies = [
  "minds-glass-host",
  "minds-host-tools",
  "minds-intelligence-policy",
+ "minds-memory",
  "minds-runtime",
  "minds-runtime-omp",
  "minds-runtime-synthetic",
@@ -2409,6 +2417,14 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "minds-memory"
+version = "0.1.2"
+dependencies = [
+ "rusqlite",
+ "serde",
 ]
 
 [[package]]
