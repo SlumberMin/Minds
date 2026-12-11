@@ -2424,6 +2424,7 @@ dependencies = [
 name = "minds-tool-desktop"
 version = "0.1.2"
 dependencies = [
+ "image",
  "minds-tool-system",
  "serde",
  "serde_json",

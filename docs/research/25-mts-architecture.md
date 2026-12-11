@@ -1,6 +1,6 @@
 # MTS — Minds Tool System 架构设计
 
-> 状态：P0/P1/P2 实施完成，P3+ 待实施  
+> 状态：P0/P1/P2/P3/P4+ 全部实施完成  
 > 日期：2026-12-11  
 > 依据：六位开源项目研究 + Minds 现有代码审计
 
@@ -14,7 +14,8 @@
 | P0+ | 现有 host-tools 迁移到 MTS | ✅ 完成 |
 | P1 | 首批工具（developer + desktop） | ✅ 完成 |
 | P2 | 桌面自动化（UIA） | ✅ 完成 |
-| P3 | 端到端集成验证 | 待实施 |
+| P3 | 端到端集成验证 | ✅ 完成 |
+| P4+ | 截图与输入工具 | ✅ 完成 |
 
 ### 已实现工具清单
 
@@ -32,7 +33,7 @@
 | `run_tests` | 运行测试（cargo/npm/bun/pytest） | ReadOnly |
 | `check_types` | 类型检查（cargo/tsc/mypy/pyright） | ReadOnly |
 
-**tool-desktop（Windows，11 个工具）**
+**tool-desktop（Windows，14 个工具）**
 
 | 工具 | 功能 | 权限 |
 |------|------|------|
@@ -47,6 +48,12 @@
 | `ui_click` | 点击/调用元素 | Destructive |
 | `ui_type` | 输入文本到元素 | Destructive |
 | `ui_get_value` | 获取元素值/文本 | ReadOnly |
+| `screenshot` | 截取全屏 | ReadOnly |
+| `capture_window` | 截取指定窗口 | ReadOnly |
+| `capture_region` | 截取指定区域 | ReadOnly |
+| `key_press` | 模拟按键 | Destructive |
+| `mouse_click` | 模拟鼠标点击 | Destructive |
+| `mouse_move` | 移动鼠标 | Destructive |
 
 **host-tools（跨平台，3 个工具）**
 

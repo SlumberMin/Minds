@@ -9,6 +9,10 @@ use minds_tool_system::manifest::ToolManifest;
 use minds_tool_system::registry::ToolRegistry;
 
 #[cfg(windows)]
+mod input;
+#[cfg(windows)]
+mod screenshot;
+#[cfg(windows)]
 mod system;
 #[cfg(windows)]
 mod uia;
@@ -46,6 +50,22 @@ pub fn register(registry: &mut ToolRegistry, executor: &mut NativeExecutor) {
 		executor.register("ui_click", uia::ui_click_fn);
 		executor.register("ui_type", uia::ui_type_fn);
 		executor.register("ui_get_value", uia::ui_get_value_fn);
+
+		// Screenshot tools
+		registry.register(screenshot::screenshot_manifest());
+		registry.register(screenshot::capture_window_manifest());
+		registry.register(screenshot::capture_region_manifest());
+		executor.register("screenshot", screenshot::screenshot_fn);
+		executor.register("capture_window", screenshot::capture_window_fn);
+		executor.register("capture_region", screenshot::capture_region_fn);
+
+		// Input tools
+		registry.register(input::key_press_manifest());
+		registry.register(input::mouse_click_manifest());
+		registry.register(input::mouse_move_manifest());
+		executor.register("key_press", input::key_press_fn);
+		executor.register("mouse_click", input::mouse_click_fn);
+		executor.register("mouse_move", input::mouse_move_fn);
 	}
 }
 
@@ -65,6 +85,12 @@ pub fn manifests() -> Vec<ToolManifest> {
 		tools.push(uia::ui_click_manifest());
 		tools.push(uia::ui_type_manifest());
 		tools.push(uia::ui_get_value_manifest());
+		tools.push(screenshot::screenshot_manifest());
+		tools.push(screenshot::capture_window_manifest());
+		tools.push(screenshot::capture_region_manifest());
+		tools.push(input::key_press_manifest());
+		tools.push(input::mouse_click_manifest());
+		tools.push(input::mouse_move_manifest());
 	}
 	tools
 }
