@@ -11,6 +11,7 @@ import type {
 	UiAnswer,
 } from "@minds/runtime-contract";
 import { create } from "zustand";
+import { expressionAnswered, feedExpression } from "../../expression/model/expression.store";
 import { useCapabilityStore } from "./capability-store";
 import { armConnectWatchdog, clearConnectWatchdog, phaseFromSnapshot } from "./connect-watchdog";
 import {
@@ -78,6 +79,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				? { ...next, cwd: event.session.cwd }
 				: next;
 		});
+		feedExpression(event, useConversationStore.getState().sessionId);
 	};
 
 	/** Drain a handle until it ends, is aborted, or another session takes over. */
@@ -365,6 +367,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 			// the request is still pending and the card must stay answerable.
 			await handle.submit({ kind: "answer-ui", answer });
 			set((state) => removeRequest(state, answer.requestId));
+			expressionAnswered();
 		},
 
 		close: async () => {

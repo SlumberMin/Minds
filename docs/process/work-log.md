@@ -2996,3 +2996,23 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - 原因：Snap 插件在最大化按钮上方放了一块不可见的原生窗口，只在按钮自身或 body 尺寸变化时重新测量位置。顶栏里标题、文件夹名、权限徽标、待处理数变宽时，按钮被挤动但尺寸不变，原生热区留在原地，正好盖住「写操作需审批」：悬停弹出 Win11 Snap 布局，点击同时触发最大化。
 - 修改：`WindowControls` 监听整个顶栏（所有子元素尺寸、DOM 与文字变化、字体加载完成），任何变化都让插件重新测量热区（`snapLayout.changePadding({})`）。
+
+## 2026-12-11：Agent Expression System Phase 0 研究
+
+- 研究 thinking-orbs / voiceorbs / blobstudio / APEX-UI / react-ai-avatar / rive-react 源码与许可证，结论见 `docs/design/agent-expression-research.md`。
+- blobstudio 没有许可证，只借鉴思想；APEX-UI 中的 21st.dev 组件原作者不明，排除；Rive 推迟。
+- 发现需求与 motion.md §5（粒子场、彩屑）以及 README §3/§4（紫色、发光）冲突，待 ADR-0016 决策。
+- 参考仓库曾因 cd 残留误克隆到 `apps/desktop/src/.research`，已移到根目录 `.research/aes` 并删除误放副本。
+
+## 2026-12-11：AES Phase 1 视觉原型与核心调度
+
+- ADR-0016 采纳：粒子限定在 Agent Core 画布内，个性色与状态色用 `--aes-*` token（已登记 minds.md），不用发光滤镜，Agent 无法自己声明成功。
+- 新包 `packages/expression`：协议（fact / claimed 两级可信度）、注册表、调度器（优先级、合并、冷却、回落到持续状态）、个性参数、文案池、解析器；9 个单测。
+- `features/expression`：FrameLoop（可见性停帧、DPR 上限 2、清理；4 个单测）、光球绘制器（8 种表达，切换时逐点混合）、ExpressionSurface（文案用 motion 过渡），以及开发用 Playground `/?playground=expression`。
+- 截图验收用无头 Edge 的 `--screenshot`，输出路径必须写绝对 Windows 路径；本机已有 5199 端口的 Vite，复用即可，未结束该进程。
+
+## 2026-12-11：AES 表达区分度加强与 Runtime 接入（Phase 3）
+
+- 按反馈重做四种表达的形态：问候改为粒子从四周飞聚后点头两次；思考改为扫描光带加三颗绕行的念头点；庆祝改为三连跳（挤压拉伸）、爆开回弹、旋转、四道环波和 12 颗闪星；需要关注加入表面涟漪、双脉冲环和粒子组成的「!」；错误改为摇头、收缩下垂、裂环和「×」。粒子被限制在画布 0.47 半径内（ADR-0016）。
+- `packages/expression/runtime-bridge.ts`：RuntimeEvent → 表达事实事件，持续状态只在变化时发出；工具失败不报成功；上一轮出错或工具失败、本轮干净且用过工具时触发庆祝；7 个单测。
+- 接入：会话 store 的 apply 与 answer 各调用一次（异常被吞掉，不影响事件流）；导航栏品牌图标旁新增 Dock 光球；偏好（开关 / 档位 / 个性）保存在 localStorage，读取时做边界校验。

@@ -3,14 +3,16 @@
 This repository includes third-party code and assets. Each entry records the
 upstream source, its license, and the commit or version it was taken from.
 
-| Source                                  | License    | Taken from                         | Included as                                                                                                     |
-| --------------------------------------- | ---------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `design-resources/craft/*` (0.8.0) | `docs/design/craft/*` — design craft rules, unmodified                                                          |
-| Open Design (via ZCode `design-plugin`) | Apache-2.0 | `skills/design/scripts/*` (0.8.0)  | `scripts/design-lint/*` — token lint tooling, unmodified                                                        |
-| Oh My Pi (`omp-rpc`)                    | MIT        | `sdk/rust/omp-rpc` @ `ade4d525`    | `crates/vendor/omp-rpc/` — official Rust RPC client                                                             |
-| alphamerics `liquid-glass`              | MIT        | GitHub @ `50ee08e5`                | Cargo git dependency (Windows-only) — native D3D11 glass surface                                                |
-| guanmo-ai `ui-moments`                  | MIT        | GitHub `main` (2026-12-10)         | 按钮 pill、标签切换、开关墨水扩散、纸飞机发送、长按确认、下载环、呼吸球、水波进度动效配方改写（未复制源码文件） |
-| Hyph-M `tauri-plugin-snap-layout`       | MIT        | crates.io 1.0.9                    | Cargo dependency (Windows-only) — Win11 Snap Layout on custom title bar                                         |
+| Source                                            | License    | Taken from                         | Included as                                                                                                                                                       |
+| ------------------------------------------------- | ---------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open Design (via ZCode `design-plugin`)           | Apache-2.0 | `design-resources/craft/*` (0.8.0) | `docs/design/craft/*` — design craft rules, unmodified                                                                                                            |
+| Open Design (via ZCode `design-plugin`)           | Apache-2.0 | `skills/design/scripts/*` (0.8.0)  | `scripts/design-lint/*` — token lint tooling, unmodified                                                                                                          |
+| Oh My Pi (`omp-rpc`)                              | MIT        | `sdk/rust/omp-rpc` @ `ade4d525`    | `crates/vendor/omp-rpc/` — official Rust RPC client                                                                                                               |
+| alphamerics `liquid-glass`                        | MIT        | GitHub @ `50ee08e5`                | Cargo git dependency (Windows-only) — native D3D11 glass surface                                                                                                  |
+| guanmo-ai `ui-moments`                            | MIT        | GitHub `main` (2026-12-10)         | 按钮 pill、标签切换、开关墨水扩散、纸飞机发送、长按确认、下载环、呼吸球、水波进度动效配方改写（未复制源码文件）                                                   |
+| Jakub Antalik `thinking-orbs`（Schoolees 改编版） | MIT        | GitHub @ `c5f4c35`                 | `apps/desktop/src/features/expression/ui/engine/core-shape.ts` 的 Fibonacci 球面方向与 yaw/tilt 投影、`frame-loop.ts` 的可见性/DPR/清理纪律改写（未复制源码文件） |
+| Alexis Munoz `voiceorbs`                          | MIT        | GitHub @ `8b27999`                 | 状态切换权重混合与 ref 驱动帧循环的思路改写（`agent-core.tsx`），未复制源码文件                                                                                   |
+| Hyph-M `tauri-plugin-snap-layout`                 | MIT        | crates.io 1.0.9                    | Cargo dependency (Windows-only) — Win11 Snap Layout on custom title bar                                                                                           |
 
 Rules (see `CONTRIBUTING.md`):
 

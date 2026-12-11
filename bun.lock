@@ -26,6 +26,7 @@
       "name": "@minds/desktop",
       "version": "0.1.2",
       "dependencies": {
+        "@minds/expression": "workspace:*",
         "@minds/runtime-contract": "workspace:*",
         "@minds/ui": "workspace:*",
         "@tanstack/react-virtual": "^3.14.34",
@@ -42,6 +43,13 @@
         "@types/react-dom": "19.3.0",
         "@vitejs/plugin-react": "6.3.1",
         "tailwindcss": "4.3.5",
+      },
+    },
+    "packages/expression": {
+      "name": "@minds/expression",
+      "version": "0.0.1",
+      "dependencies": {
+        "@minds/runtime-contract": "workspace:*",
       },
     },
     "packages/runtime-contract": {
@@ -117,6 +125,8 @@
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
     "@minds/desktop": ["@minds/desktop@workspace:apps/desktop"],
+
+    "@minds/expression": ["@minds/expression@workspace:packages/expression"],
 
     "@minds/runtime-contract": ["@minds/runtime-contract@workspace:packages/runtime-contract"],
 

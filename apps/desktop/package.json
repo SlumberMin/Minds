@@ -12,6 +12,7 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
+		"@minds/expression": "workspace:*",
 		"@minds/runtime-contract": "workspace:*",
 		"@minds/ui": "workspace:*",
 		"@tanstack/react-virtual": "^3.14.34",

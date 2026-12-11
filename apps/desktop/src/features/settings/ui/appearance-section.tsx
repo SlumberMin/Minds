@@ -6,6 +6,7 @@ import {
 	readAppearance,
 	writeAppearance,
 } from "../model/appearance";
+import { ExpressionSection } from "./expression-section";
 
 const STRENGTHS: { value: GlassStrength; label: string }[] = [
 	{ value: "subtle", label: "轻微" },
@@ -37,64 +38,67 @@ export function AppearanceSection() {
 		"minds-segment px-2.5 py-0.5 text-2xs hover:text-foreground disabled:opacity-40";
 
 	return (
-		<section className="border-b border-border px-4 py-4" aria-label="外观">
-			<h2 className="mb-2 text-sm font-semibold">外观</h2>
-			<div className="space-y-2">
-				<div className="flex items-center gap-2">
-					<span className="w-16 shrink-0 text-2xs text-muted-foreground">主题</span>
-					<ThemeSwitcher />
+		<>
+			<section className="border-b border-border px-4 py-4" aria-label="外观">
+				<h2 className="mb-2 text-sm font-semibold">外观</h2>
+				<div className="space-y-2">
+					<div className="flex items-center gap-2">
+						<span className="w-16 shrink-0 text-2xs text-muted-foreground">主题</span>
+						<ThemeSwitcher />
+					</div>
+					<fieldset className="flex items-center gap-2">
+						<legend className="sr-only">材质</legend>
+						<span aria-hidden="true" className="w-16 shrink-0 text-2xs text-muted-foreground">
+							材质
+						</span>
+						<div className="minds-segmented flex gap-0.5 p-0.5">
+							{(
+								[
+									{ value: "liquid", label: "液态玻璃" },
+									{ value: "classic", label: "经典纯色" },
+								] as const
+							).map((option) => (
+								<button
+									key={option.value}
+									type="button"
+									aria-pressed={prefs.glass === option.value}
+									className={buttonClass(prefs.glass === option.value)}
+									onClick={() => update({ ...prefs, glass: option.value })}
+								>
+									{option.label}
+								</button>
+							))}
+						</div>
+					</fieldset>
+					<fieldset className="flex items-center gap-2">
+						<legend className="sr-only">玻璃程度</legend>
+						<span aria-hidden="true" className="w-16 shrink-0 text-2xs text-muted-foreground">
+							玻璃程度
+						</span>
+						<div className="minds-segmented flex gap-0.5 p-0.5">
+							{STRENGTHS.map((option) => (
+								<button
+									key={option.value}
+									type="button"
+									aria-pressed={prefs.strength === option.value}
+									disabled={prefs.glass === "classic"}
+									className={buttonClass(prefs.strength === option.value)}
+									onClick={() => update({ ...prefs, strength: option.value })}
+								>
+									{option.label}
+								</button>
+							))}
+						</div>
+					</fieldset>
 				</div>
-				<fieldset className="flex items-center gap-2">
-					<legend className="sr-only">材质</legend>
-					<span aria-hidden="true" className="w-16 shrink-0 text-2xs text-muted-foreground">
-						材质
-					</span>
-					<div className="minds-segmented flex gap-0.5 p-0.5">
-						{(
-							[
-								{ value: "liquid", label: "液态玻璃" },
-								{ value: "classic", label: "经典纯色" },
-							] as const
-						).map((option) => (
-							<button
-								key={option.value}
-								type="button"
-								aria-pressed={prefs.glass === option.value}
-								className={buttonClass(prefs.glass === option.value)}
-								onClick={() => update({ ...prefs, glass: option.value })}
-							>
-								{option.label}
-							</button>
-						))}
-					</div>
-				</fieldset>
-				<fieldset className="flex items-center gap-2">
-					<legend className="sr-only">玻璃程度</legend>
-					<span aria-hidden="true" className="w-16 shrink-0 text-2xs text-muted-foreground">
-						玻璃程度
-					</span>
-					<div className="minds-segmented flex gap-0.5 p-0.5">
-						{STRENGTHS.map((option) => (
-							<button
-								key={option.value}
-								type="button"
-								aria-pressed={prefs.strength === option.value}
-								disabled={prefs.glass === "classic"}
-								className={buttonClass(prefs.strength === option.value)}
-								onClick={() => update({ ...prefs, strength: option.value })}
-							>
-								{option.label}
-							</button>
-						))}
-					</div>
-				</fieldset>
-			</div>
-			<p className="mt-2 text-2xs leading-relaxed text-muted-foreground">
-				系统已提供窗口材质时优先使用原生效果；减少透明度设置始终优先于此处选择。
-			</p>
-			<p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
-				系统开启「减少动态效果」时，界面动效会停用；主题跟随系统时，切换外观由系统决定。
-			</p>
-		</section>
+				<p className="mt-2 text-2xs leading-relaxed text-muted-foreground">
+					系统已提供窗口材质时优先使用原生效果；减少透明度设置始终优先于此处选择。
+				</p>
+				<p className="mt-1 text-2xs leading-relaxed text-muted-foreground">
+					系统开启「减少动态效果」时，界面动效会停用；主题跟随系统时，切换外观由系统决定。
+				</p>
+			</section>
+			<ExpressionSection />
+		</>
 	);
 }

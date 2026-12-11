@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { currentWindowLabel } from "../bridge/window";
 import { ContextMenuPortalProvider } from "../components/context-menu";
@@ -25,8 +25,29 @@ if (isGlass) {
 	document.documentElement.classList.add("dark");
 }
 
+/** Dev-only Agent Expression Playground: `/?playground=expression`. */
+const isPlayground =
+	import.meta.env.DEV &&
+	new URLSearchParams(window.location.search).get("playground") === "expression";
+const ExpressionPlayground = lazy(() =>
+	import("../features/expression/ui/playground").then((m) => ({ default: m.ExpressionPlayground })),
+);
+
+function Shell() {
+	if (isPlayground) {
+		return (
+			<Suspense fallback={null}>
+				<ExpressionPlayground />
+			</Suspense>
+		);
+	}
+	return isGlass ? <GlassOverlay /> : <App />;
+}
+
 createRoot(root).render(
 	<StrictMode>
-		<ContextMenuPortalProvider>{isGlass ? <GlassOverlay /> : <App />}</ContextMenuPortalProvider>
+		<ContextMenuPortalProvider>
+			<Shell />
+		</ContextMenuPortalProvider>
 	</StrictMode>,
 );

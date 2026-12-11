@@ -1,0 +1,17 @@
+{
+	"name": "@minds/expression",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "Minds Agent Expression System: protocol, registry, scheduler, personality, messages. Runtime-agnostic.",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"types": "./src/index.ts",
+	"dependencies": {
+		"@minds/runtime-contract": "workspace:*"
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit"
+	}
+}

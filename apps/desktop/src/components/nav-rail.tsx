@@ -2,6 +2,7 @@ import { cn } from "@minds/ui";
 import { Activity, Folders, LayoutGrid, Plus, Settings, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import mindsIcon from "../../src-tauri/icons/icon.png";
+import { AgentDock } from "../features/expression/ui/agent-dock";
 
 export type View = "conversation" | "workspace" | "traces" | "tools" | "settings";
 
@@ -39,6 +40,11 @@ export function NavRail({
 			<div className="workbench-brand">
 				<img src={mindsIcon} width="30" height="30" alt={expanded ? "" : "Minds"} />
 				{expanded && <span>Minds</span>}
+				{ready && (
+					<span className="ml-auto">
+						<AgentDock size={expanded ? 30 : 24} />
+					</span>
+				)}
 			</div>
 			{ready && (
 				<>
