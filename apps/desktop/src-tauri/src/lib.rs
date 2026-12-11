@@ -264,6 +264,7 @@ pub fn run() {
             commands::engine::redetect_engine,
             commands::checks::list_project_checks,
             commands::checks::run_project_check,
+            commands::checks::get_repo_map,
             commands::providers::add_custom_provider,
             commands::glass::open_glass_overlay,
             commands::glass::glass_overlay_available,

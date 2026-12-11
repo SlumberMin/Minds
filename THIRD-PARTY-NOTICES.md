@@ -47,3 +47,11 @@ Rules (see `CONTRIBUTING.md`):
   pinned Cargo dependency, not vendored: it owns the `unsafe` Win32 hit-test
   overlay that keeps the Win11 Snap Layout flyout on a self-drawn maximize
   button (issue #9), so the workspace's own crates stay `unsafe_code = "forbid"`.
+
+## Aider tree-sitter tag queries (repo-map)
+
+- `crates/repo-map/queries/{rust,javascript,python}-tags.scm` are copied from the
+  Aider project (https://github.com/Aider-AI/aider), licensed under the Apache
+  License 2.0. Copyright: the Aider contributors. The upstream license text is
+  kept at `.research/aider/LICENSE.txt` locally; the queries are used by
+  `minds-repo-map` to extract symbol definitions and references.

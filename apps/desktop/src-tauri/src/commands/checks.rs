@@ -38,6 +38,24 @@ pub fn list_project_checks(
     )?))
 }
 
+/// Render the workspace repo map (Phase 3) within a token budget.
+#[tauri::command]
+pub async fn get_repo_map(
+    registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
+    workspace_id: String,
+    focus: Vec<String>,
+    token_budget: Option<usize>,
+) -> Result<String, String> {
+    let root = root_of(&registry, &workspace_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let index = minds_code_intel::StructuralIndex::build(&root);
+        let focus: Vec<std::path::PathBuf> = focus.iter().map(std::path::PathBuf::from).collect();
+        index.render_map(&focus, token_budget.unwrap_or(1000).clamp(100, 8000))
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 pub async fn run_project_check(
     registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,

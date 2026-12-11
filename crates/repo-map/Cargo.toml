@@ -1,0 +1,19 @@
+[package]
+name = "minds-repo-map"
+description = "Repository map: tree-sitter symbol extraction, PageRank ranking, token-budget rendering"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24"
+tree-sitter-javascript = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-typescript = "0.23"
+
+[lints]
+workspace = true

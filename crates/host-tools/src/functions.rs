@@ -16,6 +16,43 @@ pub fn register_all(executor: &mut NativeExecutor) {
     executor.register("web_fetch", web_fetch_fn);
     executor.register("web_search", web_search_fn);
     executor.register("notebook_edit", notebook_edit_fn);
+    executor.register("repo_map", repo_map_fn);
+}
+
+/// RepoMap implementation: build the structural index for the workspace
+/// (execution context) and render it within the requested budget.
+fn repo_map_fn(
+    args: Value,
+    ctx: &minds_tool_system::executor::ExecutionContext,
+) -> Result<ToolResult, ToolError> {
+    let root = ctx
+        .workspace
+        .clone()
+        .or_else(|| std::env::current_dir().ok())
+        .ok_or_else(|| ToolError::ValidationFailed(vec!["no workspace available".into()]))?;
+    let focus: Vec<std::path::PathBuf> =
+        args.get("focus")
+            .and_then(|v| v.as_array())
+            .map_or_else(Vec::new, |items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(std::path::PathBuf::from))
+                    .collect()
+            });
+    let budget = args
+        .get("token_budget")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1000) as usize;
+    let index = minds_code_intel::StructuralIndex::build(&root);
+    let rendered = index.render_map(&focus, budget.clamp(100, 8000));
+    if rendered.is_empty() {
+        return Ok(ToolResult::error(
+            "仓库结构图为空：未在工作区找到支持语言的符号定义。",
+            "empty_repo_map",
+            0,
+        ));
+    }
+    Ok(ToolResult::text(rendered, 0))
 }
 
 /// WebFetch implementation.

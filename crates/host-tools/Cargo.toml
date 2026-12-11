@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 omp-rpc = { path = "../vendor/omp-rpc" }
+minds-code-intel = { path = "../code-intel" }
 minds-tool-system = { path = "../tool-system" }
 minds-tool-developer = { path = "../tool-developer" }
 minds-tool-desktop = { path = "../tool-desktop" }

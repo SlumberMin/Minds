@@ -148,3 +148,48 @@ pub fn notebook_edit_manifest() -> ToolManifest {
         },
     }
 }
+
+/// RepoMap tool — rendered repository structure (symbols + references)
+/// within a token budget, ranked by PageRank with optional focus files.
+pub fn repo_map_manifest() -> ToolManifest {
+    ToolManifest {
+        id: "repo_map".into(),
+        name: "RepoMap".into(),
+        description: "Render a token-budgeted map of the workspace: files with their \
+			defined symbols (name, kind, line), ranked by reference importance. \
+			Use before exploring an unfamiliar codebase instead of reading many files. \
+			Optional focus files rank higher; token_budget defaults to 1000."
+            .into(),
+        version: "0.1.0".into(),
+        category: ToolCategory::Developer,
+        pack_id: None,
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "focus": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Optional workspace-relative files to prioritize"
+                },
+                "token_budget": {
+                    "type": "integer",
+                    "description": "Approximate token budget for the rendered map (default 1000)"
+                }
+            }
+        }),
+        output_schema: None,
+        executor: ExecutorRef::Native {
+            function: "repo_map".into(),
+        },
+        platform: vec![Platform::Windows, Platform::MacOS, Platform::Linux],
+        dependencies: vec![],
+        annotations: ToolAnnotations {
+            read_only_hint: true,
+            ..Default::default()
+        },
+        execution: ExecutionPolicy {
+            timeout_ms: 30_000,
+            ..Default::default()
+        },
+    }
+}

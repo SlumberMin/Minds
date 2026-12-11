@@ -29,6 +29,7 @@ pub fn register_all(registry: &mut ToolRegistry, executor: &mut NativeExecutor) 
     registry.register(manifests::web_fetch_manifest());
     registry.register(manifests::web_search_manifest());
     registry.register(manifests::notebook_edit_manifest());
+    registry.register(manifests::repo_map_manifest());
     functions::register_all(executor);
     minds_tool_developer::register(registry, executor);
     minds_tool_desktop::register(registry, executor);
