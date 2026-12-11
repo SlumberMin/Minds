@@ -1,6 +1,7 @@
 import { BreathOrb } from "@minds/ui";
 import { MessageSquarePlus } from "lucide-react";
 import type { ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { visibleMessages } from "../model/branch";
 import { currentRequest } from "../model/conversation-state";
 import { useConversationStore } from "../model/conversation-store";
@@ -104,7 +105,9 @@ export function ConversationView({
 	readOnly?: boolean;
 	emptyContent?: ReactNode;
 }) {
-	const visible = useConversationStore(visibleMessages);
+	// visibleMessages builds a new array on every call; useShallow keeps the
+	// snapshot stable so useSyncExternalStore doesn't loop forever.
+	const visible = useConversationStore(useShallow(visibleMessages));
 	const toolCalls = useConversationStore((state) => state.toolCalls);
 	const turns = useConversationStore((state) => state.turns);
 	const notices = useConversationStore((state) => state.notices);
