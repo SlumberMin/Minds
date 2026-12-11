@@ -1,8 +1,62 @@
 # MTS — Minds Tool System 架构设计
 
-> 状态：研究完成，待实施  
+> 状态：P0/P1/P2 实施完成，P3+ 待实施  
 > 日期：2026-12-11  
 > 依据：六位开源项目研究 + Minds 现有代码审计
+
+---
+
+## 实施进度
+
+| 阶段 | 内容 | 状态 |
+|------|------|------|
+| P0 | 核心基础设施（tool-system crate） | ✅ 完成 |
+| P0+ | 现有 host-tools 迁移到 MTS | ✅ 完成 |
+| P1 | 首批工具（developer + desktop） | ✅ 完成 |
+| P2 | 桌面自动化（UIA） | ✅ 完成 |
+| P3 | 端到端集成验证 | 待实施 |
+
+### 已实现工具清单
+
+**tool-developer（跨平台，9 个工具）**
+
+| 工具 | 功能 | 权限 |
+|------|------|------|
+| `git_status` | 显示工作树状态 | ReadOnly |
+| `git_diff` | 显示变更差异 | ReadOnly |
+| `find_files` | 按文件名模式搜索 | ReadOnly |
+| `search_code` | 正则搜索文件内容 | ReadOnly |
+| `file_info` | 文件元信息 + SHA-256 | ReadOnly |
+| `image_info` | 图片尺寸/格式 | ReadOnly |
+| `image_resize` | 调整图片尺寸 | Destructive |
+| `run_tests` | 运行测试（cargo/npm/bun/pytest） | ReadOnly |
+| `check_types` | 类型检查（cargo/tsc/mypy/pyright） | ReadOnly |
+
+**tool-desktop（Windows，11 个工具）**
+
+| 工具 | 功能 | 权限 |
+|------|------|------|
+| `list_windows` | 列出可见窗口 | ReadOnly |
+| `get_active_window` | 获取前台窗口 | ReadOnly |
+| `get_display_info` | 获取显示器信息 | ReadOnly |
+| `system_info` | 系统信息 | ReadOnly |
+| `memory_usage` | 内存使用情况 | ReadOnly |
+| `list_processes` | 进程列表 | ReadOnly |
+| `ui_tree` | 获取 UI 元素树 | ReadOnly |
+| `ui_find` | 按名称/ID 查找元素 | ReadOnly |
+| `ui_click` | 点击/调用元素 | Destructive |
+| `ui_type` | 输入文本到元素 | Destructive |
+| `ui_get_value` | 获取元素值/文本 | ReadOnly |
+
+**host-tools（跨平台，3 个工具）**
+
+| 工具 | 功能 | 权限 |
+|------|------|------|
+| `web_fetch` | 获取网页内容 | ReadOnly |
+| `web_search` | 网页搜索 | ReadOnly |
+| `notebook_edit` | 编辑 Jupyter Notebook | Destructive |
+
+**总计：23 个工具，70 个测试全部通过**
 
 ---
 

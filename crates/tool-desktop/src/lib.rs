@@ -1,8 +1,8 @@
-//! Desktop Tools Pack — Windows-specific tools for window management and system info.
+//! Desktop Tools Pack — Windows-specific tools for window management, system info, and UI automation.
 //!
 //! These tools provide access to the Windows desktop environment: listing windows,
-//! getting display information, and querying system resources. All tools are
-//! Windows-only and use the `windows` crate for Win32 API access.
+//! getting display information, querying system resources, and automating UI interactions
+//! via Windows UI Automation. All tools are Windows-only and use the `windows` crate.
 
 use minds_tool_system::executor::NativeExecutor;
 use minds_tool_system::manifest::ToolManifest;
@@ -10,6 +10,8 @@ use minds_tool_system::registry::ToolRegistry;
 
 #[cfg(windows)]
 mod system;
+#[cfg(windows)]
+mod uia;
 #[cfg(windows)]
 mod window;
 
@@ -32,6 +34,18 @@ pub fn register(registry: &mut ToolRegistry, executor: &mut NativeExecutor) {
 		executor.register("system_info", system::system_info_fn);
 		executor.register("memory_usage", system::memory_usage_fn);
 		executor.register("list_processes", system::list_processes_fn);
+
+		// UI Automation tools
+		registry.register(uia::ui_tree_manifest());
+		registry.register(uia::ui_find_manifest());
+		registry.register(uia::ui_click_manifest());
+		registry.register(uia::ui_type_manifest());
+		registry.register(uia::ui_get_value_manifest());
+		executor.register("ui_tree", uia::ui_tree_fn);
+		executor.register("ui_find", uia::ui_find_fn);
+		executor.register("ui_click", uia::ui_click_fn);
+		executor.register("ui_type", uia::ui_type_fn);
+		executor.register("ui_get_value", uia::ui_get_value_fn);
 	}
 }
 
@@ -46,6 +60,11 @@ pub fn manifests() -> Vec<ToolManifest> {
 		tools.push(system::system_info_manifest());
 		tools.push(system::memory_usage_manifest());
 		tools.push(system::list_processes_manifest());
+		tools.push(uia::ui_tree_manifest());
+		tools.push(uia::ui_find_manifest());
+		tools.push(uia::ui_click_manifest());
+		tools.push(uia::ui_type_manifest());
+		tools.push(uia::ui_get_value_manifest());
 	}
 	tools
 }

@@ -53,6 +53,64 @@
 
 ---
 
+## 2026-12-11 · MTS P2 桌面自动化（UIA）
+
+完成 Windows UI Automation 工具，实现 UI 元素遍历、查找、点击、输入。
+
+### 新增 UIA 工具
+
+| 工具 | 功能 | 权限 |
+|------|------|------|
+| `ui_tree` | 获取 UI 元素树 | ReadOnly |
+| `ui_find` | 按名称/ID 查找元素 | ReadOnly |
+| `ui_click` | 点击/调用元素 | Destructive |
+| `ui_type` | 输入文本到元素 | Destructive |
+| `ui_get_value` | 获取元素值/文本 | ReadOnly |
+
+### 实现细节
+
+- **COM 初始化**：每次调用 `CoInitializeEx(COINIT_APARTMENTTHREADED)`
+- **UIAutomation 实例化**：`CoCreateInstance(CUIAutomation, CLSCTX_INPROC_SERVER)`
+- **树遍历**：`ControlViewWalker` + `GetFirstChildElement`/`GetNextSiblingElement`
+- **模式接口**：`IUIAutomationInvokePattern`（点击）、`IUIAutomationValuePattern`（输入/读取）
+- **字符串处理**：UIA 返回 `BSTR`，通过 `bstr_result_to_string` 转换
+
+### 测试结果
+
+- tool-desktop: 12 个测试（+5）
+- 总计: 70 个测试全部通过
+
+---
+
+## 2026-12-11 · MTS P1 完成
+
+完成 P1 全部工作：Win32 桌面工具 + 构建工具。
+
+### Win32 桌面工具
+
+| 工具 | API | 功能 |
+|------|-----|------|
+| `list_windows` | EnumWindows | 列出所有可见窗口 |
+| `get_active_window` | GetForegroundWindow | 获取前台窗口 |
+| `get_display_info` | EnumDisplayMonitors | 获取显示器信息 |
+| `memory_usage` | GlobalMemoryStatusEx | 获取内存使用情况 |
+| `list_processes` | CreateToolhelp32Snapshot | 列出进程 |
+
+### 构建工具
+
+| 工具 | 功能 | 支持 |
+|------|------|------|
+| `run_tests` | 运行测试 | cargo / npm / bun / pytest |
+| `check_types` | 类型检查 | cargo check / tsc / mypy / pyright |
+
+### 技术要点
+
+- **unsafe 放行**：参照 glass-host，在 tool-desktop 单独设置 `unsafe_code = "allow"`
+- **Rust 2024 兼容**：unsafe extern fn 内部需要显式 unsafe 块
+- **项目类型检测**：根据 Cargo.toml / package.json / tsconfig.json 等自动识别
+
+---
+
 ## 2026-12-11 · MTS P1 桌面工具 + 开发者工具
 
 完成 `crates/tool-desktop/`（6 个 Windows 工具 stub）和 `crates/tool-developer/`（7 个跨平台工具）。
