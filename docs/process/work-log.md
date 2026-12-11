@@ -53,11 +53,11 @@
 
 ---
 
-## 2026-12-11 · MTS P0 实施完成（步骤 1-8）
+## 2026-12-11 · MTS P0 完成 + host-tools 集成
 
-完成 `crates/tool-system/` 核心基础设施，46 个测试全部通过。
+完成 `crates/tool-system/` 核心基础设施（46 测试通过）并集成到 `crates/host-tools/`。
 
-### 已完成
+### P0 核心基础设施（tool-system）
 
 | 步骤 | 模块 | 内容 | 测试 |
 |------|------|------|------|
@@ -71,38 +71,37 @@
 | 8 | `executor.rs` | ToolExecutor trait、NativeExecutor（函数注册表）、ExecutionContext、CancellationToken、ToolError、**Trace 集成** | 5 |
 | 9 | `omp_bridge.rs` | build_host_tools() 将 ToolManifest 转为 HostTool；验证 → 权限 → 执行流程；Arc 共享 executor/permissions | 2 |
 
+### host-tools 集成
+
+将现有 3 个工具（web_fetch、web_search、notebook_edit）迁移到 MTS 格式：
+
+- **manifests.rs**：ToolManifest 定义，包含输入 schema、注解、分类
+- **functions.rs**：NativeExecutor 函数注册，接收 JSON 参数返回 ToolResult
+- **lib.rs**：使用 ToolRegistry + NativeExecutor + omp_bridge 构建 HostTool
+
+迁移后的工具自动获得：
+- Schema 验证（参数错误返回可读消息）
+- 权限检查（注解驱动：readOnlyHint 自动放行，destructiveHint 需确认）
+- Trace 记录（每次调用自动记录 tool span）
+- 审计日志（可选，通过 AuditLog 持久化）
+
 ### 关键实现细节
 
 - **五层权限**：硬编码（admin 拒绝）→ 会话覆盖 → 用户规则 → 注解驱动 → 全局策略
-- **Arc 共享**：`NativeExecutor` 和 `ToolPermissionManager` 用 `Arc` 包装后传入闭包，避免有损 Clone
+- **Arc 共享**：`NativeExecutor` 和 `ToolPermissionManager` 用 `Arc` 包装后传入闭包
 - **注解即策略**：`readOnlyHint && !openWorldHint` 自动放行，`destructiveHint` 必须确认
-- **工具分组**：8 个默认分组（desktop-capture/desktop-window/git/search/build/system-info/file/image）
 - **Trace 集成**：`ExecutionContext` 新增 `trace_recorder` 字段，`NativeExecutor::execute()` 自动记录 tool span
-
-### Trace 集成细节
-
-- `ExecutionContext::with_trace_recorder()` 接受 `Arc<Mutex<TraceRecorder>>`
-- 执行前调用 `begin_tool_span()`，执行后调用 `finish_tool_span()`
-- 成功/取消/超时/错误四种状态都正确记录
-- 提取 `record_trace()` 辅助函数避免重复代码，使用 let chain 语法
-
-### 修复的问题
-
-- `rusqlite` 版本冲突：从 0.32 升级到 0.34 与 agent-trace 对齐
-- `jsonschema` API 不匹配：简化错误格式为 `"{instance_path}: {error}"`
-- Clippy `collapsible_if`：使用 let chain 合并嵌套 if-let
-- Clippy `derivable_default`：使用 `#[derive(Default)]` + `#[default]` 属性
-- 借用移动值问题：在闭包前 clone tool_name
-- Clippy 显式 borrow：移除 let chain 中多余的 `ref` 关键字
 
 ### P0 完成状态
 
-✅ 所有 8 个步骤已完成，46 个测试全部通过，clippy 无新增警告。
+✅ 所有 8 个步骤已完成，46 个测试全部通过
+✅ host-tools 集成完成，现有工具迁移到 MTS
+✅ cargo check 全 workspace 通过，clippy 无新增警告
 
 ### 待完成
 
-- **集成**：将 tool-system 接入 host-tools 或 runtime-omp 替换现有 build_tools()
-- **P1**：首批 18 个桌面工具实现（screenshot、git_status、find_files 等）
+- **P1**：首批桌面工具实现（screenshot、git_status、find_files 等 18 个）
+- **端到端验证**：定义工具 → 注册 → OMP 发现 → 调用 → 结果返回 → Trace 记录
 
 ---
 

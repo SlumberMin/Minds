@@ -4,50 +4,42 @@
 //! directly: web fetching, notebook editing, and (future) image/video generation.
 //! The runtime calls them back via `host_tool_call`, so they run on the host's
 //! threads with full access to the network and the file system.
+//!
+//! Tools are defined using the Minds Tool System (MTS) as `ToolManifest` instances,
+//! registered with a `NativeExecutor`, and converted to OMP `HostTool` via the
+//! `omp_bridge`.
+
+use std::sync::Arc;
 
 use omp_rpc::HostTool;
-use serde_json::{Map, Value, json};
 
+mod functions;
+mod manifests;
 mod notebook;
 mod web;
 
-/// Build all host-provided tools.
+use minds_tool_system::executor::NativeExecutor;
+use minds_tool_system::omp_bridge::build_host_tools;
+use minds_tool_system::permission::{PolicyMode, ToolPermissionManager};
+use minds_tool_system::registry::ToolRegistry;
+
+/// Build all host-provided tools using MTS.
 ///
-/// Called once per session when the runtime connects. Each tool is a closure
-/// that receives the JSON arguments and a context for sending updates.
+/// Creates a ToolRegistry with all tool manifests, registers their implementations
+/// with a NativeExecutor, and converts them to OMP HostTools via the bridge.
 pub fn build_tools() -> Vec<HostTool> {
-    vec![
-        web::web_fetch_tool(),
-        web::web_search_tool(),
-        notebook::notebook_edit_tool(),
-    ]
-}
+	let mut registry = ToolRegistry::new();
+	let mut executor = NativeExecutor::new();
 
-/// Helper: extract a required string argument.
-fn require_string(args: &Map<String, Value>, key: &str) -> Result<String, String> {
-    args.get(key)
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_owned())
-        .ok_or_else(|| format!("missing required argument: {key}"))
-}
+	// Register tool manifests
+	registry.register(manifests::web_fetch_manifest());
+	registry.register(manifests::web_search_manifest());
+	registry.register(manifests::notebook_edit_manifest());
 
-/// Helper: extract an optional string argument.
-fn optional_string(args: &Map<String, Value>, key: &str) -> Option<String> {
-    args.get(key).and_then(|v| v.as_str()).map(|s| s.to_owned())
-}
+	// Register tool implementations
+	functions::register_all(&mut executor);
 
-/// Helper: build a JSON Schema object for a string parameter.
-fn string_param(description: &str) -> Value {
-    json!({
-        "type": "string",
-        "description": description
-    })
-}
-
-/// Helper: build a JSON Schema object for an optional string parameter.
-fn optional_string_param(description: &str) -> Value {
-    json!({
-        "type": "string",
-        "description": description
-    })
+	// Convert to HostTools via the MTS bridge
+	let permissions = Arc::new(ToolPermissionManager::new(PolicyMode::default()));
+	build_host_tools(&registry, Arc::new(executor), permissions)
 }

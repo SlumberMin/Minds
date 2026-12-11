@@ -2341,6 +2341,7 @@ dependencies = [
 name = "minds-host-tools"
 version = "0.1.2"
 dependencies = [
+ "minds-tool-system",
  "omp-rpc",
  "regex",
  "reqwest 0.12.28",
