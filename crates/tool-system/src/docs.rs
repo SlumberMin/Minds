@@ -149,7 +149,7 @@ pub fn generate_docs(tools: &[ToolManifest]) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::manifest::{ExecutionPolicy, ExecutorRef, ToolCategory};
+	use crate::manifest::{ExecutionPolicy, ExecutorRef, ToolAnnotations, ToolCategory};
 
 	#[test]
 	fn generate_tool_doc_produces_markdown() {
