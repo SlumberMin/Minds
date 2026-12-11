@@ -66,6 +66,7 @@ pub fn omp_factory(
             replay_history: false,
             switch_to: switch_to.clone(),
             tool_gateway: Some(gateway.clone()),
+            append_system_prompt: Some(crate::policy_inject::stable_prefix()),
         };
         let adapter = minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
             .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
@@ -177,6 +178,13 @@ pub fn open_session(
         .map(|dir| dir.join("traces.db"))
         .unwrap_or_else(|_| std::path::PathBuf::from("traces.db"));
     let trace_observer = TraceObserver::new(session_id.clone(), trace_db_path);
+    let (_policy, evidence_observer) = crate::policy_inject::attach(
+        &app,
+        &session_id,
+        cwd.as_deref()
+            .map(std::path::Path::new)
+            .map(std::path::PathBuf::from),
+    );
     let sink: BatchSink = std::sync::Arc::new(move |mut batch: EventBatch| {
         if let Some(cwd) = &bound_cwd {
             for event in &mut batch.events {
@@ -185,10 +193,15 @@ pub fn open_session(
                 }
             }
         }
+        let mut notices = Vec::new();
         for event in &batch.events {
             recorder.record(&batch_session_id, event);
             trace_observer.observe(event);
+            if let Some(notice) = evidence_observer.observe(event) {
+                notices.push(RuntimeEvent::Notice { notice });
+            }
         }
+        batch.events.extend(notices);
         let _ = app.emit(
             RUNTIME_BATCH_EVENT,
             SessionBatch {

@@ -135,15 +135,30 @@ pub fn rename_session(
 /// rules and the `PermissionRequest` hooks, and refuses anything that would
 /// allow what those forbid (ADR-0012). It never approves on the user's behalf.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn submit_command(
     app: tauri::AppHandle,
     sessions: State<'_, SessionManager>,
     pending: State<'_, crate::approval::PendingApprovals>,
     policy: State<'_, crate::approval::ApprovalPolicyState>,
     workspaces: State<'_, std::sync::Mutex<minds_workspace::WorkspaceRegistry>>,
+    policy_registry: State<'_, crate::policy_registry::PolicyRegistry>,
     session_id: String,
     command: HostCommand,
 ) -> Result<(), RpcError> {
+    // L4 task contract: prepend the structured block once the user actually
+    // sends a prompt (ADR-0019, Q1-A). Recorded claims feed the evidence
+    // observer for the turn verdict.
+    let command = match command {
+        HostCommand::Prompt { text, images } => {
+            let text = match policy_registry.get(&session_id) {
+                Some((session_policy, observer)) => session_policy.prepare(&text, &observer),
+                None => text,
+            };
+            HostCommand::Prompt { text, images }
+        }
+        other => other,
+    };
     if let HostCommand::AnswerUi { answer } = &command
         && let Some(request) = pending.get(&session_id, answer.request_id())
     {

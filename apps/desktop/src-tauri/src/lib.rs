@@ -12,10 +12,13 @@
 
 mod approval;
 mod commands;
+mod evidence_observer;
 mod glass_overlay;
 mod logging;
 mod material;
 mod native_glass;
+mod policy_inject;
+mod policy_registry;
 mod session;
 mod session_watcher;
 mod settings;
@@ -227,6 +230,7 @@ pub fn run() {
             }
             Ok(())
         })
+        .manage(policy_registry::PolicyRegistry::default())
         .manage(session::SessionManager::new())
         .manage(approval::PendingApprovals::new())
         // One index for every command: its cache is keyed by file size and mtime,

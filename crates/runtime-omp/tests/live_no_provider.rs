@@ -51,6 +51,7 @@ fn a_missing_provider_is_reported_with_an_actionable_message() {
         replay_history: true,
         switch_to: None,
         tool_gateway: None,
+        append_system_prompt: None,
     };
     let mut adapter = OmpAdapter::start(launch, None).expect("adapter constructs");
     let events = adapter.take_events().expect("event stream");

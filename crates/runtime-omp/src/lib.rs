@@ -100,6 +100,9 @@ pub struct OmpLaunch {
     /// The app's one tool gateway (ADR-0017). `None` builds a standalone one
     /// over the host tools, for harnesses without an app assembly.
     pub tool_gateway: Option<minds_host_tools::SharedGateway>,
+    /// Stable-prefix system prompt (L1–L3, ADR-0019), passed as
+    /// `--append-system-prompt`. `None` leaves the runtime default alone.
+    pub append_system_prompt: Option<String>,
 }
 
 impl OmpLaunch {
@@ -125,6 +128,11 @@ impl OmpLaunch {
             if is_lowercase_uuid(session_id) {
                 command.args(["--session-id", session_id]);
             }
+        }
+        if let Some(prompt) = &self.append_system_prompt
+            && !prompt.trim().is_empty()
+        {
+            command.args(["--append-system-prompt", prompt]);
         }
         command.args(["--approval-mode", self.approval_mode.as_str()]);
         // Title generation costs an extra model call and the host shows its own.
@@ -1342,6 +1350,7 @@ mod tests {
             replay_history: true,
             switch_to: None,
             tool_gateway: None,
+            append_system_prompt: None,
         };
         let command = launch.command();
         let args: Vec<_> = command
@@ -1417,6 +1426,7 @@ mod tests {
             replay_history: true,
             switch_to: None,
             tool_gateway: None,
+            append_system_prompt: None,
         };
         let args: Vec<_> = launch
             .command()
@@ -1450,6 +1460,7 @@ mod tests {
             replay_history: true,
             switch_to: None,
             tool_gateway: None,
+            append_system_prompt: None,
         };
         let args: Vec<_> = launch
             .command()
@@ -1511,6 +1522,7 @@ mod tests {
             replay_history: true,
             switch_to: None,
             tool_gateway: None,
+            append_system_prompt: None,
         };
         match OmpAdapter::start(launch, None) {
             Ok(_) => panic!("must not spawn with a missing executable"),
@@ -1541,6 +1553,7 @@ mod tests {
                 replay_history: true,
                 switch_to: None,
                 tool_gateway: None,
+                append_system_prompt: None,
             };
             let args: Vec<_> = launch
                 .command()

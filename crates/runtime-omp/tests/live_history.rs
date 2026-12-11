@@ -38,6 +38,7 @@ fn reopening_a_session_replays_its_messages() {
         replay_history: true,
         switch_to: None,
         tool_gateway: None,
+        append_system_prompt: None,
     };
     let mut adapter = OmpAdapter::start(launch, None).expect("adapter starts");
     let events = adapter.take_events().expect("event stream");

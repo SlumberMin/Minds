@@ -32,9 +32,10 @@ pub fn list_project_checks(
     registry: State<'_, std::sync::Mutex<WorkspaceRegistry>>,
     workspace_id: String,
 ) -> Result<Vec<CheckPreset>, String> {
-    Ok(minds_verification::checks::presets_for(
-        &root_of(&registry, &workspace_id)?,
-    ))
+    Ok(minds_verification::checks::presets_for(&root_of(
+        &registry,
+        &workspace_id,
+    )?))
 }
 
 #[tauri::command]

@@ -3033,3 +3033,12 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - S8：`runtime::approval::decide` 作为单一决策函数，两类规则共用 `EVALUATION_ORDER`。
 - 发现：3 份 Phase 0 文档在 43ad5e5 时就有 Biome 格式错误，导致 `bun run lint` 不绿，已格式化。`cargo fmt` 仍按包执行，避免改到 vendor。
 - 未做：审批卡端到端（真实 OMP 弹卡）尚无自动化测试，只有单元测试覆盖注入与唤醒；长任务“句柄 + 后台”模式留给 ADR-0027。
+
+## 2026-12-11：Phase 1 分层策略层与证据门禁（ADR-0019、ADR-0020）
+
+- 新增 crate `minds-intelligence-policy`：五层中的 L4——规则识别 TaskKind（不调用 LLM 分类）、每种任务的策略文件（_base + 7 类，含 policy.toml 默认验收声明与预算）、TaskContract 渲染为 `<task-contract>` 块。策略文件支持 Minds 数据目录覆盖，内置默认随 crate 内嵌；不写 `~/.omp`。
+- 注入接线：runtime-omp 的 OmpLaunch 新增 `append_system_prompt`，启动时传入 `--append-system-prompt`（L1–L3 稳定前缀，该参数不在宿主拒绝名单内）；会话中途能否变更仍待核实。submit_command 对 Prompt 前置契约块（Q1-A），契约同时存入 SessionPolicy。
+- 新增 crate `minds-verification`：checks 从 src-tauri 下沉（命令层保留薄包装），gate 实现 6 类声明→结构化证据判定（Satisfied/Missing/Contradicted/Stale；晚于声明的证据为 Stale；识别不了的证据降级 Missing），reports 解析 vitest JSON 与 cargo test 结果行 tally。
+- EvidenceObserver 与 TraceObserver 并列挂在会话 sink：回合结束时用本回合已发生的检查退出码 + 工作区 git diff 判定，追加一条 advisory Notice 到批次（Q3-A：只显示，不拦截）。当前不自动补跑检查，留给 durable 队列（Phase 5）。
+- 门禁：`bun run check:all` 全绿（前端 416 测试）。注意 `cargo fmt` 仍按包执行，避免改到 vendor。
+- 未核实：`--append-system-prompt` 会话中途变更语义；真实 OMP 下注入是否被 systemPrompt 字段回读校验，留待 Phase 2 基线时验证。
