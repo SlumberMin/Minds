@@ -9,9 +9,8 @@ use serde_json::Value;
 use tauri::{Manager, State};
 
 use minds_tool_system::{
-    AuditEntryRef, AuditStatus, CallContext, ExecutionContext, GatewayOutcome, McpClient, Recipe,
-    RecipeExecutor, StdioMcpClient, ToolBundle, ToolManifest, export_tools, generate_docs,
-    generate_tool_doc, hash_args, reload_recipes,
+    CallContext, ExecutionContext, McpClient, Recipe, RecipeExecutor, StdioMcpClient, ToolBundle,
+    ToolManifest, export_tools, generate_docs, generate_tool_doc, reload_recipes,
 };
 
 use crate::tool_system::MtsState;
@@ -201,76 +200,28 @@ pub fn set_tool_permission(
     Ok(())
 }
 
-/// Execute a tool with the given arguments, recording the result in the audit log.
+/// Execute a tool from the tools page.
+///
+/// Same entry point as the agent's HostTool calls (ADR-0017): schema,
+/// permission and timeout are judged by the gateway, a refused call never
+/// reaches the executor, and the gateway records the audit row itself (S3),
+/// so nothing is recorded here.
 #[tauri::command]
 pub async fn execute_tool(
     tool_id: String,
     args: Value,
-    app: tauri::AppHandle,
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<Value, String> {
-    let tool_result_value = {
-        // Same entry point as the agent's HostTool calls (ADR-0017): schema,
-        // permission and timeout are judged by the gateway, and a refused call
-        // never reaches the executor.
-        let gateway = {
-            let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-            std::sync::Arc::clone(&state.gateway.0)
-        };
-        let ctx = CallContext::manual(format!("tool-{tool_id}"));
-        let start = std::time::Instant::now();
-        let result = gateway.invoke(&tool_id, args.clone(), &ctx);
-        let duration_ms = start.elapsed().as_millis() as u64;
-
-        let (status, error_code, result_value) = match result {
-            Ok(outcome) => {
-                let st = match &outcome {
-                    GatewayOutcome::Completed(tr) if tr.is_success() => AuditStatus::Success,
-                    GatewayOutcome::Denied { .. } => AuditStatus::Denied,
-                    _ => AuditStatus::Error,
-                };
-                let code = match &outcome {
-                    GatewayOutcome::Denied { .. } => Some("permission_denied".to_string()),
-                    GatewayOutcome::Invalid(_) => Some("invalid_args".to_string()),
-                    GatewayOutcome::Completed(_) => None,
-                };
-                let val = serde_json::to_value(outcome.into_result()).unwrap_or(Value::Null);
-                (st, code, val)
-            }
-            Err(minds_tool_system::ToolError::NotFound(id)) => {
-                return Err(format!("工具未找到：{id}"));
-            }
-            Err(e) => {
-                let st = match e {
-                    minds_tool_system::ToolError::Cancelled => AuditStatus::Cancelled,
-                    minds_tool_system::ToolError::TimedOut(_) => AuditStatus::TimedOut,
-                    minds_tool_system::ToolError::PermissionDenied(_) => AuditStatus::Denied,
-                    _ => AuditStatus::Error,
-                };
-                (st, Some(format!("{e}")), Value::Null)
-            }
-        };
-
-        // Record in audit log (best-effort).
-        if let Ok(db_path) = app.path().app_data_dir().map(|d| d.join("audit.db"))
-            && let Ok(log) = minds_tool_system::AuditLog::open(&db_path)
-        {
-            let entry = AuditEntryRef {
-                session_id: format!("tool-{tool_id}"),
-                tool_id: tool_id.clone(),
-                args_hash: hash_args(&args),
-                status,
-                duration_ms,
-                error_code,
-                timestamp: chrono::Utc::now(),
-            };
-            let _ = log.record(&entry);
-        }
-
-        result_value
+    let gateway = {
+        let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+        std::sync::Arc::clone(&state.gateway.0)
     };
-
-    Ok(tool_result_value)
+    let ctx = CallContext::manual(format!("tool-{tool_id}"));
+    match gateway.invoke(&tool_id, args, &ctx) {
+        Ok(outcome) => Ok(serde_json::to_value(outcome.into_result()).unwrap_or(Value::Null)),
+        Err(minds_tool_system::ToolError::NotFound(id)) => Err(format!("工具未找到：{id}")),
+        Err(e) => Err(format!("{e}")),
+    }
 }
 
 /// Discover tools from configured MCP servers.

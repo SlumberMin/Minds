@@ -6,11 +6,13 @@
 //! manager the app has, so a rule changed on the tools page is the rule the
 //! next agent call is judged by.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::audit::{AuditEntryRef, AuditLog, AuditStatus, hash_args};
 use crate::executor::{ExecutionContext, ToolError, ToolExecutor};
 use crate::manifest::ToolManifest;
 use crate::permission::{PermissionDecision, ToolPermissionManager};
@@ -90,6 +92,9 @@ pub struct ToolGateway {
     registry: Arc<Mutex<ToolRegistry>>,
     executor: Arc<dyn ToolExecutor>,
     permissions: Arc<RwLock<ToolPermissionManager>>,
+    /// Where every call is recorded (S3); `None` until the host knows its
+    /// data directory, in which case calls run unrecorded.
+    audit_path: RwLock<Option<PathBuf>>,
 }
 
 impl ToolGateway {
@@ -102,6 +107,14 @@ impl ToolGateway {
             registry: Arc::new(Mutex::new(registry)),
             executor,
             permissions: Arc::new(RwLock::new(permissions)),
+            audit_path: RwLock::new(None),
+        }
+    }
+
+    /// Record every later call in the audit database at `path`.
+    pub fn set_audit_path(&self, path: PathBuf) {
+        if let Ok(mut slot) = self.audit_path.write() {
+            *slot = Some(path);
         }
     }
 
@@ -142,8 +155,43 @@ impl ToolGateway {
         Ok(permissions.check(tool, args))
     }
 
-    /// Validate, judge and run one call.
+    /// Validate, judge and run one call, and record it in the audit log.
+    ///
+    /// This is the only place calls are audited, for both origins, so the
+    /// tools page must not record a manual call a second time.
     pub fn invoke(
+        &self,
+        tool_id: &str,
+        args: Value,
+        ctx: &CallContext,
+    ) -> Result<GatewayOutcome, ToolError> {
+        let args_hash = hash_args(&args);
+        let start = Instant::now();
+        let result = self.invoke_unrecorded(tool_id, args, ctx);
+        let (status, error_code) = audit_status(&result);
+        self.record(AuditEntryRef {
+            session_id: ctx.session_id.clone(),
+            tool_id: tool_id.to_string(),
+            args_hash,
+            status,
+            duration_ms: start.elapsed().as_millis() as u64,
+            error_code,
+            timestamp: chrono::Utc::now(),
+        });
+        result
+    }
+
+    /// Best effort: a failed write never turns into a failed call.
+    fn record(&self, entry: AuditEntryRef) {
+        let path = self.audit_path.read().ok().and_then(|p| p.clone());
+        let Some(path) = path else { return };
+        match AuditLog::open(&path).and_then(|log| log.record(&entry)) {
+            Ok(_) => {}
+            Err(e) => tracing::warn!("audit write failed: {e}"),
+        }
+    }
+
+    fn invoke_unrecorded(
         &self,
         tool_id: &str,
         args: Value,
@@ -171,6 +219,30 @@ impl ToolGateway {
         self.executor
             .execute(&tool, args, &exec_ctx)
             .map(GatewayOutcome::Completed)
+    }
+}
+
+fn audit_status(result: &Result<GatewayOutcome, ToolError>) -> (AuditStatus, Option<String>) {
+    match result {
+        Ok(GatewayOutcome::Completed(r)) if r.is_success() => (AuditStatus::Success, None),
+        Ok(GatewayOutcome::Completed(r)) => {
+            let status = match r.status {
+                crate::result::ToolStatus::Cancelled => AuditStatus::Cancelled,
+                crate::result::ToolStatus::TimedOut => AuditStatus::TimedOut,
+                _ => AuditStatus::Error,
+            };
+            (status, None)
+        }
+        Ok(GatewayOutcome::Denied { .. }) => {
+            (AuditStatus::Denied, Some("permission_denied".into()))
+        }
+        Ok(GatewayOutcome::Invalid(_)) => (AuditStatus::Error, Some("invalid_args".into())),
+        Err(ToolError::TimedOut(_)) => (AuditStatus::TimedOut, Some("timed_out".into())),
+        Err(ToolError::Cancelled) => (AuditStatus::Cancelled, Some("cancelled".into())),
+        Err(ToolError::PermissionDenied(_)) => {
+            (AuditStatus::Denied, Some("permission_denied".into()))
+        }
+        Err(e) => (AuditStatus::Error, Some(e.to_string())),
     }
 }
 
@@ -260,6 +332,38 @@ mod tests {
             .unwrap();
         assert!(matches!(outcome, GatewayOutcome::Invalid(_)));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn every_call_is_audited_under_its_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("audit.db");
+        let gateway = counting_gateway(Arc::new(AtomicUsize::new(0)));
+        gateway.set_audit_path(db.clone());
+        gateway
+            .invoke("count", json!({}), &CallContext::agent("s-real"))
+            .unwrap();
+        gateway.permissions().write().unwrap().add_rule(ToolRule {
+            pattern: "count".into(),
+            decision: RuleDecision::Deny,
+            reason: None,
+        });
+        gateway
+            .invoke("count", json!({}), &CallContext::manual("m"))
+            .unwrap();
+        let rows = AuditLog::open(&db)
+            .unwrap()
+            .query(&Default::default())
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(
+            rows.iter()
+                .any(|r| r.session_id == "s-real" && r.status == AuditStatus::Success)
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r.session_id == "m" && r.status == AuditStatus::Denied)
+        );
     }
 
     #[test]

@@ -19,8 +19,11 @@ pub type SessionCell = Arc<RwLock<String>>;
 
 /// The session label an agent call is recorded under.
 ///
-/// Falls back to `omp-unbound:<tool call id>` when the adapter has not bound a
-/// session yet, so the audit row still says which call it was.
+/// The real session id comes from the cell the adapter fills once OMP reports
+/// the session it is bound to; OMP's `HostToolContext` itself only carries the
+/// tool call id. Degraded case: a warm process before its first session has no
+/// id yet, so the row falls back to `omp-unbound:<tool call id>` and still says
+/// which call it was.
 pub fn session_label(session: &SessionCell, tool_call_id: &str) -> String {
     let current = session.read().map(|s| s.clone()).unwrap_or_default();
     if current.is_empty() {

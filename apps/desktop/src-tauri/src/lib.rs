@@ -152,6 +152,14 @@ pub fn run() {
             // Start a runtime now, so the first session opens without waiting for
             // Node to boot. The process is launched session-less and moved onto
             // whichever session the user opens first.
+            // Every tool call, agent or manual, is audited by the gateway (S3).
+            if let Ok(directory) = app.path().app_data_dir()
+                && let Ok(state) = app
+                    .state::<std::sync::Mutex<tool_system::MtsState>>()
+                    .lock()
+            {
+                state.gateway.0.set_audit_path(directory.join("audit.db"));
+            }
             let gateway = app
                 .state::<std::sync::Mutex<tool_system::MtsState>>()
                 .lock()
