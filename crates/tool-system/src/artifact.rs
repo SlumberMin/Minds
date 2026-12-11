@@ -200,7 +200,6 @@ fn mime_to_extension(mime: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use std::fs;
 
 	fn temp_store() -> (ArtifactStore, tempfile::TempDir) {
 		let dir = tempfile::tempdir().unwrap();

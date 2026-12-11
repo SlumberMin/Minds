@@ -310,8 +310,10 @@ mod tests {
 
 	#[test]
 	fn read_only_tool_auto_approved() {
-		let mut annotations = ToolAnnotations::default();
-		annotations.read_only_hint = true;
+		let annotations = ToolAnnotations {
+			read_only_hint: true,
+			..Default::default()
+		};
 		let tool = make_tool("git_status", annotations);
 
 		let manager = ToolPermissionManager::new(PolicyMode::AskBeforeWrite);
@@ -320,8 +322,10 @@ mod tests {
 
 	#[test]
 	fn destructive_tool_requires_confirmation() {
-		let mut annotations = ToolAnnotations::default();
-		annotations.destructive_hint = true;
+		let annotations = ToolAnnotations {
+			destructive_hint: true,
+			..Default::default()
+		};
 		let tool = make_tool("file_delete", annotations);
 
 		let manager = ToolPermissionManager::new(PolicyMode::Yolo);
@@ -333,8 +337,10 @@ mod tests {
 
 	#[test]
 	fn admin_tool_always_denied() {
-		let mut annotations = ToolAnnotations::default();
-		annotations.requires_admin = true;
+		let annotations = ToolAnnotations {
+			requires_admin: true,
+			..Default::default()
+		};
 		let tool = make_tool("system_config", annotations);
 
 		let manager = ToolPermissionManager::new(PolicyMode::Yolo);
