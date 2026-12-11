@@ -1,43 +1,17 @@
 //! Tool management commands: list, search, execute, permissions, and audit.
 //!
 //! These commands bridge the frontend tools feature to the MTS backend.
-//! Tools are managed through a global ToolRegistry + RoutingExecutor stored
-//! in Tauri's managed state.
+//! Tools are managed through a global MtsState (ToolRegistry + RoutingExecutor
+//! + ToolPermissionManager) stored in Tauri's managed state.
 
-use tauri::Manager;
+use std::sync::Mutex;
 
-use minds_tool_system::{
-	ToolManifest, ToolRegistry, ToolResult,
-};
+use serde_json::Value;
+use tauri::{Manager, State};
 
-/// Tool summary for the list view.
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolSummary {
-	pub id: String,
-	pub name: String,
-	pub description: String,
-	pub version: String,
-	pub category: String,
-	pub pack_id: Option<String>,
-	pub read_only: bool,
-	pub destructive: bool,
-}
+use minds_tool_system::{ExecutionContext, ToolExecutor, ToolManifest};
 
-impl From<&ToolManifest> for ToolSummary {
-	fn from(tool: &ToolManifest) -> Self {
-		Self {
-			id: tool.id.clone(),
-			name: tool.name.clone(),
-			description: tool.description.clone(),
-			version: tool.version.clone(),
-			category: serde_json::to_string(&tool.category).unwrap_or_default().trim_matches('"').to_string(),
-			pack_id: tool.pack_id.clone(),
-			read_only: tool.annotations.read_only_hint,
-			destructive: tool.annotations.destructive_hint,
-		}
-	}
-}
+use crate::tool_system::MtsState;
 
 /// Tool execution record from the audit log.
 #[derive(Clone, serde::Serialize)]
@@ -62,31 +36,38 @@ pub struct ToolPermissionRecord {
 	pub reason: Option<String>,
 }
 
+/// Serialize a ToolManifest for the frontend (full manifest).
+fn manifest_to_value(tool: &ToolManifest) -> Value {
+	serde_json::to_value(tool).unwrap_or(Value::Null)
+}
+
 /// List all registered tools.
 #[tauri::command]
-pub fn list_tools() -> Vec<ToolSummary> {
-	// TODO: Access ToolRegistry from Tauri managed state
-	// For now, return empty list until registry is wired into app state
-	Vec::new()
+pub fn list_tools(mts: State<'_, Mutex<MtsState>>) -> Result<Vec<Value>, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	Ok(state.registry.all().iter().map(|t| manifest_to_value(t)).collect())
 }
 
 /// Get a single tool by ID.
 #[tauri::command]
-pub fn get_tool(id: String) -> Option<ToolSummary> {
-	// TODO: Access ToolRegistry from managed state
-	None
+pub fn get_tool(id: String, mts: State<'_, Mutex<MtsState>>) -> Result<Option<Value>, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	Ok(state.registry.get(&id).map(|t| manifest_to_value(t)))
 }
 
 /// Search tools by name/description.
 #[tauri::command]
-pub fn search_tools(query: String) -> Vec<ToolSummary> {
-	// TODO: Access ToolRegistry from managed state
-	Vec::new()
+pub fn search_tools(query: String, mts: State<'_, Mutex<MtsState>>) -> Result<Vec<Value>, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	Ok(state.registry.search(&query).iter().map(|t| manifest_to_value(t)).collect())
 }
 
 /// List recent tool executions from the audit log.
 #[tauri::command]
-pub fn list_tool_executions(app: tauri::AppHandle, limit: Option<usize>) -> Result<Vec<ToolExecutionRecord>, String> {
+pub fn list_tool_executions(
+	app: tauri::AppHandle,
+	limit: Option<usize>,
+) -> Result<Vec<ToolExecutionRecord>, String> {
 	let db_path = app
 		.path()
 		.app_data_dir()
@@ -115,7 +96,10 @@ pub fn list_tool_executions(app: tauri::AppHandle, limit: Option<usize>) -> Resu
 			session_id: entry.session_id,
 			tool_id: entry.tool_id,
 			args_hash: entry.args_hash,
-			status: serde_json::to_string(&entry.status).unwrap_or_default().trim_matches('"').to_string(),
+			status: serde_json::to_string(&entry.status)
+				.unwrap_or_default()
+				.trim_matches('"')
+				.to_string(),
 			duration_ms: entry.duration_ms,
 			error_code: entry.error_code,
 		})
@@ -124,9 +108,21 @@ pub fn list_tool_executions(app: tauri::AppHandle, limit: Option<usize>) -> Resu
 
 /// List tool permission rules.
 #[tauri::command]
-pub fn list_tool_permissions() -> Vec<ToolPermissionRecord> {
-	// TODO: Access ToolPermissionManager from managed state
-	Vec::new()
+pub fn list_tool_permissions(mts: State<'_, Mutex<MtsState>>) -> Result<Vec<ToolPermissionRecord>, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let perms = state.permissions.lock().map_err(|e| format!("锁失败：{e}"))?;
+	Ok(perms
+		.rules()
+		.iter()
+		.map(|rule| ToolPermissionRecord {
+			tool_id: rule.pattern.clone(),
+			decision: serde_json::to_string(&rule.decision)
+				.unwrap_or_default()
+				.trim_matches('"')
+				.to_string(),
+			reason: rule.reason.clone(),
+		})
+		.collect())
 }
 
 /// Set a permission rule for a tool.
@@ -135,8 +131,22 @@ pub fn set_tool_permission(
 	tool_id: String,
 	decision: String,
 	reason: Option<String>,
+	mts: State<'_, Mutex<MtsState>>,
 ) -> Result<(), String> {
-	// TODO: Access ToolPermissionManager from managed state
+	let rule_decision = match decision.as_str() {
+		"allow" => minds_tool_system::RuleDecision::Allow,
+		"deny" => minds_tool_system::RuleDecision::Deny,
+		"ask" => minds_tool_system::RuleDecision::Ask,
+		other => return Err(format!("未知权限决策：{other}")),
+	};
+
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+	let mut perms = state.permissions.lock().map_err(|e| format!("锁失败：{e}"))?;
+	perms.add_rule(minds_tool_system::ToolRule {
+		pattern: tool_id,
+		decision: rule_decision,
+		reason,
+	});
 	Ok(())
 }
 
@@ -144,9 +154,22 @@ pub fn set_tool_permission(
 #[tauri::command]
 pub async fn execute_tool(
 	tool_id: String,
-	args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-	// TODO: Access RoutingExecutor from managed state
-	// For now, return an error indicating the executor is not wired up
-	Err("工具执行器尚未接入".to_string())
+	args: Value,
+	mts: State<'_, Mutex<MtsState>>,
+) -> Result<Value, String> {
+	let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+
+	let tool = state
+		.registry
+		.get(&tool_id)
+		.ok_or_else(|| format!("工具未找到：{tool_id}"))?
+		.clone();
+
+	let ctx = ExecutionContext::new(format!("tool-{tool_id}"));
+	let tool_result = state
+		.executor
+		.execute(&tool, args, &ctx)
+		.map_err(|e| format!("执行失败：{e}"))?;
+
+	Ok(serde_json::to_value(&tool_result).unwrap_or(Value::Null))
 }

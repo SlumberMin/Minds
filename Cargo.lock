@@ -2332,6 +2332,8 @@ dependencies = [
  "minds-runtime-omp",
  "minds-runtime-synthetic",
  "minds-terminal",
+ "minds-tool-desktop",
+ "minds-tool-developer",
  "minds-tool-system",
  "minds-workspace",
  "notify",

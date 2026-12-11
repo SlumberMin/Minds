@@ -43,7 +43,7 @@ pub use manifest::{
 	ExecutorRef, ExecutionPolicy, Platform, ScriptRuntime, ToolAnnotations, ToolCategory,
 	ToolId, ToolManifest, ToolPack,
 };
-pub use mcp::{McpClient, McpExecutor, McpToolDefinition, MockMcpClient};
+pub use mcp::{McpClient, McpExecutor, McpToolDefinition, MockMcpClient, StdioMcpClient};
 pub use pack::{PackError, PackInfo, PackManager, PackStatus};
 pub use permission::{
 	PermissionDecision, PolicyMode, RuleDecision, ToolPermissionManager, ToolRule,

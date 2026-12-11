@@ -4,6 +4,45 @@
 
 ---
 
+## 2026-12-11 · MTS 真实数据接线
+
+将 Tauri 命令从 stub 改为真实数据：注册 ToolRegistry + RoutingExecutor + ToolPermissionManager 到 Tauri managed state，实现 StdioMcpClient，前端 store 挂载时自动加载。
+
+### 已完成
+
+- **Tauri managed state 接线**（`tool_system.rs` + `lib.rs`）：
+  - 新建 `MtsState` 结构体，包含 ToolRegistry、RoutingExecutor、ToolPermissionManager
+  - `build()` 函数注册 desktop（17 个）+ developer（9 个）共 26 个内置工具
+  - RoutingExecutor 装配 Native + Script + MCP 三个后端
+  - `lib.rs` 通过 `app.manage(Mutex::new(MtsState))` 注册
+
+- **Tauri 命令真实实现**（`commands/tools.rs`）：
+  - `list_tools` / `get_tool` / `search_tools` — 从 ToolRegistry 读取，返回完整 ToolManifest JSON
+  - `list_tool_permissions` — 从 ToolPermissionManager 读取规则
+  - `set_tool_permission` — 添加权限规则（allow/deny/ask）
+  - `execute_tool` — 查找工具 → 构建 ExecutionContext → RoutingExecutor.execute()
+
+- **StdioMcpClient**（`mcp.rs`）：
+  - JSON-RPC 2.0 over stdio 传输
+  - `spawn()` 启动子进程，自动 initialize + notifications/initialized
+  - `list_tools()` → tools/list 请求
+  - `call_tool()` → tools/call 请求
+  - 行分隔 JSON，BufReader 读取响应
+
+- **前端数据加载**（`tools-store.ts` + `tools-view.tsx`）：
+  - store 新增 `load()` action，并行调用 listTools + listExecutions + listPermissions
+  - ToolsView 挂载时 useEffect 调用 load()
+  - 加载态和错误态 UI 反馈
+  - isTauriHost 守卫，浏览器预览不发起 IPC
+
+### 测试统计
+
+- **tool-system**：58 个单元测试 + 6 个集成测试全部通过
+- **前端**：383 个测试全部通过
+- **全部门禁**：typecheck + lint + design-lint + arch-check + runtime-lock 全绿
+
+---
+
 ## 2026-12-11 · MTS 全链路接线完成
 
 完成 MTS 从后端到前端的完整接线：统一执行器路由、Tauri 命令、Recipe YAML 加载、前端工具页面挂载。

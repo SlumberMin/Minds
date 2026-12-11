@@ -19,6 +19,7 @@ mod native_glass;
 mod session;
 mod session_watcher;
 mod settings;
+mod tool_system;
 mod trace_observer;
 mod warm_runtime;
 
@@ -212,6 +213,7 @@ pub fn run() {
         .manage(std::sync::Mutex::new(
             minds_terminal::TerminalRegistry::new(),
         ))
+        .manage(std::sync::Mutex::new(tool_system::build()))
         .invoke_handler(tauri::generate_handler![
             commands::runtime::detect_runtime,
             commands::runtime::diagnostics_path,

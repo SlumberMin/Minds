@@ -1,5 +1,8 @@
 import { create } from "zustand";
 
+import { isTauriHost } from "../../../bridge";
+import { listExecutions, listPermissions, listTools } from "../api/tools-api";
+
 export interface ToolManifest {
 	id: string;
 	name: string;
@@ -80,7 +83,7 @@ interface ToolsState {
 	isLoading: boolean;
 	error: string | null;
 
-	// Actions
+	load: () => Promise<void>;
 	setTools: (tools: ToolManifest[]) => void;
 	setExecutions: (executions: ToolExecution[]) => void;
 	setPermissions: (permissions: ToolPermission[]) => void;
@@ -88,7 +91,6 @@ interface ToolsState {
 	setLoading: (loading: boolean) => void;
 	setError: (error: string | null) => void;
 
-	// Computed
 	getToolById: (id: string) => ToolManifest | undefined;
 	getToolsByCategory: (category: ToolCategory) => ToolManifest[];
 	getRecentExecutions: (limit?: number) => ToolExecution[];
@@ -101,6 +103,21 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
 	selectedToolId: null,
 	isLoading: false,
 	error: null,
+
+	load: async () => {
+		if (!isTauriHost) return;
+		set({ isLoading: true, error: null });
+		try {
+			const [tools, executions, permissions] = await Promise.all([
+				listTools(),
+				listExecutions(),
+				listPermissions(),
+			]);
+			set({ tools, executions, permissions, isLoading: false });
+		} catch (err) {
+			set({ error: String(err), isLoading: false });
+		}
+	},
 
 	setTools: (tools) => set({ tools }),
 	setExecutions: (executions) => set({ executions }),

@@ -5,6 +5,8 @@
 //! allowing unified tool management across native, script, and MCP tools.
 
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -74,6 +76,158 @@ impl McpClient for MockMcpClient {
 			.get(name)
 			.cloned()
 			.ok_or_else(|| ToolError::NotFound(name.to_string()))
+	}
+
+	fn server_name(&self) -> &str {
+		&self.name
+	}
+}
+
+/// MCP server client over stdio JSON-RPC 2.0.
+///
+/// Spawns a child process and communicates via line-delimited JSON-RPC on
+/// stdin/stdout. This is the standard MCP transport for local servers.
+pub struct StdioMcpClient {
+	name: String,
+	child: Mutex<Child>,
+}
+
+impl StdioMcpClient {
+	/// Spawn an MCP server process and initialize the connection.
+	///
+	/// The `command` is the server binary (e.g. "node", "python"), and `args`
+	/// are its arguments (e.g. ["server.js"]). The child process is expected
+	/// to speak JSON-RPC 2.0 over newline-delimited JSON on stdin/stdout.
+	pub fn spawn(name: &str, command: &str, args: &[&str]) -> Result<Self, ToolError> {
+		let child = Command::new(command)
+			.args(args)
+			.stdin(Stdio::piped())
+			.stdout(Stdio::piped())
+			.stderr(Stdio::piped())
+			.spawn()
+			.map_err(|e| ToolError::Executor(format!("failed to spawn MCP server {name}: {e}")))?;
+
+		let mut client = Self {
+			name: name.to_string(),
+			child: Mutex::new(child),
+		};
+
+		client.initialize()?;
+		Ok(client)
+	}
+
+	fn initialize(&mut self) -> Result<(), ToolError> {
+		let result = self.call_raw("initialize", json!({
+			"protocolVersion": "2024-11-05",
+			"capabilities": {},
+			"clientInfo": { "name": "minds", "version": "0.1.0" }
+		}))?;
+		if result.get("error").is_some() {
+			return Err(ToolError::Executor(format!(
+				"MCP server {} initialize failed: {}",
+				self.name,
+				result["error"]
+			)));
+		}
+		// Send initialized notification (no response expected)
+		self.send_notification("notifications/initialized", json!({}))?;
+		Ok(())
+	}
+
+	fn send_notification(&self, method: &str, params: Value) -> Result<(), ToolError> {
+		let msg = json!({
+			"jsonrpc": "2.0",
+			"method": method,
+			"params": params,
+		});
+		let mut child = self.child.lock().map_err(|e| ToolError::Executor(format!("{e}")))?;
+		let stdin = child
+			.stdin
+			.as_mut()
+			.ok_or_else(|| ToolError::Executor("stdin not available".into()))?;
+		let line = serde_json::to_string(&msg)
+			.map_err(|e| ToolError::Executor(format!("serialize: {e}")))?;
+		writeln!(stdin, "{line}")
+			.map_err(|e| ToolError::Executor(format!("write: {e}")))?;
+		stdin
+			.flush()
+			.map_err(|e| ToolError::Executor(format!("flush: {e}")))?;
+		Ok(())
+	}
+
+	fn call_raw(&self, method: &str, params: Value) -> Result<Value, ToolError> {
+		let msg = json!({
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": method,
+			"params": params,
+		});
+
+		let mut child = self.child.lock().map_err(|e| ToolError::Executor(format!("{e}")))?;
+		let stdin = child
+			.stdin
+			.as_mut()
+			.ok_or_else(|| ToolError::Executor("stdin not available".into()))?;
+		let line = serde_json::to_string(&msg)
+			.map_err(|e| ToolError::Executor(format!("serialize: {e}")))?;
+		writeln!(stdin, "{line}")
+			.map_err(|e| ToolError::Executor(format!("write: {e}")))?;
+		stdin
+			.flush()
+			.map_err(|e| ToolError::Executor(format!("flush: {e}")))?;
+
+		let stdout = child
+			.stdout
+			.as_mut()
+			.ok_or_else(|| ToolError::Executor("stdout not available".into()))?;
+		let mut reader = BufReader::new(stdout);
+		let mut response_line = String::new();
+		reader
+			.read_line(&mut response_line)
+			.map_err(|e| ToolError::Executor(format!("read: {e}")))?;
+
+		serde_json::from_str(&response_line)
+			.map_err(|e| ToolError::Executor(format!("parse response: {e}")))
+	}
+}
+
+impl McpClient for StdioMcpClient {
+	fn list_tools(&self) -> Result<Vec<McpToolDefinition>, ToolError> {
+		let response = self.call_raw("tools/list", json!({}))?;
+		let tools = response
+			.get("result")
+			.and_then(|r| r.get("tools"))
+			.and_then(|t| t.as_array())
+			.ok_or_else(|| ToolError::Executor("invalid tools list response".into()))?;
+
+		tools
+			.iter()
+			.map(|t| {
+				Ok(McpToolDefinition {
+					name: t
+						.get("name")
+						.and_then(|n| n.as_str())
+						.ok_or_else(|| ToolError::Executor("tool missing name".into()))?
+						.to_string(),
+					description: t
+						.get("description")
+						.and_then(|d| d.as_str())
+						.map(String::from),
+					input_schema: t.get("inputSchema").cloned(),
+				})
+			})
+			.collect()
+	}
+
+	fn call_tool(&self, name: &str, args: Value) -> Result<Value, ToolError> {
+		let response = self.call_raw(
+			"tools/call",
+			json!({ "name": name, "arguments": args }),
+		)?;
+		response
+			.get("result")
+			.cloned()
+			.ok_or_else(|| ToolError::Executor(format!("tool call failed: {response}")))
 	}
 
 	fn server_name(&self) -> &str {

@@ -29,6 +29,8 @@ minds-git = { path = "../../../crates/git" }
 minds-runtime = { path = "../../../crates/runtime" }
 minds-runtime-omp = { path = "../../../crates/runtime-omp" }
 minds-tool-system = { path = "../../../crates/tool-system" }
+minds-tool-desktop = { path = "../../../crates/tool-desktop" }
+minds-tool-developer = { path = "../../../crates/tool-developer" }
 minds-runtime-synthetic = { path = "../../../crates/runtime-synthetic" }
 minds-terminal = { path = "../../../crates/terminal" }
 minds-workspace = { path = "../../../crates/workspace" }
