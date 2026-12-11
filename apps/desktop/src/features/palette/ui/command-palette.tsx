@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useModelsStore } from "../../conversation/model/models-store";
 import { useSessionListStore } from "../../sessions/model/session-list-store";
+import { useToolsStore } from "../../tools/model/tools-store";
 import { useWorkspaceStore } from "../../workspace/model/workspace-store";
 import { commands, commandVersion, subscribeCommands } from "../model/command-registry";
 import { rankCommands } from "../model/fuzzy";
@@ -38,6 +39,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 	const sessions = useSessionListStore((state) => state.sessions);
 	const models = useModelsStore((state) => state.models);
 	const workspaces = useWorkspaceStore((state) => state.workspaces);
+	const tools = useToolsStore((state) => state.tools);
 	// The version is read here so the memo recomputes; the linter cannot see
 	// that the registry is external mutable state.
 	const ranked = useMemo(() => {
@@ -45,9 +47,10 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 		void sessions;
 		void models;
 		void workspaces;
+		void tools;
 		void open;
 		return rankCommands(commands.all(), query, recentCommandIds());
-	}, [query, registryVersion, sessions, models, workspaces, open]);
+	}, [query, registryVersion, sessions, models, workspaces, tools, open]);
 
 	// Reset whenever the panel opens, and remember where focus came from.
 	useEffect(() => {
@@ -70,6 +73,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
 		}
 		void useModelsStore.getState().load();
 		void useWorkspaceStore.getState().load();
+		void useToolsStore.getState().load();
 	}, [open]);
 
 	// Clamp the selection when the result set shrinks.

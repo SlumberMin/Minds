@@ -16,6 +16,7 @@ import { useConversationStore } from "../../conversation/model/conversation-stor
 import { useModelsStore } from "../../conversation/model/models-store";
 import { cwdLabel, useSessionListStore } from "../../sessions/model/session-list-store";
 import { SETTINGS_GROUPS, type SettingsGroupId } from "../../settings/model/settings-nav";
+import { useToolsStore } from "../../tools/model/tools-store";
 import { useWorkspaceStore } from "../../workspace/model/workspace-store";
 import type { CommandDefinition, CommandSource } from "./command-registry";
 import { commands } from "./command-registry";
@@ -89,6 +90,20 @@ function settingsCommands(handlers: DynamicHandlers): CommandDefinition[] {
 	}));
 }
 
+function toolCommands(): CommandDefinition[] {
+	const { tools } = useToolsStore.getState();
+	return tools.slice(0, 50).map((tool) => ({
+		id: `tool.run.${tool.id}`,
+		title: `运行工具 ${tool.name}`,
+		group: "工具" as const,
+		keywords: [tool.id, tool.description, tool.category],
+		searchOnly: true,
+		run: () => {
+			useToolsStore.getState().selectTool(tool.id);
+		},
+	}));
+}
+
 /** Add the live sources; the returned function takes them out again. */
 export function registerDynamicCommands(handlers: DynamicHandlers): () => void {
 	const sources: CommandSource[] = [
@@ -96,6 +111,7 @@ export function registerDynamicCommands(handlers: DynamicHandlers): () => void {
 		() => modelCommands(handlers),
 		() => workspaceCommands(handlers),
 		() => settingsCommands(handlers),
+		() => toolCommands(),
 	];
 	const removers = sources.map((source) => commands.addSource(source));
 	return () => {

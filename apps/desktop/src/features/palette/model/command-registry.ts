@@ -8,7 +8,7 @@
  */
 import { recordCommandUse } from "./recency";
 
-export type CommandGroup = "会话" | "模型" | "工作区" | "设置" | "帮助";
+export type CommandGroup = "会话" | "模型" | "工作区" | "设置" | "工具" | "帮助";
 
 export interface CommandDefinition {
 	/** Stable id, `domain.action`, used for tests and recency tracking. */

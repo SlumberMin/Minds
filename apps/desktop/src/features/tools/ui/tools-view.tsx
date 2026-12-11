@@ -1,41 +1,109 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import { useToolsStore } from "../model/tools-store";
 
+import { ArtifactViewer } from "./artifact-viewer";
 import { ExecutionHistory } from "./execution-history";
+import { PackManagement } from "./pack-management";
+import { RecipeView } from "./recipe-view";
 import { ToolDetail } from "./tool-detail";
 import { ToolList } from "./tool-list";
+import { UsageAnalytics } from "./usage-analytics";
+
+type Tab = "tools" | "recipes" | "packs" | "artifacts" | "analytics";
+
+const TABS: { id: Tab; label: string }[] = [
+	{ id: "tools", label: "工具" },
+	{ id: "recipes", label: "配方" },
+	{ id: "packs", label: "工具包" },
+	{ id: "artifacts", label: "产物" },
+	{ id: "analytics", label: "分析" },
+];
 
 export function ToolsView() {
 	const load = useToolsStore((s) => s.load);
 	const isLoading = useToolsStore((s) => s.isLoading);
 	const error = useToolsStore((s) => s.error);
+	const [tab, setTab] = useState<Tab>("tools");
 
 	useEffect(() => {
 		void load();
 	}, [load]);
 
 	return (
-		<div className="flex h-full min-h-0 min-w-0 flex-1">
-			<div className="w-80 shrink-0 overflow-y-auto border-r">
-				<ToolList />
+		<div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+			<div className="flex shrink-0 items-center gap-1 border-b px-4 py-2">
+				{TABS.map((t) => (
+					<button
+						type="button"
+						key={t.id}
+						onClick={() => setTab(t.id)}
+						className={`rounded-md px-3 py-1 text-sm transition-colors ${
+							tab === t.id
+								? "bg-accent font-medium text-foreground"
+								: "text-muted-foreground hover:bg-accent/50"
+						}`}
+					>
+						{t.label}
+					</button>
+				))}
 			</div>
-			<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-				<div className="flex-1">
-					{error ? (
-						<p className="p-6 text-sm text-destructive">{error}</p>
-					) : isLoading ? (
-						<div className="flex flex-1 items-center justify-center p-6">
-							<span className="text-2xs text-muted-foreground">正在加载工具…</span>
+
+			{tab === "tools" && (
+				<div className="flex min-h-0 min-w-0 flex-1">
+					<div className="w-80 shrink-0 overflow-y-auto border-r">
+						{error ? (
+							<p className="p-4 text-sm text-destructive">{error}</p>
+						) : isLoading ? (
+							<div className="flex items-center justify-center p-6">
+								<span className="text-2xs text-muted-foreground">正在加载工具…</span>
+							</div>
+						) : (
+							<ToolList />
+						)}
+					</div>
+					<div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+						<div className="flex-1">
+							{error ? (
+								<p className="p-6 text-sm text-destructive">{error}</p>
+							) : isLoading ? (
+								<div className="flex flex-1 items-center justify-center p-6">
+									<span className="text-2xs text-muted-foreground">正在加载工具…</span>
+								</div>
+							) : (
+								<ToolDetail />
+							)}
 						</div>
-					) : (
-						<ToolDetail />
-					)}
+						<div className="max-h-80 shrink-0 border-t overflow-y-auto">
+							<ExecutionHistory />
+						</div>
+					</div>
 				</div>
-				<div className="max-h-80 shrink-0 border-t overflow-y-auto">
-					<ExecutionHistory />
+			)}
+
+			{tab === "recipes" && (
+				<div className="flex min-h-0 min-w-0 flex-1">
+					<RecipeView />
 				</div>
-			</div>
+			)}
+
+			{tab === "packs" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<PackManagement />
+				</div>
+			)}
+
+			{tab === "artifacts" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<ArtifactViewer />
+				</div>
+			)}
+
+			{tab === "analytics" && (
+				<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<UsageAnalytics />
+				</div>
+			)}
 		</div>
 	);
 }
