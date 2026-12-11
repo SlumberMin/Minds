@@ -187,21 +187,85 @@ impl MemoryStore {
         Ok(out)
     }
 
-    /// Rebuild the scope's FTS index from Markdown (cheap; the files win).
+    /// Sync the scope's FTS index from Markdown incrementally: only files whose
+    /// (mtime, size) changed are re-parsed; deleted files drop their rows. The
+    /// Markdown stays the source of truth — deleting `.index.sqlite` rebuilds.
     fn index(&self, scope: &Scope) -> Result<Connection, MemoryError> {
         let dir = self.scope_dir(scope);
         std::fs::create_dir_all(&dir)?;
-        let conn = Connection::open(dir.join(".index.sqlite"))?;
+        let mut conn = Connection::open(dir.join(".index.sqlite"))?;
         conn.execute_batch(
             "CREATE VIRTUAL TABLE IF NOT EXISTS mem USING fts5(id UNINDEXED, title, body);\
-             DELETE FROM mem;",
+             CREATE TABLE IF NOT EXISTS files(name TEXT PRIMARY KEY, mtime INTEGER NOT NULL, size INTEGER NOT NULL, mem_id TEXT);",
         )?;
-        for m in self.list(scope)?.into_iter().filter(|m| !m.invalid) {
-            conn.execute(
-                "INSERT INTO mem(id, title, body) VALUES (?1, ?2, ?3)",
-                params![m.id, m.title, m.body],
-            )?;
+        let mut seen: Vec<(String, i64, i64, PathBuf)> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("md") {
+                    continue;
+                }
+                let Some(name) = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(str::to_string)
+                else {
+                    continue;
+                };
+                let Ok(meta) = entry.metadata() else { continue };
+                let mtime = meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos() as i64);
+                seen.push((name, mtime, meta.len() as i64, path));
+            }
         }
+        let tx = conn.transaction()?;
+        {
+            let known: std::collections::HashMap<String, (i64, i64, Option<String>)> = {
+                let mut stmt = tx.prepare("SELECT name, mtime, size, mem_id FROM files")?;
+                stmt.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?
+                    .filter_map(Result::ok)
+                    .collect()
+            };
+            let drop_row = |name: &str, mem_id: &Option<String>| -> Result<(), rusqlite::Error> {
+                if let Some(id) = mem_id {
+                    tx.execute("DELETE FROM mem WHERE id = ?1", params![id])?;
+                }
+                tx.execute("DELETE FROM files WHERE name = ?1", params![name])?;
+                Ok(())
+            };
+            for (name, (_, _, mem_id)) in &known {
+                if !seen.iter().any(|(n, ..)| n == name) {
+                    drop_row(name, mem_id)?;
+                }
+            }
+            for (name, mtime, size, path) in &seen {
+                if let Some((m, s, mem_id)) = known.get(name) {
+                    if m == mtime && s == size {
+                        continue;
+                    }
+                    drop_row(name, mem_id)?;
+                }
+                let parsed = std::fs::read_to_string(path)
+                    .ok()
+                    .as_deref()
+                    .and_then(parse_md)
+                    .filter(|m| !m.invalid);
+                if let Some(m) = &parsed {
+                    tx.execute(
+                        "INSERT INTO mem(id, title, body) VALUES (?1, ?2, ?3)",
+                        params![m.id, m.title, m.body],
+                    )?;
+                }
+                tx.execute(
+                    "INSERT INTO files(name, mtime, size, mem_id) VALUES (?1, ?2, ?3, ?4)",
+                    params![name, mtime, size, parsed.map(|m| m.id)],
+                )?;
+            }
+        }
+        tx.commit()?;
         Ok(conn)
     }
 
@@ -393,6 +457,33 @@ mod tests {
         assert!(store.search("alpha\" OR body:*", &s, 5).is_ok());
         assert!(store.search("***", &s, 5).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn index_syncs_external_edits_and_deletes() {
+        let root = tmp("sync");
+        let store = MemoryStore::new(&root);
+        let scope = Scope::Global;
+        let dir = root.join(scope.dir_name());
+        std::fs::create_dir_all(&dir).expect("dir");
+        let file = dir.join("ext.md");
+        std::fs::write(
+            &file,
+            "---\nid: ext\ninvalid: false\n---\n# alpha\n\nzebra notes\n",
+        )
+        .expect("w");
+        assert_eq!(store.search("zebra", &scope, 5).expect("s").len(), 1);
+        // Unchanged file: still exactly one row, no duplicates.
+        assert_eq!(store.search("zebra", &scope, 5).expect("s").len(), 1);
+        std::fs::write(
+            &file,
+            "---\nid: ext\ninvalid: false\n---\n# alpha\n\nquokka notes, longer\n",
+        )
+        .expect("w");
+        assert!(store.search("zebra", &scope, 5).expect("s").is_empty());
+        assert_eq!(store.search("quokka", &scope, 5).expect("s").len(), 1);
+        std::fs::remove_file(&file).expect("rm");
+        assert!(store.search("quokka", &scope, 5).expect("s").is_empty());
     }
 
     #[test]
