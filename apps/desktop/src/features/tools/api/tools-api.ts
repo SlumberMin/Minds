@@ -1,5 +1,27 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { isTauriHost } from "../../../bridge/host";
 import type { ToolExecution, ToolManifest, ToolPermission } from "../model/tools-store";
+
+/** Read-only commands answer with empty data in the browser preview. */
+const PREVIEW_EMPTY: Record<string, unknown> = {
+	list_tools: [],
+	get_tool: null,
+	search_tools: [],
+	list_tool_executions: [],
+	list_tool_permissions: [],
+	list_recipes: [],
+	get_tool_dependency_graph: { nodes: [], edges: [] },
+};
+
+/**
+ * Guarded invoke: outside the Tauri shell there is no IPC, so reads return
+ * empty data and writes fail with a readable message instead of a TypeError.
+ */
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+	if (isTauriHost) return tauriInvoke<T>(command, args);
+	if (command in PREVIEW_EMPTY) return Promise.resolve(PREVIEW_EMPTY[command] as T);
+	return Promise.reject(new Error("浏览器预览不支持这个操作，请在桌面应用中使用。"));
+}
 
 export async function listTools(): Promise<ToolManifest[]> {
 	return invoke("list_tools");
