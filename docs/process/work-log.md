@@ -4,6 +4,63 @@
 
 ---
 
+## 2026-12-11 · MTS P5 完成：扩展生态
+
+完成 MTS 扩展生态：Script 执行器、MCP 桥接、Recipe 工作流、Tool Pack 打包。
+
+### 已完成
+
+- **Script 执行器**（`script.rs`）：
+  - 支持 PowerShell、Python、Node.js 三种脚本运行时
+  - 脚本通过 stdin 接收 JSON 参数，stdout 返回 JSON 结果
+  - 支持脚本文件（.ps1/.py/.js）和内联代码
+  - 结构化输出解析（status/content/error_code）
+
+- **MCP 桥接**（`mcp.rs`）：
+  - McpClient trait 定义 MCP 服务器接口
+  - McpExecutor 路由工具调用到 MCP 服务器
+  - 自动发现 MCP 服务器工具并转换为 MTS ToolManifest
+  - MockMcpClient 用于测试
+
+- **Recipe 工作流**（`recipe.rs`）：
+  - YAML 定义多步骤工具编排
+  - 步骤间数据传递（$step_id.output 引用）
+  - 输入参数定义与验证
+  - 条件执行与错误处理（continue_on_error）
+  - RecipeContext 跟踪步骤输出
+
+- **Tool Pack 打包**（`pack.rs`）：
+  - PackManager 管理工具包安装/卸载
+  - 从目录加载 pack.json 元数据
+  - 递归复制包文件到安装目录
+  - 扫描已安装包并注册到 ToolRegistry
+  - PackInfo 跟踪安装状态与版本
+
+### 测试统计
+
+- **tool-system**：56 个测试全部通过（新增 13 个）
+- **集成测试**：6 个端到端测试全部通过
+- **总计**：88 个测试，0 失败
+
+### 架构亮点
+
+- **多执行器统一接口**：Native/Script/MCP/Recipe 都实现 ToolExecutor trait
+- **跨语言扩展**：Python/PowerShell/Node.js 脚本无需编译即可扩展 MTS
+- **MCP 生态集成**：无缝接入现有 MCP 服务器工具
+- **工作流编排**：YAML Recipe 让复杂自动化无需编码
+- **第三方生态**：Tool Pack 支持分发和安装工具包
+
+### 下一步
+
+MTS 扩展生态完成。后续可选方向：
+
+- **前端集成**：UI 展示工具列表、权限管理、执行历史
+- **真实 MCP 客户端**：实现完整的 MCP 协议客户端
+- **Recipe 可视化**：图形化编辑和调试 Recipe
+- **Pack 市场**：在线工具包分发平台
+
+---
+
 ## 2026-12-11 · MTS P4+ 完成：截图与输入工具
 
 完成 MTS 最后一批工具：截图和输入自动化。

@@ -24,10 +24,14 @@ pub mod artifact;
 pub mod audit;
 pub mod executor;
 pub mod manifest;
+pub mod mcp;
 pub mod omp_bridge;
+pub mod pack;
 pub mod permission;
+pub mod recipe;
 pub mod registry;
 pub mod result;
+pub mod script;
 pub mod validate;
 
 // Re-export the most commonly used types at the crate root.
@@ -38,8 +42,12 @@ pub use manifest::{
 	ExecutorRef, ExecutionPolicy, Platform, ScriptRuntime, ToolAnnotations, ToolCategory,
 	ToolId, ToolManifest, ToolPack,
 };
+pub use mcp::{McpClient, McpExecutor, McpToolDefinition, MockMcpClient};
+pub use pack::{PackError, PackInfo, PackManager, PackStatus};
 pub use permission::{
 	PermissionDecision, PolicyMode, RuleDecision, ToolPermissionManager, ToolRule,
 };
+pub use recipe::{Recipe, RecipeContext, RecipeExecutor, RecipeInput, RecipeResult, RecipeStep};
 pub use registry::{ToolContext, ToolRegistry, current_platform};
 pub use result::{ToolContent, ToolMetadata, ToolResult, ToolStatus};
+pub use script::ScriptExecutor;
