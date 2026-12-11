@@ -1,4 +1,5 @@
 import { Check, CircleAlert, Pause, X } from "lucide-react";
+import { capabilityLabel } from "../model/capability-label";
 import type { ToolCallEntry } from "../model/tool-call-state";
 import { formatDuration, toolDuration, toolTarget } from "../model/tool-target";
 
@@ -19,11 +20,13 @@ export function ToolCallRow({ call }: { call: ToolCallEntry }) {
 	const failed = call.phase === "finished" && (call.error !== null || (call.exitCode ?? 0) !== 0);
 	const target = toolTarget(call.input);
 	const duration = toolDuration(call.startedAt, call.finishedAt);
+	const capability = capabilityLabel(call.tool, call.input);
 
 	return (
 		<div className="flex min-h-5 items-center gap-2 text-2xs tabular-nums">
 			<StatusMark running={running} waiting={waiting} failed={failed} />
 			<span className="shrink-0 font-mono text-foreground">{call.tool}</span>
+			{capability && <span className="shrink-0 text-muted-foreground">{capability}</span>}
 			{target && (
 				<span className="min-w-0 flex-1 truncate font-mono text-muted-foreground" title={target}>
 					{target}
