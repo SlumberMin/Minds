@@ -3056,3 +3056,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 接线：Layer 1 追加到 `--append-system-prompt`；Layer 2 前置到提示词（宿主标签）。注册表位于 `<app_data>/capabilities.json`。
 - 内置 ego(lite)/AnySearch/Context7 Policy；三条验收提问的路由单测通过。
 - 未做：安装/检测/真实测试流程、能力中心 UI、调用时的“正在使用 X”展示、端到端基线。
+
+## 2026-12-11：能力中心与 AnySearch Provider（ADR-0030）
+
+- 命令 `capability_list/install/set_enabled/verify`。AnySearch 安装时只往 `~/.omp/agent/mcp.json` 写入官方地址（合并写，不动其他字段）；验证会真实执行四项检查：配置存在、OMP 已启用 http 传输、MCP initialize 加 tools/list 里有 search、真实跑一次 search。429 记为限流失败。
+- 设置页“扩展”新增能力中心：状态、Beta/来源说明、安装/验证/启用开关；ego(lite)、Context7 标注“安装流程尚未接入”。
+- 未做：真实网络下的验证结果尚未手动跑过；ego(lite)/Context7 Provider；调用时“正在使用 X”。

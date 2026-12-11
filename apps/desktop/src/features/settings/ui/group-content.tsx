@@ -4,6 +4,7 @@ import type { SettingsGroupId } from "../model/settings-nav";
 import { AgentsSection } from "./agents-section";
 import { AppearanceSection } from "./appearance-section";
 import { ApprovalSection } from "./approval-section";
+import { CapabilitySection } from "./capability-section";
 import { DiagnosticsSection } from "./diagnostics-section";
 import { GeneralSection } from "./general-section";
 import { HooksSection } from "./hooks-section";
@@ -44,6 +45,7 @@ export function GroupContent({
 					<ModelsSection resource={models} onRetry={retryModels} />
 				</>
 			)}
+			{group === "extensions" && <CapabilitySection />}
 			{group === "extensions" && <McpSection />}
 			{group === "skills" && <SkillsSection />}
 			{group === "assistants" && (

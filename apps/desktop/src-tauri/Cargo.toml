@@ -38,6 +38,7 @@ minds-terminal = { path = "../../../crates/terminal" }
 minds-code-intel = { path = "../../../crates/code-intel" }
 minds-memory = { path = "../../../crates/memory" }
 minds-capability = { path = "../../../crates/capability" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 minds-context-compiler = { path = "../../../crates/context-compiler" }
 minds-intelligence-policy = { path = "../../../crates/intelligence-policy" }
 minds-verification = { path = "../../../crates/verification" }

@@ -23,6 +23,14 @@ export {
 	setApprovalPolicy,
 } from "./approval";
 export {
+	type CapabilityEntry,
+	capabilityInstall,
+	capabilityList,
+	capabilitySetEnabled,
+	capabilityVerify,
+	parseCapabilities,
+} from "./capability";
+export {
 	type CheckPreset,
 	type CheckResult,
 	type CheckStatus,
