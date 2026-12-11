@@ -1,6 +1,6 @@
 import { Button } from "@minds/ui";
-import { Download, Package, Store } from "lucide-react";
-import { useMemo } from "react";
+import { Check, Package, ShieldCheck, Store } from "lucide-react";
+import { useMemo, useState } from "react";
 
 import type { ToolManifest } from "../model/tools-store";
 import { useToolsStore } from "../model/tools-store";
@@ -16,6 +16,26 @@ const PREVIEW = 5;
 
 export function ToolMarketplace() {
 	const tools = useToolsStore((s) => s.tools);
+	const permissions = useToolsStore((s) => s.permissions);
+	const setToolPermission = useToolsStore((s) => s.setToolPermission);
+	const [busy, setBusy] = useState<string | null>(null);
+	const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+	const allowed = (pack: PackEntry) =>
+		pack.tools.every((t) => permissions.some((p) => p.toolId === t.id && p.decision === "allow"));
+
+	const enablePack = async (pack: PackEntry) => {
+		setBusy(pack.packId);
+		setNotice(null);
+		try {
+			for (const tool of pack.tools) await setToolPermission(tool.id, "allow");
+			setNotice({ ok: true, text: `已允许 ${pack.packId} 的 ${pack.tools.length} 个工具。` });
+		} catch (error) {
+			setNotice({ ok: false, text: error instanceof Error ? error.message : String(error) });
+		} finally {
+			setBusy(null);
+		}
+	};
 
 	const packs = useMemo(() => {
 		const grouped = new Map<string, ToolManifest[]>();
@@ -41,6 +61,14 @@ export function ToolMarketplace() {
 					</span>
 				}
 			/>
+			{notice && (
+				<p
+					role="status"
+					className={`mb-3 text-xs ${notice.ok ? "text-muted-foreground" : "text-destructive"}`}
+				>
+					{notice.text}
+				</p>
+			)}
 			{packs.length === 0 ? (
 				<EmptyState
 					icon={<Store size={18} aria-hidden="true" />}
@@ -81,9 +109,17 @@ export function ToolMarketplace() {
 								type="button"
 								size="sm"
 								variant="secondary"
-								icon={<Download size={12} aria-hidden="true" />}
+								disabled={busy !== null || allowed(pack)}
+								onClick={() => void enablePack(pack)}
+								icon={
+									allowed(pack) ? (
+										<Check size={12} aria-hidden="true" />
+									) : (
+										<ShieldCheck size={12} aria-hidden="true" />
+									)
+								}
 							>
-								安装
+								{allowed(pack) ? "已全部允许" : busy === pack.packId ? "处理中…" : "全部允许"}
 							</Button>
 						</article>
 					))}

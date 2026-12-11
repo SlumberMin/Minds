@@ -2,6 +2,8 @@ import { Button } from "@minds/ui";
 import { Play, Plus, Trash2, Workflow } from "lucide-react";
 import { useState } from "react";
 
+import { executeTool } from "../api/tools-api";
+import { type NodeRunStatus, runPipeline } from "../model/pipeline-run";
 import { useToolsStore } from "../model/tools-store";
 
 import { EmptyState } from "./kit";
@@ -23,6 +25,13 @@ const NODE_H = 56;
 
 const FIELD =
 	"w-full rounded-lg border bg-card px-2.5 py-1.5 text-xs transition-colors focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30";
+const STATUS_RING: Record<NodeRunStatus, string> = {
+	pending: "opacity-70",
+	running: "border-ring ring-2 ring-ring/40 animate-pulse",
+	done: "border-[var(--tint)]",
+	failed: "border-destructive",
+	skipped: "opacity-40",
+};
 const PORT =
 	"absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border bg-card transition-colors hover:bg-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -34,6 +43,20 @@ export function PipelineEditor() {
 	const [pipelineName, setPipelineName] = useState("");
 	const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
 	const [connectFrom, setConnectFrom] = useState<string | null>(null);
+	const [statuses, setStatuses] = useState<Record<string, NodeRunStatus>>({});
+	const [running, setRunning] = useState(false);
+	const [runMessage, setRunMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+	const run = async () => {
+		setRunning(true);
+		setRunMessage(null);
+		setStatuses({});
+		const result = await runPipeline(nodes, edges, executeTool, (id, status) =>
+			setStatuses((prev) => ({ ...prev, [id]: status })),
+		);
+		setRunMessage({ ok: result.ok, text: result.message });
+		setRunning(false);
+	};
 
 	const addNode = () => {
 		if (!selectedTool) return;
@@ -119,14 +142,23 @@ export function PipelineEditor() {
 						</p>
 					)}
 				</div>
-				<div className="border-t p-3">
+				<div className="flex flex-col gap-2 border-t p-3">
+					{runMessage && (
+						<p
+							role="status"
+							className={`text-2xs leading-relaxed ${runMessage.ok ? "text-muted-foreground" : "text-destructive"}`}
+						>
+							{runMessage.text}
+						</p>
+					)}
 					<Button
 						type="button"
 						size="md"
-						disabled={nodes.length === 0}
+						onClick={() => void run()}
+						disabled={nodes.length === 0 || running}
 						icon={<Play size={12} aria-hidden="true" />}
 					>
-						运行管道
+						{running ? "运行中…" : "运行管道"}
 					</Button>
 				</div>
 			</aside>
@@ -182,7 +214,9 @@ export function PipelineEditor() {
 							key={node.id}
 							className={`group absolute flex rounded-lg border bg-card shadow-sm transition-shadow hover:shadow-md ${
 								isSelected ? "border-ring" : ""
-							} ${isConnecting ? "ring-2 ring-ring/30" : ""}`}
+							} ${isConnecting ? "ring-2 ring-ring/30" : ""} ${
+								statuses[node.id] ? STATUS_RING[statuses[node.id] as NodeRunStatus] : ""
+							}`}
 							style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
 						>
 							<button
