@@ -4,6 +4,8 @@
 //! always be rebuilt. Scopes are isolated: a search never crosses scopes
 //! (OWASP LLM08, acceptance §4.13).
 
+pub mod extract;
+
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, params};
