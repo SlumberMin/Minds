@@ -3,6 +3,7 @@
  * nested by parent_id, colored by SpanKind. Clicking a span opens a detail panel.
  */
 
+import { GanttChart } from "lucide-react";
 import type { SpanData, SpanKind } from "../../../bridge/trace";
 import { useTraceStore } from "../model/trace-store";
 import { SpanDetailPanel } from "./span-detail-panel";
@@ -139,7 +140,10 @@ export function TraceDetail() {
 
 	if (selectedTrace === null) {
 		return (
-			<div className="trace-detail__empty">
+			<div className="trace-detail__empty minds-enter">
+				<span className="trace-empty__icon" aria-hidden="true">
+					<GanttChart size={18} strokeWidth={1.5} />
+				</span>
 				<span className="trace-list__empty-title">未选择 trace</span>
 				<span>从左侧列表选择一条，查看它的时间线与每个 span。</span>
 			</div>

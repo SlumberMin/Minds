@@ -4,6 +4,7 @@
  * Each row shows the trace title (or id), duration, status badge, and span
  * count. Selecting a row loads the full trace detail in the main panel.
  */
+import { Activity } from "lucide-react";
 import { useEffect } from "react";
 import type { TraceSummary } from "../../../bridge/trace";
 import { useTraceStore } from "../model/trace-store";
@@ -88,7 +89,10 @@ export function TraceList() {
 
 	if (traces.length === 0) {
 		return (
-			<div className="trace-list__empty">
+			<div className="trace-list__empty minds-enter">
+				<span className="trace-empty__icon" aria-hidden="true">
+					<Activity size={18} strokeWidth={1.5} />
+				</span>
 				<span className="trace-list__empty-title">暂无 trace 记录</span>
 				<span>运行一次会话后，这里会列出它的调用链。</span>
 			</div>

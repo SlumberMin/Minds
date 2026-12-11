@@ -20,7 +20,7 @@
 
 .waterfall__axis-tick {
 	position: absolute;
-	bottom: var(--space-1);
+	bottom: 0.25rem;
 	transform: translateX(-50%);
 	font-variant-numeric: tabular-nums;
 }
@@ -73,7 +73,7 @@
 	align-items: center;
 	gap: 6px;
 	min-width: 0;
-	padding: var(--space-1) var(--space-2);
+	padding: 0.25rem 0.5rem;
 	overflow: hidden;
 }
 
@@ -123,7 +123,7 @@
 }
 
 .waterfall__row-duration {
-	padding: var(--space-1) var(--space-2);
+	padding: 0.25rem 0.5rem;
 	text-align: right;
 	color: var(--muted-foreground);
 	font-size: var(--text-2xs);
@@ -135,7 +135,7 @@
 	bottom: 100%;
 	left: 50%;
 	z-index: 10;
-	margin-bottom: var(--space-1);
+	margin-bottom: 0.25rem;
 	padding: 6px 10px;
 	border: 1px solid var(--border);
 	border-radius: var(--radius-md);
