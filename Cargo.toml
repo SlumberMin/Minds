@@ -7,6 +7,7 @@ members = [
 	"crates/agent-trace",
 	"crates/capability",
 	"crates/process-job",
+	"crates/credential",
 	"crates/git",
 	"crates/glass-broker",
 	"crates/glass-host",

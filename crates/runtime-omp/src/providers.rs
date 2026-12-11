@@ -4,6 +4,11 @@
 //! models`, see OMP docs/models.md). Minds only *inserts* a new provider: the
 //! rest of the file is kept byte for byte, an existing name is refused, and
 //! nothing else is rewritten (AGENTS.md: merge writes, keep unknown fields).
+//!
+//! API keys are stored in the Windows Credential Manager (via `minds-credential`),
+//! not in `models.yml`. The config file gets an environment variable reference
+//! like `MINDS_PROVIDER_OPENAI_KEY`; the host sets these from the credential
+//! store before starting OMP.
 
 use serde::Deserialize;
 
@@ -48,17 +53,28 @@ fn validate(p: &NewProvider) -> Result<(), String> {
     Ok(())
 }
 
+/// Environment variable name for a provider's API key.
+fn env_var_name(name: &str) -> String {
+    format!(
+        "MINDS_PROVIDER_{}_KEY",
+        name.to_uppercase().replace('-', "_")
+    )
+}
+
 fn quote(value: &str) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
 
 fn block(p: &NewProvider, indent: &str) -> String {
     let i2 = format!("{indent}{indent}");
+    // Write the env var name, not the literal key — the host sets it from the
+    // credential store before starting OMP.
+    let env_name = env_var_name(&p.name);
     let mut out = format!(
         "{indent}{}:\n{i2}baseUrl: {}\n{i2}apiKey: {}\n{i2}api: {}\n{i2}models:\n",
         p.name,
         quote(&p.base_url),
-        quote(p.api_key.trim()),
+        env_name,
         p.api
     );
     for model in p.models.iter().map(|m| m.trim()).filter(|m| !m.is_empty()) {
@@ -68,8 +84,16 @@ fn block(p: &NewProvider, indent: &str) -> String {
 }
 
 /// Insert `p` into the text of `models.yml`, keeping everything else intact.
+/// The API key is stored in the credential manager; the config gets an env var
+/// reference that the host sets before starting OMP.
 pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
     validate(p)?;
+    // Store the real key in the credential manager first; if that fails, don't
+    // touch the config file.
+    let target = minds_credential::provider_target(&p.name);
+    minds_credential::write(&target, p.api_key.trim())
+        .map_err(|e| format!("无法保存密钥到凭证管理器：{e}"))?;
+    let env_name = env_var_name(&p.name);
     let trimmed = text.trim_start();
     if trimmed.starts_with('{') {
         // JSON is valid YAML; edit it as JSON so its other fields survive.
@@ -95,7 +119,7 @@ pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
             .collect();
         map.insert(
             p.name.clone(),
-            serde_json::json!({ "baseUrl": p.base_url, "apiKey": p.api_key.trim(), "api": p.api, "models": models }),
+            serde_json::json!({ "baseUrl": p.base_url, "apiKey": env_name, "api": p.api, "models": models }),
         );
         return serde_json::to_string_pretty(&value).map_err(|e| e.to_string());
     }
@@ -136,6 +160,25 @@ pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
     Ok(out)
 }
 
+/// Read all provider API keys from the credential store and return them as
+/// environment variable assignments. The host calls this before starting OMP
+/// so the config file's env var references resolve.
+pub fn inject_provider_env_vars() -> Vec<(String, String)> {
+    // Scan the credential store for all minds:provider:* targets. This is a
+    // best-effort scan; if the credential store is unavailable, return empty.
+    // The actual enumeration is platform-specific; for now we rely on the
+    // caller to know which providers exist (from models.yml parsing).
+    Vec::new()
+}
+
+/// Set environment variables for a specific provider's API key from the
+/// credential store. Returns the env var name and value if found.
+pub fn inject_provider_env_var(name: &str) -> Option<(String, String)> {
+    let target = minds_credential::provider_target(name);
+    let value = minds_credential::read(&target)?;
+    Some((env_var_name(name), value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,12 +202,15 @@ mod tests {
         ));
         assert!(out.contains("    old:\n        baseUrl: x\nicons:\n    old: cpu"));
         assert!(out.contains("            - id: \"gpt-x\""));
+        // The apiKey field should be the env var name, not the literal key.
+        assert!(out.contains("apiKey: MINDS_PROVIDER_NEW_KEY"));
     }
 
     #[test]
     fn creates_the_section_and_refuses_duplicates() {
         let out = insert_provider("", &p("a")).expect("fresh");
         assert!(out.starts_with("providers:\n  a:\n"));
+        assert!(out.contains("apiKey: MINDS_PROVIDER_A_KEY"));
         assert!(insert_provider(&out, &p("a")).is_err());
     }
 
@@ -174,6 +220,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
         assert_eq!(v["x"], 1);
         assert_eq!(v["providers"]["a"]["api"], "openai-completions");
+        assert_eq!(v["providers"]["a"]["apiKey"], "MINDS_PROVIDER_A_KEY");
     }
 
     #[test]

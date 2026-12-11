@@ -2345,6 +2345,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "minds-credential"
+version = "0.1.2"
+dependencies = [
+ "windows 0.58.0",
+]
+
+[[package]]
 name = "minds-desktop"
 version = "0.1.2"
 dependencies = [
@@ -2470,6 +2477,7 @@ dependencies = [
 name = "minds-runtime-omp"
 version = "0.1.2"
 dependencies = [
+ "minds-credential",
  "minds-host-tools",
  "minds-runtime",
  "omp-rpc",
