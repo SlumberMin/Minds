@@ -26,6 +26,43 @@ fn seed(task: &serde_json::Value, id: &str) -> PathBuf {
     dir
 }
 
+/// Pressure case: the Minds `crates/` tree yields far more candidates than
+/// any budget, so the compiler must drop items and still never overrun.
+#[test]
+fn large_repo_forces_trimming_without_overrun() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let map = minds_code_intel::StructuralIndex::build(&root).render_map(&[], 8000);
+    let items: Vec<String> = map
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(str::to_string)
+        .collect();
+    let raw: usize = items.iter().map(|s| estimate_tokens(s)).sum();
+    println!(
+        "pressure: {} candidate lines, raw {raw} tokens",
+        items.len()
+    );
+    for budget in BUDGETS {
+        let out = compile(&CompileRequest {
+            layers: vec![Layer {
+                name: "repo-map".into(),
+                items: items.clone(),
+                max_tokens: Some(budget / 2),
+            }],
+            budget,
+        });
+        let dropped = out.ledger.layers[0].dropped;
+        println!(
+            "  budget {budget:>4}: used {:>4}, dropped {dropped}",
+            out.ledger.used
+        );
+        assert!(out.ledger.used <= budget);
+        if raw > budget {
+            assert!(dropped > 0, "budget {budget} should force trimming");
+        }
+    }
+}
+
 #[test]
 fn benchmark_tasks_never_overrun_budget() {
     let mut entries: Vec<_> = std::fs::read_dir(tasks_dir())
