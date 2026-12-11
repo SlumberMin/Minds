@@ -151,6 +151,18 @@ pub fn submit_command(
     // observer for the turn verdict.
     let command = match command {
         HostCommand::Prompt { text, images } => {
+            // L5: memory hits scoped to the session's workspace (ADR-0024).
+            let workspace_id = sessions
+                .snapshot(&session_id)
+                .and_then(|snapshot| snapshot.cwd)
+                .and_then(|cwd| {
+                    workspaces
+                        .lock()
+                        .ok()?
+                        .locate(std::path::Path::new(&cwd))
+                        .map(|(id, _)| id)
+                });
+            let text = crate::context_inject::with_context(&app, workspace_id, text);
             let text = match policy_registry.get(&session_id) {
                 Some((session_policy, observer)) => session_policy.prepare(&text, &observer),
                 None => text,

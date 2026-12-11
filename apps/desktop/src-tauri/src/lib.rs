@@ -12,6 +12,7 @@
 
 mod approval;
 mod commands;
+mod context_inject;
 mod evidence_observer;
 mod glass_overlay;
 mod logging;

@@ -19,7 +19,8 @@
 
 - 每次检索都重建索引，数据量小时足够；条目多时改为按文件 mtime 增量同步。
 - token 估算为 chars/4 近似，偏保守。
-- context-compiler 尚未接入回合提交；自动记忆提取（SessionSettled）留待后续，并需审批。
+- context-compiler 已接入 `submit_command`：Prompt 先按会话 cwd 定位工作区，检索项目记忆（上限为预算的 3/4）与全局记忆，在 800 token 预算内编译后前置到提示词，然后才进入策略合约注入。任何失败都会原样放行提示词。
+- 自动记忆提取（SessionSettled）留待后续，并需审批（S8）。
 
 ## 备选
 
