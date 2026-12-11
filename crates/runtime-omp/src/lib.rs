@@ -43,6 +43,35 @@ pub use session_index::{IndexReport, SessionIndex, SessionSummary, default_sessi
 
 pub use approval::{ApprovalEvidence, ClassifiedUiRequest, PendingToolCall};
 
+/// Read provider API keys from the credential store and inject them as
+/// environment variables. The config file references them by name (e.g.
+/// `MINDS_PROVIDER_OPENAI_KEY`); OMP reads the env var first.
+///
+/// Parses `models.yml` to find provider names, then reads each key from the
+/// credential store. Missing keys are silently skipped — OMP will report the
+/// auth error at runtime if the provider is actually used.
+fn inject_provider_env_vars(command: &mut Command) {
+    let Some(config_dir) = config_file::config_directory() else {
+        return;
+    };
+    let models_path = config_dir.join("models.yml");
+    let Ok(text) = std::fs::read_to_string(&models_path) else {
+        return;
+    };
+    // Parse as JSON (valid YAML) to extract provider names.
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    let Some(providers) = value.get("providers").and_then(|p| p.as_object()) else {
+        return;
+    };
+    for name in providers.keys() {
+        if let Some((env_name, env_value)) = providers::inject_provider_env_var(name) {
+            command.env(env_name, env_value);
+        }
+    }
+}
+
 /// OMP's tool approval modes, verified against `cli/flag-tables.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalMode {
@@ -114,6 +143,10 @@ impl OmpLaunch {
         // unless this is set; the runtime is spawned often, so it was visible.
         minds_runtime::console::hide_window(&mut command);
         command.args(["--mode", "rpc-ui"]);
+        // Inject provider API keys from the credential store as environment
+        // variables. The config file references them by name (e.g.
+        // MINDS_PROVIDER_OPENAI_KEY); OMP reads the env var first.
+        inject_provider_env_vars(&mut command);
         if let Some(provider) = &self.provider {
             command.args(["--provider", provider]);
         }
