@@ -11,6 +11,7 @@
 #![allow(clippy::multiple_crate_versions)]
 
 mod approval;
+mod capability_inject;
 mod commands;
 mod context_inject;
 mod evidence_observer;
@@ -77,6 +78,7 @@ pub fn run() {
         .setup(|app| {
             // Start logging before anything else, so a failure during startup is
             // in the file rather than only on a screen nobody can read later.
+            capability_inject::init(app.handle());
             if let Ok(directory) = app.path().app_data_dir() {
                 logging::init(&directory);
             }

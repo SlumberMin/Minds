@@ -66,7 +66,15 @@ pub fn omp_factory(
             replay_history: false,
             switch_to: switch_to.clone(),
             tool_gateway: Some(gateway.clone()),
-            append_system_prompt: Some(crate::policy_inject::stable_prefix()),
+            append_system_prompt: Some({
+                let mut prompt = crate::policy_inject::stable_prefix();
+                let layer = crate::capability_inject::policy_layer();
+                if !layer.is_empty() {
+                    prompt.push_str("\n\n");
+                    prompt.push_str(&layer);
+                }
+                prompt
+            }),
         };
         let adapter = minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
             .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;

@@ -182,6 +182,7 @@ pub fn submit_command(
                     );
                 }
             }
+            let text = crate::capability_inject::with_hints(text);
             let text =
                 crate::context_inject::with_context(&app, workspace_id, workspace_root, text);
             let text = match policy_registry.get(&session_id) {

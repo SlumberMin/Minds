@@ -3049,3 +3049,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - `memory_approval`：候选经 `decide` 判定（annotation=Ask），以宿主 Confirm 卡注入会话；批准才 `upsert`，拒绝不落盘，卡片答复不转发给 runtime。
 - 触发点从 SessionSettled 改为提交 Prompt 时：宿主在那里才拿得到用户原文。
 - 未做：前端 Confirm 卡的端到端测试；“本会话都允许”的 session 阶段开关；模型提取。
+
+## 2026-12-11：能力感知提示词（ADR-0030）
+
+- 新增 `minds-capability`：Registry、四项检查齐了才 Ready、禁用不会自动恢复；Layer 1 列出 Ready 能力的策略，Layer 2 按任务触发词注入提示；第三方文本去掉尖括号和换行。
+- 接线：Layer 1 追加到 `--append-system-prompt`；Layer 2 前置到提示词（宿主标签）。注册表位于 `<app_data>/capabilities.json`。
+- 内置 ego(lite)/AnySearch/Context7 Policy；三条验收提问的路由单测通过。
+- 未做：安装/检测/真实测试流程、能力中心 UI、调用时的“正在使用 X”展示、端到端基线。
