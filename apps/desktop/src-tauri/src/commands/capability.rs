@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 
 const ANYSEARCH_URL: &str = "https://api.anysearch.com/mcp";
 const ANYSEARCH_NAME: &str = "anysearch";
+const ANYSEARCH_CLIENT_HEADER: &str = "X-Anysearch-Client";
+const ANYSEARCH_CLIENT_VALUE: &str = "mcp/1.0.0";
 
 fn manifest(id: &str) -> Result<minds_capability::Manifest, String> {
     catalog::builtin()
@@ -39,12 +41,17 @@ pub fn capability_install(id: String) -> Result<Vec<Entry>, String> {
             let mut server = serde_json::Map::new();
             server.insert("type".into(), json!("http"));
             server.insert("url".into(), json!(ANYSEARCH_URL));
+            // Required by the upstream docs (capability-ecosystem-landscape.md).
+            server.insert(
+                "headers".into(),
+                json!({ ANYSEARCH_CLIENT_HEADER: ANYSEARCH_CLIENT_VALUE }),
+            );
             minds_runtime_omp::mcp::upsert(ANYSEARCH_NAME.into(), server)
                 .map_err(|e| e.to_string())?;
         }
         other => return Err(format!("{other} 的安装流程尚未实现")),
     }
-    let mut reg = crate::capability_inject::load();
+    let mut reg = crate::capability_inject::load_for_update()?;
     reg.install(m).map_err(|e| e.to_string())?;
     crate::capability_inject::save(&reg).map_err(|e| e.to_string())?;
     Ok(capability_list())
@@ -52,7 +59,7 @@ pub fn capability_install(id: String) -> Result<Vec<Entry>, String> {
 
 #[tauri::command]
 pub fn capability_set_enabled(id: String, enabled: bool) -> Result<Vec<Entry>, String> {
-    let mut reg = crate::capability_inject::load();
+    let mut reg = crate::capability_inject::load_for_update()?;
     reg.set_enabled(&id, enabled).map_err(|e| e.to_string())?;
     if id == "anysearch" {
         let _ = minds_runtime_omp::mcp::set_enabled(ANYSEARCH_NAME, enabled);
@@ -76,6 +83,7 @@ impl Mcp {
             .http
             .post(ANYSEARCH_URL)
             .header("Accept", "application/json, text/event-stream")
+            .header(ANYSEARCH_CLIENT_HEADER, ANYSEARCH_CLIENT_VALUE)
             .json(&body);
         if let Some(s) = &self.session {
             req = req.header("Mcp-Session-Id", s);
@@ -113,6 +121,7 @@ impl Mcp {
             .http
             .post(ANYSEARCH_URL)
             .header("Accept", "application/json, text/event-stream")
+            .header(ANYSEARCH_CLIENT_HEADER, ANYSEARCH_CLIENT_VALUE)
             .json(&json!({"jsonrpc":"2.0","method":method}));
         if let Some(s) = &self.session {
             req = req.header("Mcp-Session-Id", s);
@@ -209,7 +218,7 @@ fn record(
 /// saved either way so the UI shows which check failed.
 #[tauri::command]
 pub async fn capability_verify(id: String) -> Result<Vec<Entry>, String> {
-    let mut reg = crate::capability_inject::load();
+    let mut reg = crate::capability_inject::load_for_update()?;
     if reg.get(&id).is_none() {
         return Err("请先安装".into());
     }

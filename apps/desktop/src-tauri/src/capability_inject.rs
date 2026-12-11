@@ -27,7 +27,22 @@ pub fn load() -> Registry {
         .unwrap_or_default()
 }
 
-#[allow(dead_code)]
+/// Strict load for read-modify-write: a missing file is an empty registry,
+/// but an unreadable or corrupt one is an error, so a save never overwrites
+/// data it failed to read.
+pub fn load_for_update() -> Result<Registry, String> {
+    let Some(path) = PATH.get() else {
+        return Ok(Registry::default());
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| format!("capabilities.json 无法解析，未做修改：{e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
+        Err(e) => Err(format!("capabilities.json 无法读取，未做修改：{e}")),
+    }
+}
+
+/// Atomic save: write a sibling temp file, then rename over the target.
 pub fn save(registry: &Registry) -> std::io::Result<()> {
     let Some(path) = PATH.get() else {
         return Ok(());
@@ -36,7 +51,9 @@ pub fn save(registry: &Registry) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let text = serde_json::to_string_pretty(registry).map_err(std::io::Error::other)?;
-    std::fs::write(path, text)
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
 }
 
 /// Layer 1 for the launch system prompt; empty when nothing is Ready.

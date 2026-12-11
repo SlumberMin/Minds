@@ -91,7 +91,7 @@ pub fn context7() -> Manifest {
             "api", "sdk", "库", "框架", "依赖", "tauri", "react", "rust", "crate", "npm", "vite",
             "版本",
         ]),
-        tool_names: v(&["resolve-library-id", "get-library-docs"]),
+        tool_names: v(&["resolve-library-id", "query-docs"]),
         policy: Policy {
             summary: "按版本查询第三方库、SDK、框架的官方文档".into(),
             prefer_when: v(&["使用第三方库、SDK、框架 API 或排查依赖版本问题时，先查文档再写代码"]),
