@@ -113,6 +113,7 @@ export function SecurityAudit() {
 				<div className="flex flex-col gap-0.5 border-b px-4 py-3">
 					<h2 className="text-sm font-semibold tracking-tight">安全</h2>
 					<p className="text-2xs text-muted-foreground">基于工具注解的静态风险审计</p>
+					<p className="text-2xs text-muted-foreground">基于声明的静态评估，不代表运行时防护。</p>
 				</div>
 				{audits.length === 0 ? (
 					<p className="p-4 text-center text-xs text-muted-foreground">暂无工具</p>

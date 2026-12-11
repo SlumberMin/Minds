@@ -26,12 +26,16 @@ pub mod docs;
 pub mod executor;
 pub mod export;
 pub mod gateway;
+/// Health probes. Must NOT be wired into the app until the probe protocol is
+/// redesigned (S7, ADR-0017): behind the off-by-default `health` feature.
+#[cfg(feature = "health")]
 pub mod health;
 pub mod manifest;
 pub mod mcp;
 pub mod omp_bridge;
 pub mod pack;
 pub mod permission;
+#[cfg(feature = "pipeline")]
 pub mod pipeline;
 pub mod recipe;
 pub mod registry;
@@ -41,9 +45,12 @@ pub mod routing;
 pub mod sandbox;
 pub mod script;
 pub mod security;
+#[cfg(feature = "testing")]
 pub mod testing;
+#[cfg(feature = "trace")]
 pub mod trace;
 pub mod validate;
+#[cfg(feature = "version")]
 pub mod version;
 
 // Re-export the most commonly used types at the crate root.
@@ -56,6 +63,7 @@ pub use gateway::{
     APPROVAL_TIMEOUT, ApprovalAnswer, ApprovalAsk, CallContext, GatewayOutcome, Origin,
     SharedGateway, ToolApprover, ToolGateway,
 };
+#[cfg(feature = "health")]
 pub use health::{
     HealthCheckConfig, HealthCheckResult, HealthMonitor, HealthStatus, HealthSummary,
 };
@@ -68,6 +76,7 @@ pub use pack::{PackError, PackInfo, PackManager, PackStatus};
 pub use permission::{
     PathArgRule, PermissionDecision, PolicyMode, RuleDecision, ToolPermissionManager, ToolRule,
 };
+#[cfg(feature = "pipeline")]
 pub use pipeline::{
     Pipeline, PipelineContext, PipelineExecutor, PipelineInput, PipelineResult, PipelineStage,
     StageResult, load_pipeline,
@@ -85,6 +94,9 @@ pub use sandbox::{
 };
 pub use script::ScriptExecutor;
 pub use security::{AuditResult, RiskLevel, SecurityAuditor, SecurityFinding};
+#[cfg(feature = "testing")]
 pub use testing::{MockExecutor, TestFixture, ToolAssertions};
+#[cfg(feature = "trace")]
 pub use trace::{ExecutionTrace, TraceBuilder, TraceEvent, TraceEventType, TraceStore};
+#[cfg(feature = "version")]
 pub use version::{VersionManager, VersionedTool};

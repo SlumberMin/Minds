@@ -54,7 +54,10 @@ export function HealthMonitor() {
 
 	return (
 		<Page>
-			<PageHeader title="健康" description="基于每个工具最近 10 次执行的健康评估。" />
+			<PageHeader
+				title="健康"
+				description="基于每个工具最近 10 次执行的健康评估。基于声明的静态评估，不代表运行时防护。"
+			/>
 			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
 				<StatCard label="健康" value={count("healthy")} icon={META.healthy.icon} />
 				<StatCard label="降级" value={count("degraded")} icon={META.degraded.icon} />

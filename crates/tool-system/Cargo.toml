@@ -7,6 +7,17 @@ publish.workspace = true
 license.workspace = true
 description = "Minds Tool System — tool definitions, registry, execution, and permission"
 
+[features]
+# P9/P10 modules with no caller outside this crate (S7). Off by default so the
+# default build and the app do not ship them. `health` must not be wired in
+# until its probe protocol is redesigned (ADR-0017).
+default = []
+version = []
+trace = []
+pipeline = []
+testing = []
+health = []
+
 [dependencies]
 minds-agent-trace = { path = "../agent-trace" }
 omp-rpc = { path = "../vendor/omp-rpc" }
