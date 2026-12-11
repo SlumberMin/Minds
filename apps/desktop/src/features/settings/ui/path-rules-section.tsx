@@ -35,9 +35,7 @@ export function PathRulesSection() {
 	return (
 		<section className="border-b border-border px-4 py-4">
 			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					路径规则
-				</h2>
+				<h2 className="text-sm font-semibold">路径规则</h2>
 				<span className="text-2xs text-muted-foreground">{rules.length} 条</span>
 			</div>
 			<p className="mt-1 max-w-2xl text-2xs leading-relaxed text-muted-foreground">

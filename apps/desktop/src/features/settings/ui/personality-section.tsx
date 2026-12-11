@@ -1,4 +1,5 @@
-import { Switch } from "@minds/ui";
+import { Button, Switch } from "@minds/ui";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
 	isTauriHost,
@@ -82,17 +83,19 @@ export function PersonalitySection() {
 	return (
 		<section className="border-b border-border px-4 py-4" aria-label="人格配置">
 			<div className="mb-1.5 flex items-center gap-2">
-				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					人格配置
-				</h2>
-				<button
-					type="button"
-					disabled={busy || !isTauriHost}
-					className="ml-auto rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+				<h2 className="text-sm font-semibold">人格配置</h2>
+				<Button
+					variant="ghost"
+					size="sm"
+					className="ml-auto"
+					loading={busy}
+					loadingLabel="正在刷新"
+					disabled={!isTauriHost}
+					icon={<RefreshCw className="size-3" aria-hidden="true" />}
 					onClick={() => void load()}
 				>
 					刷新
-				</button>
+				</Button>
 			</div>
 
 			{error && (

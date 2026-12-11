@@ -1,4 +1,5 @@
-import { cn } from "@minds/ui";
+import { Button, cn } from "@minds/ui";
+import { ChevronLeft } from "lucide-react";
 
 /** Slots are positional by design: slot N is the Nth step marker. */
 const PROGRESS_SLOTS = [1, 2, 3, 4, 5, 6] as const;
@@ -28,31 +29,53 @@ export function WizardFrame({
 	onBack,
 	backLabel = "返回",
 }: WizardFrameProps) {
+	const slots = PROGRESS_SLOTS.slice(0, total);
+	const stateOf = (slot: number): "done" | "current" | "todo" =>
+		slot < step ? "done" : slot === step ? "current" : "todo";
+
 	return (
-		<div className="mx-auto flex w-full max-w-xl flex-col">
-			<ol className="flex items-center gap-1.5" aria-label={`第 ${step} 步，共 ${total} 步`}>
-				{PROGRESS_SLOTS.slice(0, total).map((slot) => (
+		<div className="wizard-card flex flex-col">
+			<ol className="wizard-steps" aria-label={`第 ${step} 步，共 ${total} 步`}>
+				{slots.map((slot) => (
 					<li
 						key={slot}
+						className="flex flex-1 items-center gap-1.5 last:flex-none"
 						aria-current={slot === step ? "step" : undefined}
-						className={cn("h-0.5 flex-1 rounded-full", slot <= step ? "bg-primary" : "bg-border")}
-					/>
+					>
+						<span className="wizard-step" data-state={stateOf(slot)}>
+							{slot}
+						</span>
+						{slot < total && (
+							<span
+								className="wizard-step-line"
+								data-state={slot < step ? "done" : "todo"}
+								aria-hidden="true"
+							/>
+						)}
+					</li>
 				))}
 			</ol>
 
-			<h1 className="mt-6 text-xl font-semibold tracking-tight">{title}</h1>
-			<p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
+			<div key={title} className="minds-enter">
+				<p className="mt-6 text-2xs font-medium text-muted-foreground">
+					步骤 {step} / {total}
+				</p>
+				<h1 className="mt-1 text-xl font-semibold tracking-tight">{title}</h1>
+				<p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
 
-			<div className="mt-6">{children}</div>
+				<div className="mt-6">{children}</div>
+			</div>
 
 			{onBack && (
-				<button
-					type="button"
-					className="mt-6 self-start rounded-md px-1 py-1 text-2xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+				<Button
+					variant="ghost"
+					size="sm"
+					className={cn("mt-6 self-start text-muted-foreground")}
 					onClick={onBack}
 				>
-					← {backLabel}
-				</button>
+					<ChevronLeft className="size-3.5" aria-hidden="true" />
+					{backLabel}
+				</Button>
 			)}
 		</div>
 	);

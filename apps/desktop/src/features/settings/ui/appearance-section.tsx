@@ -38,9 +38,7 @@ export function AppearanceSection() {
 
 	return (
 		<section className="border-b border-border px-4 py-4" aria-label="外观">
-			<h2 className="mb-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-				外观
-			</h2>
+			<h2 className="mb-2 text-sm font-semibold">外观</h2>
 			<div className="space-y-2">
 				<div className="flex items-center gap-2">
 					<span className="w-16 shrink-0 text-2xs text-muted-foreground">主题</span>

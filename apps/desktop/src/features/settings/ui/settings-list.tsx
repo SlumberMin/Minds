@@ -22,7 +22,7 @@ export function SettingsList({
 	if (entries.length === 0) return null;
 	return (
 		<section className="border-b border-border px-4 py-4">
-			<h2 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
+			<h2 className="mb-1.5 text-sm font-semibold">
 				{title} · {entries.length}
 			</h2>
 			<ul className="divide-y divide-border/60">

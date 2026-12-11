@@ -1,3 +1,5 @@
+import { Button, Switch } from "@minds/ui";
+import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
 	isTauriHost,
@@ -59,25 +61,28 @@ export function McpSection() {
 	return (
 		<section className="border-b border-border px-4 py-4">
 			<div className="mb-1.5 flex items-center gap-2">
-				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					工具扩展
-				</h2>
-				<button
-					type="button"
+				<h2 className="text-sm font-semibold">工具扩展</h2>
+				<Button
+					variant="primary"
+					size="sm"
+					className="ml-auto"
 					disabled={busy || !isTauriHost}
-					className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+					icon={<Plus className="size-3" aria-hidden="true" />}
 					onClick={() => setEditing(EMPTY)}
 				>
 					添加
-				</button>
-				<button
-					type="button"
-					disabled={busy || !isTauriHost}
-					className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+				</Button>
+				<Button
+					variant="ghost"
+					size="sm"
+					loading={busy}
+					loadingLabel="正在刷新"
+					disabled={!isTauriHost}
+					icon={<RefreshCw className="size-3" aria-hidden="true" />}
 					onClick={() => void load()}
 				>
 					刷新
-				</button>
+				</Button>
 			</div>
 			<p className="mb-2 text-2xs leading-relaxed text-muted-foreground">
 				配置保存在本机（{snapshot?.path ?? "~/.omp/agent/mcp.json"}）。Minds 只增改自己写的字段，
@@ -105,9 +110,10 @@ export function McpSection() {
 			)}
 
 			{snapshot?.servers.length === 0 && (
-				<p className="py-2 text-2xs text-muted-foreground">
-					还没有工具扩展。添加一个，AI 就能用它查资料、跑脚本。
-				</p>
+				<div className="settings-empty" role="status">
+					<strong>还没有工具扩展</strong>
+					<span>添加一个，AI 就能用它查资料、跑脚本。</span>
+				</div>
 			)}
 			<ul className="divide-y divide-border/60">
 				{snapshot?.servers.map((server) => (
@@ -128,31 +134,34 @@ export function McpSection() {
 							</p>
 						</div>
 						<div className="flex shrink-0 items-center gap-1.5">
-							<button
-								type="button"
+							<Switch
+								label="启用"
+								checked={server.enabled}
 								disabled={busy}
-								aria-pressed={server.enabled}
-								className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
-								onClick={() => void apply(() => mcpSetEnabled(server.name, !server.enabled))}
-							>
-								{server.enabled ? "禁用" : "启用"}
-							</button>
-							<button
-								type="button"
+								onCheckedChange={() =>
+									void apply(() => mcpSetEnabled(server.name, !server.enabled))
+								}
+							/>
+							<Button
+								variant="ghost"
+								size="sm"
 								disabled={busy}
-								className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+								aria-label={`编辑 ${server.name}`}
+								icon={<Pencil className="size-3" aria-hidden="true" />}
 								onClick={() => setEditing(server)}
 							>
 								编辑
-							</button>
-							<button
-								type="button"
+							</Button>
+							<Button
+								variant="ghost"
+								size="sm"
 								disabled={busy}
-								className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+								aria-label={`删除 ${server.name}`}
+								icon={<Trash2 className="size-3" aria-hidden="true" />}
 								onClick={() => void apply(() => mcpRemoveServer(server.name))}
 							>
 								删除
-							</button>
+							</Button>
 						</div>
 					</li>
 				))}
@@ -191,10 +200,11 @@ function ServerForm({
 	const [env, setEnv] = useState("");
 
 	const valid = validServerName(name.trim()) && target.trim() !== "";
+	const nameInvalid = name.trim() !== "" && !validServerName(name.trim());
 
 	return (
 		<form
-			className="mb-3 space-y-2 rounded-md border border-border p-3"
+			className="settings-form mb-3"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (!valid) return;
@@ -216,9 +226,20 @@ function ServerForm({
 						value={name}
 						disabled={busy}
 						placeholder="filesystem"
-						className="mt-0.5 h-7 w-full rounded-md border border-border bg-transparent px-2 font-mono outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						aria-invalid={nameInvalid || undefined}
+						aria-describedby={nameInvalid ? "mcp-name-error" : undefined}
+						className="minds-field mt-0.5 h-7 w-full rounded-md border border-border bg-transparent px-2 font-mono outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive"
 						onChange={(event) => setName(event.target.value)}
 					/>
+					{nameInvalid && (
+						<span
+							id="mcp-name-error"
+							role="alert"
+							className="minds-shake mt-1 block text-2xs text-destructive"
+						>
+							名称只能包含字母、数字、.、- 和 _，最多 100 个字符。
+						</span>
+					)}
 				</label>
 				<label className="w-32 text-2xs">
 					传输
@@ -269,21 +290,12 @@ function ServerForm({
 				</>
 			)}
 			<div className="flex items-center gap-2">
-				<button
-					type="submit"
-					disabled={busy || !valid}
-					className="rounded-md bg-primary px-2 py-0.5 text-2xs text-primary-foreground disabled:opacity-40"
-				>
+				<Button type="submit" variant="primary" size="sm" loading={busy} disabled={!valid}>
 					保存
-				</button>
-				<button
-					type="button"
-					disabled={busy}
-					className="rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
-					onClick={onCancel}
-				>
+				</Button>
+				<Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
 					取消
-				</button>
+				</Button>
 			</div>
 		</form>
 	);

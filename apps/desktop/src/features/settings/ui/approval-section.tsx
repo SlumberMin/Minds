@@ -25,9 +25,7 @@ export function ApprovalSection({ runtimeConfig }: { runtimeConfig: unknown }) {
 
 	return (
 		<section className="border-b border-border px-4 py-4">
-			<h2 className="mb-2 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-				AI 的操作权限
-			</h2>
+			<h2 className="mb-2 text-sm font-semibold">AI 的操作权限</h2>
 			<div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
 				<span className="text-sm">{described.label}</span>
 				<span className="font-mono text-2xs text-muted-foreground">

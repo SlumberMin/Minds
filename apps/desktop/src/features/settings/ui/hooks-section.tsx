@@ -1,3 +1,5 @@
+import { Button } from "@minds/ui";
+import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { HOOK_EVENTS, type HookEvent } from "../../../bridge";
 import { useApprovalPolicyStore } from "../model/approval-policy-store";
@@ -71,14 +73,16 @@ export function HooksSection() {
 									{hook.command}
 								</p>
 							</div>
-							<button
-								type="button"
+							<Button
+								variant="ghost"
+								size="sm"
+								className="shrink-0"
 								aria-label={`删除钩子 ${hook.id}`}
+								icon={<Trash2 className="size-3" aria-hidden="true" />}
 								onClick={() => removeHook(hook.id)}
-								className="shrink-0 rounded-md border border-border px-2 py-1 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 							>
 								删除
-							</button>
+							</Button>
 						</li>
 					))}
 				</ul>
@@ -137,14 +141,14 @@ export function HooksSection() {
 						className="rounded-md border border-input bg-card px-2 py-1 text-xs text-foreground"
 					/>
 				</label>
-				<button
-					type="button"
+				<Button
+					variant="primary"
+					className="justify-self-start"
 					disabled={!command.trim()}
 					onClick={submit}
-					className="justify-self-start rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
 				>
 					添加钩子
-				</button>
+				</Button>
 			</div>
 			{error && (
 				<p role="alert" className="mt-1 text-2xs text-destructive">

@@ -34,9 +34,7 @@ export function DiagnosticsSection() {
 
 	return (
 		<section className="border-b border-border px-4 py-4">
-			<h2 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-				诊断
-			</h2>
+			<h2 className="mb-1.5 text-sm font-semibold">诊断</h2>
 			<p className="text-2xs leading-relaxed text-muted-foreground">
 				Minds 不发送任何遥测。AI 引擎的启动、重启与失败会写进本地日志，反馈问题时附上即可。
 			</p>

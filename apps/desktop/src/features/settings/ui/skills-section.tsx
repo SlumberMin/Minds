@@ -1,3 +1,5 @@
+import { Button, Switch } from "@minds/ui";
+import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
 	isTauriHost,
@@ -52,16 +54,20 @@ export function SkillsSection({ workspaceId = null }: { workspaceId?: string | n
 	return (
 		<section className="border-b border-border px-4 py-4">
 			<div className="mb-1.5 flex items-center gap-2">
-				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">技能</h2>
+				<h2 className="text-sm font-semibold">技能</h2>
 				<span className="text-2xs text-muted-foreground">{snapshot?.skills.length ?? "—"}</span>
-				<button
-					type="button"
-					disabled={busy || !isTauriHost}
-					className="ml-auto rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
+				<Button
+					variant="ghost"
+					size="sm"
+					className="ml-auto"
+					loading={busy}
+					loadingLabel="正在刷新"
+					disabled={!isTauriHost}
+					icon={<RefreshCw className="size-3" aria-hidden="true" />}
 					onClick={() => void load()}
 				>
 					刷新
-				</button>
+				</Button>
 			</div>
 			<p className="mb-2 text-2xs leading-relaxed text-muted-foreground">
 				由 AI 引擎发现的技能；停用不会删除技能文件，AI 引擎只是不再加载它。
@@ -78,9 +84,10 @@ export function SkillsSection({ workspaceId = null }: { workspaceId?: string | n
 				<p className="py-2 text-2xs text-muted-foreground">正在读取…</p>
 			)}
 			{snapshot?.skills.length === 0 && (
-				<p className="py-2 text-2xs text-muted-foreground">
-					{snapshot.warnings.length > 0 ? "没有发现可用技能。" : "还没有技能。"}
-				</p>
+				<div className="settings-empty" role="status">
+					<strong>{snapshot.warnings.length > 0 ? "没有发现可用技能" : "还没有技能"}</strong>
+					<span>AI 引擎发现技能后会显示在这里，可以点刷新重新读取。</span>
+				</div>
 			)}
 			<ul className="divide-y divide-border/60">
 				{snapshot?.skills.map((skill) => (
@@ -129,15 +136,13 @@ function SkillRow({
 					{skill.description || skill.filePath}
 				</p>
 			</div>
-			<button
-				type="button"
+			<Switch
+				className="shrink-0"
+				label="启用"
+				checked={!ignored}
 				disabled={busy || !isTauriHost}
-				aria-pressed={!ignored}
-				className="shrink-0 rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40"
-				onClick={onToggle}
-			>
-				{ignored ? "启用" : "禁用"}
-			</button>
+				onCheckedChange={() => onToggle()}
+			/>
 		</li>
 	);
 }

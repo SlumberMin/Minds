@@ -51,7 +51,7 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					description="Minds 会查找本机是否装有 AI 引擎。"
 				>
 					<div className="flex items-center gap-2.5" aria-busy="true">
-						<span className="size-2 animate-pulse rounded-full bg-muted-foreground" />
+						<span className="minds-loading-dot size-2 rounded-full bg-muted-foreground" />
 						<span className="text-sm text-muted-foreground">正在查找…</span>
 					</div>
 					<div className="mt-6">
@@ -149,7 +149,7 @@ function StepBody({ state, ...props }: WizardStepProps) {
 					onBack={props.onBack}
 				>
 					<div className="flex items-center gap-2.5" aria-busy="true">
-						<span className="size-2 animate-pulse rounded-full bg-muted-foreground" />
+						<span className="minds-loading-dot size-2 rounded-full bg-muted-foreground" />
 						<span className="text-sm text-muted-foreground">校验中，马上就好…</span>
 					</div>
 				</WizardFrame>
@@ -205,14 +205,7 @@ function StepBody({ state, ...props }: WizardStepProps) {
 						{MODES.map((mode) => {
 							const selected = state.approvalMode === mode.value;
 							return (
-								<label
-									key={mode.value}
-									className={
-										selected
-											? "flex cursor-pointer items-start gap-3 rounded-lg border border-primary p-3"
-											: "flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 hover:bg-accent"
-									}
-								>
+								<label key={mode.value} className="wizard-option">
 									<input
 										type="radio"
 										name="approval-mode"
@@ -335,7 +328,7 @@ function DetectedSummary({ runtime }: { runtime: DetectedRuntime }) {
 
 export function SetupWizard(props: WizardStepProps) {
 	return (
-		<div className="flex flex-1 items-center justify-center px-6 py-10">
+		<div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 py-10">
 			<StepBody {...props} />
 		</div>
 	);

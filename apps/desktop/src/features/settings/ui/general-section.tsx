@@ -44,9 +44,7 @@ export function GeneralSection() {
 	return (
 		<>
 			<section className="border-b border-border px-4 py-4" aria-label="默认工作区">
-				<h2 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					默认工作区
-				</h2>
+				<h2 className="mb-1.5 text-sm font-semibold">默认工作区</h2>
 				<p className="max-w-2xl text-2xs leading-relaxed text-muted-foreground">
 					对话不在任何已打开的文件夹里运行时，工作区显示这个文件夹。你自己打开的文件夹不会被它覆盖。
 				</p>
@@ -86,18 +84,14 @@ export function GeneralSection() {
 			</section>
 
 			<section className="border-b border-border px-4 py-4" aria-label="启动">
-				<h2 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					启动
-				</h2>
+				<h2 className="mb-1.5 text-sm font-semibold">启动</h2>
 				<p className="max-w-2xl text-2xs leading-relaxed text-muted-foreground">
 					启动时先恢复上次的对话；没有可恢复的对话就新建一个。
 				</p>
 			</section>
 
 			<section className="border-b border-border px-4 py-4" aria-label="快捷键">
-				<h2 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">
-					快捷键
-				</h2>
+				<h2 className="mb-1.5 text-sm font-semibold">快捷键</h2>
 				<table className="w-full max-w-xl border-collapse text-2xs">
 					<tbody>
 						{SHORTCUTS.map((row) => (
