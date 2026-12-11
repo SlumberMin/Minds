@@ -10,5 +10,9 @@ publish.workspace = true
 [dependencies]
 serde = { workspace = true }
 
+[dev-dependencies]
+serde_json = { workspace = true }
+minds-code-intel = { path = "../code-intel" }
+
 [lints]
 workspace = true

@@ -2332,7 +2332,9 @@ dependencies = [
 name = "minds-context-compiler"
 version = "0.1.2"
 dependencies = [
+ "minds-code-intel",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
