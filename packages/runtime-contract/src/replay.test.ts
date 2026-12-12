@@ -87,12 +87,24 @@ describe("ReplayRuntimePort", () => {
 		const normalised = normaliseEvents(events);
 		const message = normalised.find((event) => event.type === "message-updated");
 		// ids are numbered by first appearance: session=1, turn=2, message=3,
-		// tool call=4, ui request=5.
+		// tool call=4, ui request=5. Only adjacent deltas merge: the demo
+		// script interleaves a tool call and an approval between the first
+		// deltas and the completion patch, so the completion stays separate
+		// instead of being folded backwards across those events.
 		expect(message).toMatchObject({
 			type: "message-updated",
 			messageId: "id-3",
 			patch: {
-				appendText: "我先看一下仓库状态。然后我会运行测试。工作区有未提交的改动，测试通过。",
+				appendText: "我先看一下仓库状态。然后我会运行测试。",
+				status: "streaming",
+			},
+		});
+		const completion = normalised.filter((event) => event.type === "message-updated").at(-1);
+		expect(completion).toMatchObject({
+			type: "message-updated",
+			messageId: "id-3",
+			patch: {
+				appendText: "工作区有未提交的改动，测试通过。",
 				status: "complete",
 			},
 		});
