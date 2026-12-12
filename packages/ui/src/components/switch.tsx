@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import { cn } from "../lib/cn";
 
 /**
@@ -34,20 +34,32 @@ export function Switch({
 	children,
 }: SwitchProps) {
 	const trackRef = useRef<HTMLButtonElement>(null);
-	const prevChecked = useRef(checked);
+	// Animations from the last click, kept so the next click (or unmount)
+	// cancels them instead of competing with them. A cleanup returned from
+	// an event handler is never invoked by React, so this ref is the owner.
+	const motionsRef = useRef<Animation[]>([]);
+
+	useEffect(
+		() => () => {
+			for (const m of motionsRef.current) m.cancel();
+			motionsRef.current = [];
+		},
+		[],
+	);
 
 	const handleClick = useCallback(() => {
 		const next = !checked;
 		onCheckedChange(next);
 
+		for (const m of motionsRef.current) m.cancel();
+		motionsRef.current = [];
+
 		if (prefersReducedMotion()) {
-			prevChecked.current = next;
 			return;
 		}
 
 		const track = trackRef.current;
 		if (!track) {
-			prevChecked.current = next;
 			return;
 		}
 
@@ -126,11 +138,7 @@ export function Switch({
 			});
 		}
 
-		prevChecked.current = next;
-
-		return () => {
-			for (const m of motions) m.cancel();
-		};
+		motionsRef.current = motions;
 	}, [checked, onCheckedChange]);
 
 	return (

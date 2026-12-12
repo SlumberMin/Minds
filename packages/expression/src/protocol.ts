@@ -78,6 +78,24 @@ export function claimedEvent(
 	now: number,
 ): ExpressionEvent | null {
 	if (isFactOnly(expression)) return null;
+	// Extension callers are untrusted JS: a non-finite or negative duration
+	// would make the event vanish instantly or never end.
+	if (
+		request.duration !== undefined &&
+		request.duration !== null &&
+		(!Number.isFinite(request.duration) || request.duration < 0)
+	) {
+		return null;
+	}
+	if (
+		request.intensity !== undefined &&
+		request.intensity !== null &&
+		request.intensity !== "subtle" &&
+		request.intensity !== "normal" &&
+		request.intensity !== "emphatic"
+	) {
+		return null;
+	}
 	const intensity = request.intensity === "emphatic" ? "normal" : (request.intensity ?? "normal");
 	return {
 		id: createEventId(now),

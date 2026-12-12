@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 
 /**
@@ -77,49 +77,68 @@ export function HoldToConfirm({
 		setPhase("idle");
 	}, [phase, cancelMotions]);
 
-	const start = useCallback(
-		(event: React.PointerEvent) => {
-			if (phase !== "idle" || disabled) return;
-			event.preventDefault();
-			startedAt.current = performance.now();
-			pointerId.current = event.pointerId;
-			setPhase("holding");
+	// No event parameter: the keyboard path has no PointerEvent to fake one
+	// from, and preventDefault belongs to the DOM handlers below.
+	const startHold = useCallback(() => {
+		if (phase !== "idle" || disabled) return;
+		startedAt.current = performance.now();
+		setPhase("holding");
 
-			const fill = fillRef.current;
-			const labelEl = labelRef.current;
+		const fill = fillRef.current;
+		const labelEl = labelRef.current;
 
-			if (!prefersReducedMotion() && fill) {
-				progressRef.current = fill.animate([{ scale: "0 1" }, { scale: "1 1" }], {
-					duration,
-					easing: "cubic-bezier(.45,0,.6,1)",
-					fill: "forwards",
-				});
-				if (labelEl) {
-					trembleRef.current = labelEl.animate(
-						[
-							{ translate: "0 0" },
-							{ translate: "-.6px 0" },
-							{ translate: ".6px 0" },
-							{ translate: "0 0" },
-						],
-						{ duration: 110, iterations: Number.POSITIVE_INFINITY, delay: duration * 0.55 },
-					);
-				}
+		if (!prefersReducedMotion() && fill) {
+			progressRef.current = fill.animate([{ scale: "0 1" }, { scale: "1 1" }], {
+				duration,
+				easing: "cubic-bezier(.45,0,.6,1)",
+				fill: "forwards",
+			});
+			if (labelEl) {
+				trembleRef.current = labelEl.animate(
+					[
+						{ translate: "0 0" },
+						{ translate: "-.6px 0" },
+						{ translate: ".6px 0" },
+						{ translate: "0 0" },
+					],
+					{ duration: 110, iterations: Number.POSITIVE_INFINITY, delay: duration * 0.55 },
+				);
 			}
+		}
 
-			holdTimer.current = window.setTimeout(() => {
-				cancelMotions();
-				if (fill) fill.style.scale = "1 1";
-				setPhase("done");
-				void Promise.resolve(onConfirm()).then(() => {
-					resetTimer.current = window.setTimeout(() => {
-						if (fill) fill.style.scale = "0 1";
-						setPhase("idle");
-					}, 1800);
-				});
-			}, duration);
+		holdTimer.current = window.setTimeout(() => {
+			cancelMotions();
+			if (fill) fill.style.scale = "1 1";
+			setPhase("done");
+			const reset = () => {
+				resetTimer.current = window.setTimeout(() => {
+					if (fill) fill.style.scale = "0 1";
+					setPhase("idle");
+				}, 1800);
+			};
+			// A rejected confirm must still leave the done state.
+			void Promise.resolve(onConfirm()).then(reset, reset);
+		}, duration);
+	}, [phase, disabled, duration, onConfirm, cancelMotions]);
+
+	// Cancel pending timers and animations when the button goes away, so an
+	// unmounted component never fires setPhase or animation callbacks later.
+	useEffect(
+		() => () => {
+			if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
+			if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
+			cancelMotions();
 		},
-		[phase, disabled, duration, onConfirm, cancelMotions],
+		[cancelMotions],
+	);
+
+	const handlePointerDown = useCallback(
+		(event: React.PointerEvent) => {
+			event.preventDefault();
+			pointerId.current = event.pointerId;
+			startHold();
+		},
+		[startHold],
 	);
 
 	const handlePointerUp = useCallback(() => {
@@ -131,10 +150,10 @@ export function HoldToConfirm({
 			if (event.key !== " " && event.key !== "Enter") return;
 			event.preventDefault();
 			if (!event.repeat && phase === "idle") {
-				start({ pointerId: -1 } as React.PointerEvent);
+				startHold();
 			}
 		},
-		[phase, start],
+		[phase, startHold],
 	);
 
 	const handleKeyUp = useCallback(
@@ -156,7 +175,7 @@ export function HoldToConfirm({
 				"minds-hold minds-pill inline-flex items-center justify-center gap-2 rounded-full border border-border px-5 text-xs font-semibold",
 				className,
 			)}
-			onPointerDown={start}
+			onPointerDown={handlePointerDown}
 			onPointerUp={handlePointerUp}
 			onPointerLeave={handlePointerUp}
 			onPointerCancel={handlePointerUp}

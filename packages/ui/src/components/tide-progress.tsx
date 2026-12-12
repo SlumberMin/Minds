@@ -18,7 +18,8 @@ export interface TideProgressProps {
 	className?: string;
 }
 
-const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+const clamp = (v: number, lo: number, hi: number): number =>
+	Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
 
 const prefersReducedMotion = (): boolean =>
 	typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

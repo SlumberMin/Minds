@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 
 /**
@@ -31,11 +31,27 @@ export function SendButton({
 	const planeRef = useRef<HTMLSpanElement>(null);
 	const busyRef = useRef(false);
 
+	const resetTimer = useRef<number | null>(null);
+
+	useEffect(
+		() => () => {
+			if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
+		},
+		[],
+	);
+
 	const handleClick = useCallback(() => {
 		if (busyRef.current || disabled) return;
 		busyRef.current = true;
 		setSent(true);
-		onSend();
+		try {
+			onSend();
+		} catch (error) {
+			// A throwing onSend must not wedge the button in its sent state.
+			busyRef.current = false;
+			setSent(false);
+			throw error;
+		}
 
 		const plane = planeRef.current;
 		const motion = !prefersReducedMotion() && plane;
@@ -51,7 +67,7 @@ export function SendButton({
 			);
 		}
 
-		window.setTimeout(() => {
+		resetTimer.current = window.setTimeout(() => {
 			setSent(false);
 			if (motion) {
 				plane.animate(

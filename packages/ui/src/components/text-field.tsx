@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode } from "react";
+import { type InputHTMLAttributes, type ReactNode, useId } from "react";
 import { cn } from "../lib/cn";
 
 /**
@@ -25,8 +25,9 @@ export function TextField({
 	className,
 	...rest
 }: TextFieldProps) {
-	const inputId = rest.id ?? rest.name;
-	const errorId = error ? `${inputId ?? label}-error` : undefined;
+	const generatedId = useId();
+	const inputId = rest.id ?? rest.name ?? generatedId;
+	const errorId = error ? `${inputId}-error` : undefined;
 	return (
 		<div className="flex flex-col gap-1">
 			<div className="flex items-baseline justify-between gap-2">

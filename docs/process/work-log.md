@@ -3152,3 +3152,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 验证门禁：失败证据优先于成功证据；FileChanged/NoUnrelatedChange 无 git diff 证据时判 Missing 而非 Satisfied。
 - 追踪存储：Ref 内容写失败不再吞错，读取按 key 回读 span_content（此前大载荷被解析成 Null 永久丢失）；v2 迁移按列存在性幂等；下载清单文件名拒绝路径分隔符。
 - 记录器：span id 以时钟播种避免重启碰撞，重复 call_id 先关旧 span 再继续。
+
+## 2026-12-12：全面审计第四批修复（共享 TS 包）
+
+- 契约校验：Notice.code 缺失按 null（Rust 省略序列化）、aliases 严格校验、token 计数非负整数与花费非负、ask recommended 越界拒绝、timeoutMs 负值拒绝、SessionRef 保 workspaceId。
+- normalize 补 model-changed/commands-available 分支（此前静默丢弃），消息合并仅限相邻事件；replay close 不再悬挂等待者；AsyncQueue 迭代器支持 return() 取消并摘除 waiter。
+- 组件生命周期：长按确认抽出无事件参数的 startHold（键盘不再伪造 PointerEvent 必崩）、confirm 拒绝也复位、卸载清定时器；发送按钮 onSend 抛错复位、定时器受控清理；switch 动画改由 ref 持有并在点击/卸载时取消（此前返回的清理函数 React 从不调用）。
+- 边界校验：主题模式白名单、claimedEvent 拒绝非法 duration/intensity、进度值有限钳制、TextField 用 useId 兜底 id。

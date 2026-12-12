@@ -26,6 +26,8 @@ export function DownloadRing({
 }: DownloadRingProps) {
 	const barRef = useRef<SVGCircleElement>(null);
 	const circumference = 81.7;
+	const safeProgress =
+		progress !== null && Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : progress;
 	const [collapsed, setCollapsed] = useState(state !== "idle");
 
 	useEffect(() => {
@@ -33,10 +35,10 @@ export function DownloadRing({
 	}, [state]);
 
 	useEffect(() => {
-		if (barRef.current && state === "loading" && progress !== null) {
-			barRef.current.style.strokeDashoffset = String(circumference * (1 - progress));
+		if (barRef.current && state === "loading" && safeProgress !== null) {
+			barRef.current.style.strokeDashoffset = String(circumference * (1 - safeProgress));
 		}
-	}, [progress, state]);
+	}, [safeProgress, state]);
 
 	const handleClick = useCallback(() => {
 		if (state === "loading") {
@@ -44,7 +46,7 @@ export function DownloadRing({
 		}
 	}, [state, onCancel]);
 
-	const pct = progress !== null ? Math.round(progress * 100) : 0;
+	const pct = safeProgress !== null ? Math.round(safeProgress * 100) : 0;
 
 	return (
 		<button

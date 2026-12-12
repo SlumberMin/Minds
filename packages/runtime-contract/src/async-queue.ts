@@ -42,11 +42,32 @@ export class AsyncQueue<T> {
 		});
 	}
 
-	async *[Symbol.asyncIterator](): AsyncIterator<T> {
-		while (true) {
-			const result = await this.next();
-			if (result.done) return;
-			yield result.value;
-		}
+	[Symbol.asyncIterator](): AsyncIterator<T> {
+		let finished = false;
+		let pending: ((result: IteratorResult<T>) => void) | null = null;
+		return {
+			next: (): Promise<IteratorResult<T>> => {
+				if (finished) return Promise.resolve({ done: true, value: undefined });
+				const item = this.#items.shift();
+				if (item !== undefined) return Promise.resolve({ done: false, value: item });
+				if (this.#ended) return Promise.resolve({ done: true, value: undefined });
+				return new Promise<IteratorResult<T>>((resolve) => {
+					pending = resolve;
+					this.#waiters.push(resolve);
+				});
+			},
+			return: (): Promise<IteratorResult<T>> => {
+				finished = true;
+				if (pending !== null) {
+					// Detach this iterator's waiter so a later push is not
+					// swallowed by a consumer that has already gone away.
+					const index = this.#waiters.indexOf(pending);
+					if (index >= 0) this.#waiters.splice(index, 1);
+					pending({ done: true, value: undefined });
+					pending = null;
+				}
+				return Promise.resolve({ done: true, value: undefined });
+			},
+		};
 	}
 }

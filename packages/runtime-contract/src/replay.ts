@@ -47,7 +47,7 @@ const realDelay = (ms: number): Promise<void> =>
 
 interface CommandWaiter {
 	match: ExpectMatch;
-	resolve: (command: HostCommand) => void;
+	resolve: (command: HostCommand | null) => void;
 }
 
 class CommandMailbox {
@@ -83,7 +83,11 @@ class CommandMailbox {
 
 	close(): void {
 		this.#closed = true;
-		this.#waiters.splice(0);
+		// Release everyone still waiting with null, as nextMatching promises;
+		// dropping them would hang the consumer forever.
+		for (const waiter of this.#waiters.splice(0)) {
+			waiter.resolve(null);
+		}
 	}
 }
 

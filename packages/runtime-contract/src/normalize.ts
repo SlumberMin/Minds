@@ -62,7 +62,10 @@ export function normaliseEvents(events: readonly RuntimeEvent[]): RuntimeEvent[]
 			case "message-updated": {
 				const messageId = normaliseId(state, event.messageId);
 				const open = openMessages.get(messageId);
-				if (open && open.role === event.role) {
+				// Only merge into the immediately preceding output event:
+				// patches separated by other events (a tool call, a yield)
+				// are distinct points in the sequence and must stay distinct.
+				if (open && open.role === event.role && output[output.length - 1] === open) {
 					open.patch = mergePatches(open.patch, event.patch);
 					break;
 				}
@@ -105,6 +108,23 @@ export function normaliseEvents(events: readonly RuntimeEvent[]): RuntimeEvent[]
 				break;
 			case "notice":
 				output.push({ type: "notice", notice: { ...event.notice } });
+				break;
+			case "model-changed":
+				// Model identity is content, not a generated id: compare as-is.
+				output.push({
+					type: "model-changed",
+					provider: event.provider,
+					modelId: event.modelId,
+					modelName: event.modelName,
+					thinkingLevel: event.thinkingLevel,
+					thinkingLevels: [...event.thinkingLevels],
+				});
+				break;
+			case "commands-available":
+				output.push({
+					type: "commands-available",
+					commands: event.commands.map((command) => ({ ...command })),
+				});
 				break;
 			case "session-settled":
 			case "stopped":

@@ -29,15 +29,21 @@ import {
 
 function parseAskQuestion(value: unknown, path: string): AskQuestion {
 	const object = asObject(value, path);
+	const options = asStringArray(required(object, "options", path), `${path}.options`);
+	let recommended: number | null = null;
+	if (object.recommended !== null && object.recommended !== undefined) {
+		const candidate = asNumber(object.recommended, `${path}.recommended`);
+		if (!Number.isInteger(candidate) || candidate < 0 || candidate >= options.length) {
+			fail(`${path}.recommended`, "expected an integer index into options");
+		}
+		recommended = candidate;
+	}
 	return {
 		id: asString(required(object, "id", path), `${path}.id`),
 		question: asString(required(object, "question", path), `${path}.question`),
-		options: asStringArray(required(object, "options", path), `${path}.options`),
+		options,
 		multi: asBoolean(required(object, "multi", path), `${path}.multi`),
-		recommended:
-			object.recommended === null || object.recommended === undefined
-				? null
-				: asNumber(object.recommended, `${path}.recommended`),
+		recommended,
 		header: asNullableString(required(object, "header", path), `${path}.header`),
 	};
 }
@@ -66,7 +72,9 @@ function asFormValue(value: unknown, path: string): FormValue {
 
 function asNullableNumber(value: unknown, path: string): number | null {
 	if (value === null || value === undefined) return null;
-	return asNumber(value, path);
+	const n = asNumber(value, path);
+	if (n < 0) fail(path, "expected a non-negative number");
+	return n;
 }
 
 const CONFIDENCES = ["exact", "partial"] as const;

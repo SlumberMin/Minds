@@ -68,5 +68,11 @@ export function parseSessionRef(value: unknown, path = "session"): SessionRef {
 		sessionId: asString(required(object, "sessionId", path), `${path}.sessionId`),
 		cwd: asNullableString(required(object, "cwd", path), `${path}.cwd`),
 		title: asNullableString(required(object, "title", path), `${path}.title`),
+		// Optional in the domain type; preserve it when the runtime sends it
+		// instead of silently dropping workspace scoping.
+		workspaceId:
+			object.workspaceId === undefined
+				? undefined
+				: asString(object.workspaceId, `${path}.workspaceId`),
 	};
 }

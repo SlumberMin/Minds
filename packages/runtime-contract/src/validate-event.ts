@@ -23,6 +23,8 @@ import {
 	asNumber,
 	asObject,
 	asString,
+	asStringArray,
+	fail,
 	required,
 } from "./validate-primitives";
 import { parseSessionRef } from "./validate-runtime";
@@ -97,24 +99,36 @@ function parseSubagentEvent(value: unknown, path: string): SubagentEvent {
 	};
 }
 
+function asCount(value: unknown, path: string): number {
+	const n = asNumber(value, path);
+	if (!Number.isInteger(n) || n < 0) fail(path, "expected a non-negative integer");
+	return n;
+}
+
+function asCost(value: unknown, path: string): number {
+	const n = asNumber(value, path);
+	if (n < 0) fail(path, "expected a non-negative number");
+	return n;
+}
+
 export function parseUsageReport(value: unknown, path: string): UsageReport {
 	const object = asObject(value, path);
 	const cost = asObject(required(object, "cost", path), `${path}.cost`);
 	return {
-		inputTokens: asNumber(required(object, "inputTokens", path), `${path}.inputTokens`),
-		outputTokens: asNumber(required(object, "outputTokens", path), `${path}.outputTokens`),
-		cacheReadTokens: asNumber(required(object, "cacheReadTokens", path), `${path}.cacheReadTokens`),
-		cacheWriteTokens: asNumber(
+		inputTokens: asCount(required(object, "inputTokens", path), `${path}.inputTokens`),
+		outputTokens: asCount(required(object, "outputTokens", path), `${path}.outputTokens`),
+		cacheReadTokens: asCount(required(object, "cacheReadTokens", path), `${path}.cacheReadTokens`),
+		cacheWriteTokens: asCount(
 			required(object, "cacheWriteTokens", path),
 			`${path}.cacheWriteTokens`,
 		),
-		totalTokens: asNumber(required(object, "totalTokens", path), `${path}.totalTokens`),
+		totalTokens: asCount(required(object, "totalTokens", path), `${path}.totalTokens`),
 		cost: {
-			input: asNumber(required(cost, "input", `${path}.cost`), `${path}.cost.input`),
-			output: asNumber(required(cost, "output", `${path}.cost`), `${path}.cost.output`),
-			cacheRead: asNumber(required(cost, "cacheRead", `${path}.cost`), `${path}.cost.cacheRead`),
-			cacheWrite: asNumber(required(cost, "cacheWrite", `${path}.cost`), `${path}.cost.cacheWrite`),
-			total: asNumber(required(cost, "total", `${path}.cost`), `${path}.cost.total`),
+			input: asCost(required(cost, "input", `${path}.cost`), `${path}.cost.input`),
+			output: asCost(required(cost, "output", `${path}.cost`), `${path}.cost.output`),
+			cacheRead: asCost(required(cost, "cacheRead", `${path}.cost`), `${path}.cost.cacheRead`),
+			cacheWrite: asCost(required(cost, "cacheWrite", `${path}.cost`), `${path}.cost.cacheWrite`),
+			total: asCost(required(cost, "total", `${path}.cost`), `${path}.cost.total`),
 		},
 	};
 }
@@ -142,7 +156,8 @@ function parseNotice(value: unknown, path: string): Notice {
 	return {
 		level: asEnum(required(notice, "level", path), `${path}.level`, NOTICE_LEVELS),
 		message: asString(required(notice, "message", path), `${path}.message`),
-		code: asNullableString(required(notice, "code", path), `${path}.code`),
+		// Rust omits `code` entirely when there is none; absent means null.
+		code: notice.code === undefined ? null : asNullableString(notice.code, `${path}.code`),
 	};
 }
 
@@ -253,9 +268,7 @@ function parseSlashCommand(value: unknown, path: string): SlashCommand {
 		name: asString(required(object, "name", path), `${path}.name`),
 		description: asNullableString(required(object, "description", path), `${path}.description`),
 		argumentHint: asNullableString(required(object, "argumentHint", path), `${path}.argumentHint`),
-		aliases: Array.isArray(aliases)
-			? aliases.filter((alias): alias is string => typeof alias === "string")
-			: [],
+		aliases: aliases === undefined ? [] : asStringArray(aliases, `${path}.aliases`),
 		source: asString(required(object, "source", path), `${path}.source`),
 	};
 }

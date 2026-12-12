@@ -20,6 +20,16 @@ export const useThemeStore = create<ThemeState>()(
 				set({ mode });
 			},
 		}),
-		{ name: "minds.theme", version: 1 },
+		{
+			name: "minds.theme",
+			version: 1,
+			// localStorage is user-writable: an unknown persisted mode must not
+			// reach resolveMode (it would write an illegal color-scheme).
+			merge: (persisted, current) => {
+				const mode = (persisted as { mode?: unknown } | undefined)?.mode;
+				const valid = mode === "light" || mode === "dark" || mode === "system";
+				return { ...current, mode: valid ? mode : "system" };
+			},
+		},
 	),
 );
