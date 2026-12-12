@@ -74,4 +74,4 @@ bun run check:all    # 全部门禁
 
 ## 当前进度
 
-Phase 0（奠基）已完成。后续按 [`docs/process/migration-plan.md`](docs/process/migration-plan.md) 推进，当前状态见 [`docs/process/work-log.md`](docs/process/work-log.md)。
+Phase 0–4 已落地并随 v0.1.x 发布；2026-12 完成智能基础设施六阶段（见 [`docs/research/31-...`](docs/research/31-intelligence-infrastructure-roadmap.md)）、UI 精细化（30 号）与全仓审计整改（32 号报告），版本统一为 0.2.0（tag 待确认）。五阶段中可视化工作流部分落地、第二 Runtime 仅合成适配器验证。当前状态以 [`docs/process/work-log.md`](docs/process/work-log.md) 与代码为准； [`docs/process/migration-plan.md`](docs/process/migration-plan.md) 为原始计划。

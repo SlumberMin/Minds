@@ -3248,3 +3248,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - README 按当前实现重写：新增架构图、功能清单（完整/部分/实验三态如实标注）、工程质量一节（门禁、测试规模、三平台 CI）、与聊天框/IDE 内嵌/终端类产品的对比表（只断言 Minds 自有能力）；修正快捷键表（Ctrl+2 工作区文件、Ctrl+3 追踪、Ctrl+4 工具、Ctrl+, 设置）、工具系统表（沙箱为清单限额声明、健康/安全为静态评估、导入不再应用权限规则）、性能数字标注实测日期。
 - docs/README 索引补 32 号审计报告；迁移计划头部状态更新为与代码一致（Phase 0–4 已发布、Phase 5 部分落地）。
 - 前端深审尾巴：recipe/tool-detail 参数 JSON 增加对象形状校验。
+
+## 2026-12-12：继续修复第十九批（文档体系同步）
+
+- quick-start 快捷键按导航栏实际（Ctrl+1/2/3/4 工作台/工作区/追踪/工具，Ctrl+, 设置）；AGENTS 当前进度更新到 Phase 0–4 已发布与 2026-12 三项工作；架构树补 agent-trace/tool-system/schema-validator/recovery/context-compiler。
+- eval/README 按实运行器重写：--live 模式、四类判定标准（含真实 diff 比对）、指标与 --compare 用法；删除不存在的 Inspect AI/python 描述。
+- 前端参数 JSON 两处裸断言补对象形状校验（recipe 输入、工具参数）。

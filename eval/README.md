@@ -1,31 +1,30 @@
-# MINDS 评测基线（Phase 2）
+# MINDS 评测基线
 
-用同一批固定任务前后对比 Agent 能力变化，而不是凭主观感觉宣称“变聪明了”（Q5、ADR-0022 准备中）。
+用同一批固定任务前后对比 Agent 能力变化，而不是凭主观感觉宣称「变聪明了」。
 
 ## 两类评测
 
-| 工具                                    | 管什么                                    | 驱动对象                                        |
-| --------------------------------------- | ----------------------------------------- | ----------------------------------------------- |
-| Promptfoo（YAML 断言）                  | 策略文件/提示词回归：分类、契约渲染、拒答 | `minds-intelligence-policy` 的编译产物 + 规则   |
-| Inspect AI（Dataset + Solver + Scorer） | 端到端 Agent 任务：退出码与 diff 判定     | Minds 无头模式（待建），或直接驱动 `omp` 的 RPC |
-
-每个任务至少重复跑 3 次取中位数；同提交重复运行通过率方差目标 ≤ 5 个百分点（架构方案 §4.13，阈值待基线确定）。
+| 工具                       | 管什么                                           | 驱动对象                                     |
+| -------------------------- | ------------------------------------------------ | -------------------------------------------- |
+| Promptfoo（YAML 断言）     | 策略层回归：任务分类、契约渲染（纯规则，无模型） | `minds-intelligence-policy` 的规则与编译产物 |
+| eval-runner（Rust 二进制） | 端到端任务：通过率、耗时分位、A/B 对比           | 真实 OMP（`--live`）或仅种子结构判定（离线） |
 
 ## 基准任务集
 
-`tasks/` 每份一个 JSON：`id, kind, prompt, setup（在临时目录克隆/写入的文件）, judge`。
-`judge` 只有三类可机判标准：
+`tasks/` 每份一个 JSON：`id, kind, prompt, files`（种子文件）, `judge`。
 
-- `exit-code`：某命令退出码（0 通过）
-- `file-contains`：目标文件包含某字符串
-- `diff-clean`：改动文件集合包含/不包含某路径
+`judge` 四类可机判标准：
 
-覆盖 7 类（Explore / Implement / Debug / Refactor / Review / Docs / Ops）各 ≥4 个，共 ≥30 个。
+- `exit-code`：某命令退出码（0 通过），按平台选 shell；
+- `file-contains`：目标文件包含某字符串；
+- `diff-includes`：目标文件相对种子快照被修改或新建；
+- `diff-excludes`：目标文件相对种子快照未被修改。
 
-## 指标
+覆盖 7 类任务（Explore / Implement / Debug / Refactor / Review / Docs / Ops），共 30 个。
 
-通过率、证据覆盖率、谎报率、每任务 token、工具调用数、墙钟时间、越界修改率、卡死触发次数（架构方案 §4.14）。
-证据相关指标由 `minds-verification` 的 GateReport 提供。
+## 指标与对比
+
+运行结束输出总览与分种类摘要（通过率、均值/中位/p95 耗时）。两次运行的结果文件可用 `--compare` 做 A/B 对比：两臂通过率的 Wilson 95% 区间、差值、两比例 z 检验与裁决——样本小于 30/臂时结论标注「仅供参考」（评测规模小，点估计会骗人）。
 
 ## 运行
 
@@ -33,8 +32,19 @@
 # 提示词回归（无需模型，纯规则断言）
 bunx promptfoo eval -c eval/promptfooconfig.yaml
 
-# 端到端（需要 Minds 无头入口或 omp，Phase 2 接线中）
-python eval/run_inspect.py
+# 离线自检（只判定种子文件不被改动时的结构，验证判定逻辑，不是模型运行）
+cargo run -p minds-eval-runner -- --limit 2
+
+# 端到端实运行（需要 omp 与可用模型额度，临时目录隔离、yolo 审批）
+cargo run -p minds-eval-runner -- --live --tasks implement-sum
+
+# 对比两次结果
+cargo run -p minds-eval-runner -- --compare baseline.json candidate.json
 ```
 
-> 状态：任务集与 Promptfoo 配置已就位；Inspect 驱动需 Minds 无头模式，列为 Phase 2 后续。
+实运行二进制：`$MINDS_OMP_BIN` 或 PATH 中的 `omp`。诊断：`MINDS_EVAL_DEBUG=1` 打印回合结果，`MINDS_EVAL_KEEP=1` 保留任务临时目录。
+
+## 状态
+
+- 已落地：任务集、判定逻辑、四类判定标准、指标统计、A/B 对比、实运行链路（冒烟已通到模型层）。
+- 未做：同一任务多遍取中位数与方差门槛（架构方案 §4.13 待基线确定后启用）。

@@ -15,6 +15,11 @@ Minds 是一个 Tauri 桌面应用：**Rust 领域 crate 负责 Runtime 的发�
 │  apps/desktop/src-tauri      系统壳（薄）：装配、窗口、托盘     │
 ├─────────────────────────────────────────────────────────────┤
 │  crates/runtime              Runtime 无关核心                  │
+│  crates/agent-trace          执行追踪模型与落库                   │
+│  crates/tool-system          工具网关与执行（校验/权限/审计）      │
+│  crates/schema-validator     参数校验（结构化问题）               │
+│  crates/recovery             恢复决策引擎（指纹/上限/幂等重试）   │
+│  crates/context-compiler     L5 上下文编译（模块预算/压缩/缓存）  │
 │    发现 · 监督 · 事件泵 · 会话槽位 · 命令仲裁                  │
 │  crates/runtime-omp          OMP 适配器（唯一懂 OMP 的地方）    │
 │  crates/vendor/omp-rpc       OMP 官方 RPC 客户端（原样 vendoring）│
