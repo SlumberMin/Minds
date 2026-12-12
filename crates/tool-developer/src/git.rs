@@ -120,14 +120,19 @@ pub fn git_status_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult, 
 
     let output = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            Command::new("git")
-                .args(&cmd_args)
-                .current_dir(&cwd)
-                .output()
-                .await
+            tokio::time::timeout(ctx.timeout, async {
+                Command::new("git")
+                    .args(&cmd_args)
+                    .current_dir(&cwd)
+                    .kill_on_drop(true)
+                    .output()
+                    .await
+            })
+            .await
         })
     })
-    .map_err(|e| ToolError::Executor(format!("failed to run git: {e}")))?;
+    .map_err(|e| ToolError::Executor(format!("failed to run git: {e}")))?
+    .map_err(|_| ToolError::TimedOut(ctx.timeout.as_millis() as u64))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -172,14 +177,19 @@ pub fn git_diff_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult, To
 
     let output = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            Command::new("git")
-                .args(&cmd_args)
-                .current_dir(&cwd)
-                .output()
-                .await
+            tokio::time::timeout(ctx.timeout, async {
+                Command::new("git")
+                    .args(&cmd_args)
+                    .current_dir(&cwd)
+                    .kill_on_drop(true)
+                    .output()
+                    .await
+            })
+            .await
         })
     })
-    .map_err(|e| ToolError::Executor(format!("failed to run git: {e}")))?;
+    .map_err(|e| ToolError::Executor(format!("failed to run git: {e}")))?
+    .map_err(|_| ToolError::TimedOut(ctx.timeout.as_millis() as u64))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);

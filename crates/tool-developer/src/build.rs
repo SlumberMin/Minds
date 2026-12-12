@@ -163,14 +163,19 @@ pub fn run_tests_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult, T
 
     let output = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            Command::new(cmd)
-                .args(&cmd_args)
-                .current_dir(&cwd)
-                .output()
-                .await
+            tokio::time::timeout(ctx.timeout, async {
+                Command::new(cmd)
+                    .args(&cmd_args)
+                    .current_dir(&cwd)
+                    .kill_on_drop(true)
+                    .output()
+                    .await
+            })
+            .await
         })
     })
-    .map_err(|e| ToolError::Executor(format!("failed to run {cmd}: {e}")))?;
+    .map_err(|e| ToolError::Executor(format!("failed to run {cmd}: {e}")))?
+    .map_err(|_| ToolError::TimedOut(ctx.timeout.as_millis() as u64))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -222,14 +227,19 @@ pub fn check_types_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult,
 
     let output = tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async {
-            Command::new(cmd)
-                .args(&cmd_args)
-                .current_dir(&cwd)
-                .output()
-                .await
+            tokio::time::timeout(ctx.timeout, async {
+                Command::new(cmd)
+                    .args(&cmd_args)
+                    .current_dir(&cwd)
+                    .kill_on_drop(true)
+                    .output()
+                    .await
+            })
+            .await
         })
     })
-    .map_err(|e| ToolError::Executor(format!("failed to run {cmd}: {e}")))?;
+    .map_err(|e| ToolError::Executor(format!("failed to run {cmd}: {e}")))?
+    .map_err(|_| ToolError::TimedOut(ctx.timeout.as_millis() as u64))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
