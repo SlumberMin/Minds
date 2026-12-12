@@ -48,8 +48,10 @@ fn large_repo_forces_trimming_without_overrun() {
                 name: "repo-map".into(),
                 items: items.clone(),
                 max_tokens: Some(budget / 2),
+                module: None,
             }],
             budget,
+            modules: None,
         });
         let dropped = out.ledger.layers[0].dropped;
         println!(
@@ -109,14 +111,17 @@ fn benchmark_tasks_never_overrun_budget() {
                         name: "repo-map".into(),
                         items: map_items.clone(),
                         max_tokens: Some(budget / 2),
+                        module: None,
                     },
                     Layer {
                         name: "memory:project".into(),
                         items: memory_items.clone(),
                         max_tokens: Some(budget * 3 / 4),
+                        module: None,
                     },
                 ],
                 budget: *budget,
+                modules: None,
             });
             assert!(
                 out.ledger.used <= *budget,

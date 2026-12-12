@@ -3095,3 +3095,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 前端：bridge 类型镜像；Span 详情面板展示分类（A 参数无效…J 未知）与恢复动作。
 - 过程发现：赋值类脱敏若整段替换会吞掉后续正文，改为逐对扫描、只掩码到空白为止；`RecoveryAction::from_str` 与标准 `FromStr` 命名冲突，改名为 `from_storage_str`。
 - 门禁：`bun run check:all` 全绿。
+
+## 2026-12-12：智能基础设施 Phase 2（Context Compiler 补强）
+
+- `minds-context-compiler` 新增 budget.rs（模块预算注水分配：下限/权重/天花板，授予总和永不超总预算）、compress.rs（按预算压缩历史：首行摘要→存根，钉住条目不动）、cache.rs（前缀分段规范顺序 + 稳定前缀比对与命中率统计）。
+- `compile` 支持模块预算：层上限与模块授予取交集；宿主 `context_inject` 从硬编码比例分数切换到命名策略，800 token 总预算不变。
+- 诚实边界：压缩与缓存追踪为库级能力，未接宿主——历史压缩归 OMP，实际缓存命中只能由 usage 计数证明；L3 任务上下文继续由 intelligence-policy 契约承担。
+- 门禁：`bun run check:all` 全绿。

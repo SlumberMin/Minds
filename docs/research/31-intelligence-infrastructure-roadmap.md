@@ -1,6 +1,6 @@
 # Intelligence Infrastructure 路线图
 
-**状态：** Phase 1 已实施（2026-12-12）；Phase 2 进行中  
+**状态：** Phase 1、Phase 2 已实施（2026-12-12）；Phase 3 进行中  
 **日期：** 2026-12-12  
 **来源：** 用户提供的 Intelligence Infrastructure 规格文档
 
@@ -158,3 +158,10 @@
 - 接入：宿主 `trace_observer` 把运行时错误文本与退出码作为证据；工具执行器把 `ToolError` 变体映射为证据（code + message）记录。
 - 前端：`bridge/trace.ts` 镜像新类型；Span 详情面板在错误区展示「分类 A–J」与「恢复动作」（无值不渲染）。
 - 未做：Intent/Discovery/Selection 阶段 span（属生命周期扩展，留待 Phase 5 仪表盘时一并设计）；恢复引擎本身（Phase 4）——本阶段仅记录恢复动作字段，写入方将来由恢复引擎填充。
+
+## 八、Phase 2 实施记录（2026-12-12）
+
+- 新增 `crates/context-compiler/src/budget.rs`：`ModuleBudget`（权重/下限/上限）+ `allocate()` 注水分配——下限先行、余量按权重分配、天花板截断后余量再分配；总授予永不超总预算，零权重模块只拿下限，小预算时下限等比缩放。`default_modules()` 即原宿主硬编码比例（repo-map 45 / 项目记忆 40 / 全局记忆 15）的命名版。
+- `compile` 接入模块预算：`Layer` 新增 `module` 绑定与 `Layer::in_module()`；`CompileRequest.modules` 存在时层上限与模块授予取交集，宿主 `context_inject` 已切换到该策略（800 token 总预算不变）。
+- 新增 `compress.rs`：`HistoryEntry`（可钉住）+ `compress_to_budget`——先把最旧的未钉条目压成首行摘要，再压成 id 存根，钉住条目不动；报告含前后 token 与压缩条数。纯函数库，未接入宿主（OMP 自有历史压缩，宿主不叠加第二道）。
+- 新增 `cache.rs`：`PrefixSection` 规范顺序（系统指令 < 任务契约 < 工作区事实 < 逐轮上下文）+ `order_sections`、稳定前缀提取/比对、`CacheTracker` 稳定前缀命中率。诚实约束：只证明字节一致，不冒充供应商实际缓存命中（那只能由 generation span 的 cache_read_tokens 证明）。L3 任务上下文仍由 intelligence-policy 的契约承担，未重复造。

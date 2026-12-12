@@ -4,6 +4,7 @@
 //! a strict budget with source tags (OWASP LLM01). Best effort: any failure
 //! leaves the prompt unchanged.
 
+use minds_context_compiler::budget;
 use minds_context_compiler::{CompileRequest, Layer, compile};
 use minds_memory::{MemoryStore, Scope};
 use tauri::Manager;
@@ -39,31 +40,31 @@ pub fn with_context<R: tauri::Runtime>(
         .as_deref()
         .and_then(crate::repo_map_cache::get_or_spawn)
     {
-        layers.push(Layer {
-            name: "repo-map".into(),
-            items: map
-                .lines()
+        layers.push(Layer::in_module(
+            "repo-map",
+            "repo-map",
+            map.lines()
                 .filter(|l| !l.trim().is_empty())
                 .map(str::to_string)
                 .collect(),
-            max_tokens: Some(BUDGET / 2),
-        });
+        ));
     }
     if let Some(id) = workspace_id {
-        layers.push(Layer {
-            name: "memory:project".into(),
-            items: hits(&store, &Scope::Project(id), &text),
-            max_tokens: Some(BUDGET * 3 / 4),
-        });
+        layers.push(Layer::in_module(
+            "memory:project",
+            "memory:project",
+            hits(&store, &Scope::Project(id), &text),
+        ));
     }
-    layers.push(Layer {
-        name: "memory:global".into(),
-        items: hits(&store, &Scope::Global, &text),
-        max_tokens: None,
-    });
+    layers.push(Layer::in_module(
+        "memory:global",
+        "memory:global",
+        hits(&store, &Scope::Global, &text),
+    ));
     let compiled = compile(&CompileRequest {
         layers,
         budget: BUDGET,
+        modules: Some(budget::default_modules()),
     });
     if compiled.text.is_empty() {
         return text;
