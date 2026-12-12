@@ -12,8 +12,14 @@
 //!   a misconfigured server from inheriting API keys the user never intended
 //!   to share.
 //!
-//! Both filters are applied at the boundary where Minds hands MCP config to
-//! OMP; they do not modify the user's `mcp.json` on disk.
+//! Both filters are intended for the boundary where Minds hands MCP config
+//! to OMP; they do not modify the user's `mcp.json` on disk.
+//!
+//! Honest status: not yet wired. OMP reads `mcp.json` itself at launch, so
+//! enforcing the env filter requires handing it a filtered copy (a separate
+//! launch-config step). Until that exists these helpers are tested library
+//! code with no production callers, and env vars a user wrote into their own
+//! `mcp.json` reach the server they were written for.
 
 use serde_json::{Map, Value};
 
@@ -28,6 +34,8 @@ const SECRET_PATTERNS: &[&str] = &[
     "PASSWORD",
     "PASSPHRASE",
     "PRIVATE_KEY",
+    "PRIVATEKEY",
+    "ACCESS_KEY",
     "API_KEY",
     "APIKEY",
     "TOKEN",

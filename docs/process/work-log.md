@@ -3166,3 +3166,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - Web 抓取：拒绝私网/回环/链路本地字面量与内嵌凭据、30 秒超时、2 MiB 体上限、重定向限 5（DNS 解析后落在私网的 TOCTOU 残余在代码注释中如实标注）。
 - 桌面：UIA 改为精确匹配优先（子串不再直接 Invoke）；未知键名报错不再默认打 'A'；绝对鼠标移动改 SetCursorPos；截图工具补 screen-capture 注解且权限层强制询问。
 - 宿主：答案未命中待决记录且非已知普通问题时拒绝转发（堵审批旁路），答后摘除记录；预热运行时仅 cwd 一致时复用且不再改写 Bound.cwd；npx 验证加 120 秒有界等待；trace/审计 limit 钳制 1..500。
+
+## 2026-12-12：全面审计收尾与发布准备（32 号报告）
+
+- 第六批收尾：搜索 excerpt 索引钳制、提供商查重前移（失败插入不再覆盖原密钥）、MCP 密钥模式补齐并标注未接线。
+- 新增 `docs/research/32-comprehensive-audit.md`：各批修复与提交、未修复项清单、功能/设置盘点、发布状态。
+- 版本统一 0.1.2 → 0.2.0（workspace/根/desktop/tauri.conf/bun.lock）；既有 v0.1.3 标签内版本仍为 0.1.2 的不一致只记录不追溯。未打 tag、未建 Release（停在用户确认点）。
+- 本机 D 盘曾满（剩 73M），清理 target/debug/incremental（7.5G）后恢复；全程 Rust 门禁以 CARGO_BUILD_JOBS=1 运行。

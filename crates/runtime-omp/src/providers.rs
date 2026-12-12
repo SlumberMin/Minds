@@ -88,11 +88,14 @@ fn block(p: &NewProvider, indent: &str) -> String {
 /// reference that the host sets before starting OMP.
 pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
     validate(p)?;
-    // Store the real key in the credential manager first; if that fails, don't
-    // touch the config file.
-    let target = minds_credential::provider_target(&p.name);
-    minds_credential::write(&target, p.api_key.trim())
-        .map_err(|e| format!("无法保存密钥到凭证管理器：{e}"))?;
+    // The credential is written only after the duplicate check below passes:
+    // writing first would overwrite the existing provider's stored key even
+    // when the insert then fails as a duplicate.
+    let store_credential = |p: &NewProvider| -> Result<(), String> {
+        let target = minds_credential::provider_target(&p.name);
+        minds_credential::write(&target, p.api_key.trim())
+            .map_err(|e| format!("无法保存密钥到凭证管理器：{e}"))
+    };
     let env_name = env_var_name(&p.name);
     let trimmed = text.trim_start();
     if trimmed.starts_with('{') {
@@ -110,6 +113,7 @@ pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
         if map.contains_key(&p.name) {
             return Err(format!("已有名为「{}」的服务商", p.name));
         }
+        store_credential(p)?;
         let models: Vec<_> = p
             .models
             .iter()
@@ -125,6 +129,7 @@ pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
     }
     let lines: Vec<&str> = text.lines().collect();
     let Some(at) = lines.iter().position(|l| l.trim_end() == "providers:") else {
+        store_credential(p)?;
         let mut out = text.to_string();
         if !out.is_empty() && !out.ends_with('\n') {
             out.push('\n');
@@ -149,6 +154,7 @@ pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
     if taken {
         return Err(format!("已有名为「{}」的服务商", p.name));
     }
+    store_credential(p)?;
     let mut out = String::new();
     for (index, line) in lines.iter().enumerate() {
         out.push_str(line);

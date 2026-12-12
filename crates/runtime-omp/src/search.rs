@@ -63,8 +63,11 @@ pub fn excerpt(text: &str, needle: &str, radius: usize) -> (String, usize) {
     };
     // The match offset is a byte index in the lowercased copy, which can differ
     // in length from the original for some scripts; count characters up to it.
-    let char_at = lower[..byte_at].chars().count();
     let chars: Vec<char> = text.chars().collect();
+    // Lowercasing can expand characters (e.g. 'İ' -> two chars), so the
+    // lowercased char index can exceed the original length; clamp before
+    // using it to slice the original.
+    let char_at = lower[..byte_at].chars().count().min(chars.len());
     let start = char_at.saturating_sub(radius);
     let end = (char_at + needle.chars().count() + radius).min(chars.len());
     let body: String = chars[start..end].iter().collect();

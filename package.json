@@ -1,6 +1,6 @@
 {
 	"name": "minds",
-	"version": "0.1.2",
+	"version": "0.2.0",
 	"license": "MIT",
 	"private": true,
 	"description": "Minds — One Workspace. Many Minds. An AI agent desktop workbench built on the Oh My Pi (OMP) runtime.",
