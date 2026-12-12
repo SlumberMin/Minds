@@ -3108,3 +3108,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 校验逻辑抽为新 crate `minds-schema-validator`：结构化 `ValidationIssue`（path + message），非法 schema 不再 panic；tool-system 依赖它并保留 `validate` 再导出，网关边界格式化为模型可读文本。
 - 未做：执行器层（executor.rs）的二次校验——网关已在执行前拦截，重复校验只增成本。
 - 门禁：`bun run check:all` 全绿。
+
+## 2026-12-12：智能基础设施 Phase 4（Recovery Engine）
+
+- 新建 `minds-recovery`：指纹聚合（分类+归一化消息）、窗口内尝试上限、按分类的恢复建议；纯决策不执行。
+- 网关接入：失败先分类再咨询引擎，仅当建议 Retry（瞬态 + 幂等声明 + 未超限）时以原参数重发；网关级测试覆盖幂等重试成功与非幂等不重试。
+- 安全边界：不自动改参数、不自动修环境、不绕过既有校验与审批。
+- 门禁：`bun run check:all` 全绿。

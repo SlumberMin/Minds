@@ -1,6 +1,6 @@
 # Intelligence Infrastructure 路线图
 
-**状态：** Phase 1–3 已实施（2026-12-12）；Phase 4 进行中  
+**状态：** Phase 1–4 已实施（2026-12-12）；Phase 5 进行中  
 **日期：** 2026-12-12  
 **来源：** 用户提供的 Intelligence Infrastructure 规格文档
 
@@ -171,3 +171,10 @@
 - 既有 `validate.rs` 已用 jsonschema 做 2020-12 校验，按「不重写成熟逻辑」不另起炉灶：把实现抽为新 crate `crates/schema-validator`（`minds-schema-validator`），tool-system 改为依赖它，`validate.rs` 保留为再导出 shim（集成测试路径不变），网关仍在执行前校验。
 - 错误由字符串升级为结构化 `ValidationIssue { path, message }`（实例路径如 `/items/1`）；JSON Schema 本身非法时返回单条根错误而非 panic。网关边界把结构化问题格式化回模型可读文本（`invalid_args`）， omp_bridge 输出不变。
 - 新增单测覆盖：必填缺失、类型错误路径、枚举与数值边界、嵌套数组路径、非法 schema。
+
+## 十、Phase 4 实施记录（2026-12-12）
+
+- 新建 `crates/recovery`（`minds-recovery`）：纯决策引擎，不执行任何动作。`fingerprint()` 以分类 + 归一化消息（小写、空白折叠、数字串归一为 `#`）聚合同一失败；`RecoveryEngine` 按指纹在 120s 窗口内计数，默认上限 3 次尝试，超限升级。
+- 决策规则：瞬态类（超时/依赖不可用/模型服务失败/执行失败）仅当工具声明 `idempotent_hint` 才建议重试，否则升级（可能已产生副作用）；参数无效→建议修正参数，环境缺失→建议修环境，权限拒绝→建议批准后执行，其余升级。理由为一行中文可直接呈现给用户。
+- 接入工具网关：执行失败（错误结果或 ToolError）先分类再咨询引擎，建议 Retry 且未超限才以原参数重发；参数不改动、不绕过权限（校验与审批仍在执行前一次性通过）。新增网关级测试：幂等工具首次超时后重试成功（调用 2 次）、非幂等工具只调用 1 次。
+- 未做：自动修正参数、自动修环境——引擎只给出建议动作，由调用方/用户执行，避免无人值守地改参数与环境。

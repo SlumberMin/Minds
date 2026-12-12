@@ -19,6 +19,7 @@ members = [
 	"crates/runtime",
 	"crates/runtime-omp",
 	"crates/schema-validator",
+	"crates/recovery",
 	"crates/repo-map",
 	"crates/runtime-synthetic",
 	"crates/terminal",

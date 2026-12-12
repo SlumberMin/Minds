@@ -22,6 +22,7 @@ health = []
 minds-agent-trace = { path = "../agent-trace" }
 minds-runtime = { path = "../runtime" }
 minds-process-job = { path = "../process-job" }
+minds-recovery = { path = "../recovery" }
 minds-schema-validator = { path = "../schema-validator" }
 omp-rpc = { path = "../vendor/omp-rpc" }
 serde = { workspace = true }

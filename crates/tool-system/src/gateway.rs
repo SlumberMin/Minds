@@ -17,7 +17,10 @@ use crate::executor::{ExecutionContext, ToolError, ToolExecutor};
 use crate::manifest::ToolManifest;
 use crate::permission::{PermissionDecision, ToolPermissionManager};
 use crate::registry::ToolRegistry;
-use crate::result::ToolResult;
+use crate::result::{ToolResult, ToolStatus};
+use minds_agent_trace::{ErrorCategory, ErrorEvidence};
+use minds_recovery::{RecoveryEngine, RecoveryRequest};
+
 use crate::validate;
 
 /// Who started a call.
@@ -129,6 +132,9 @@ pub struct ToolGateway {
     /// data directory, in which case calls run unrecorded.
     audit_path: RwLock<Option<PathBuf>>,
     approver: RwLock<Option<Arc<dyn ToolApprover>>>,
+    /// Recovery decisions for failed calls (roadmap Phase 4). Only ever
+    /// re-issues calls for tools that declare themselves idempotent.
+    recovery: Arc<Mutex<RecoveryEngine>>,
 }
 
 impl ToolGateway {
@@ -143,6 +149,7 @@ impl ToolGateway {
             permissions: Arc::new(RwLock::new(permissions)),
             audit_path: RwLock::new(None),
             approver: RwLock::new(None),
+            recovery: Arc::new(Mutex::new(RecoveryEngine::default())),
         }
     }
 
@@ -259,9 +266,31 @@ impl ToolGateway {
             .timeout
             .unwrap_or_else(|| Duration::from_millis(tool.execution.timeout_ms));
         let exec_ctx = ExecutionContext::new(ctx.session_id.clone()).with_timeout(timeout);
-        self.executor
-            .execute(&tool, args, &exec_ctx)
-            .map(GatewayOutcome::Completed)
+        let idempotent = tool.annotations.idempotent_hint;
+        // Recovery loop (Phase 4): re-issue only when the recovery engine
+        // decides Retry — a transient category, an idempotent tool, and
+        // attempts left. Args are not modified; corrections escalate.
+        loop {
+            match self.executor.execute(&tool, args.clone(), &exec_ctx) {
+                Ok(result) => {
+                    let failure = failure_of_result(&result);
+                    let should_retry = failure.is_some_and(|(category, message)| {
+                        self.should_retry(category, &message, idempotent)
+                    });
+                    if should_retry {
+                        continue;
+                    }
+                    return Ok(GatewayOutcome::Completed(result));
+                }
+                Err(error) => {
+                    let (category, message) = failure_of_error(&error);
+                    if self.should_retry(category, &message, idempotent) {
+                        continue;
+                    }
+                    return Err(error);
+                }
+            }
+        }
     }
 }
 
@@ -330,6 +359,66 @@ fn audit_status(result: &Result<GatewayOutcome, ToolError>) -> (AuditStatus, Opt
     }
 }
 
+impl ToolGateway {
+    /// Ask the recovery engine whether this failure may be re-issued.
+    /// Registration happens on every call so the attempt cap is real.
+    fn should_retry(&self, category: ErrorCategory, message: &str, idempotent: bool) -> bool {
+        let Ok(mut engine) = self.recovery.lock() else {
+            return false;
+        };
+        engine
+            .decide(&RecoveryRequest {
+                category,
+                message,
+                idempotent,
+            })
+            .should_retry()
+    }
+}
+
+/// Classify a failed tool result, if it failed.
+fn failure_of_result(result: &ToolResult) -> Option<(ErrorCategory, String)> {
+    let ToolStatus::Error { code, recoverable } = &result.status else {
+        return None;
+    };
+    let message = result
+        .content
+        .iter()
+        .find_map(|content| match content {
+            crate::result::ToolContent::Text { text } => Some(text.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| code.clone());
+    let category = minds_agent_trace::error::classify(&ErrorEvidence {
+        message: Some(&message),
+        code: Some(code),
+        exit_code: result.metadata.exit_code,
+        recoverable: Some(*recoverable),
+    });
+    Some((category, message))
+}
+
+/// Classify an executor error into category + model-readable message.
+fn failure_of_error(error: &ToolError) -> (ErrorCategory, String) {
+    let (message, code): (String, Option<&str>) = match error {
+        ToolError::NotFound(_) => ("tool not found".into(), Some("tool-not-found")),
+        ToolError::ValidationFailed(_) => {
+            ("schema validation failed".into(), Some("invalid-argument"))
+        }
+        ToolError::PermissionDenied(_) => ("permission denied".into(), Some("permission-denied")),
+        ToolError::TimedOut(_) => ("execution timed out".into(), Some("timeout")),
+        ToolError::Cancelled => ("execution cancelled".into(), Some("cancelled")),
+        ToolError::Executor(detail) => (detail.clone(), None),
+    };
+    let category = minds_agent_trace::error::classify(&ErrorEvidence {
+        message: Some(&message),
+        code,
+        exit_code: None,
+        recoverable: None,
+    });
+    (category, message)
+}
+
 impl GatewayOutcome {
     /// The outcome as the standard result shape both callers return, so a
     /// refused or invalid call reads like any other failed tool result.
@@ -387,6 +476,53 @@ mod tests {
             Arc::new(native),
             ToolPermissionManager::new(PolicyMode::default()),
         )
+    }
+
+    /// A tool that times out (as a returned error result) on its first
+    /// attempt and succeeds on the second.
+    fn flaky_gateway(calls: Arc<AtomicUsize>, idempotent: bool) -> ToolGateway {
+        let mut manifest = tool("flaky");
+        manifest.annotations.idempotent_hint = idempotent;
+        let mut registry = ToolRegistry::new();
+        registry.register(manifest);
+        let mut native = NativeExecutor::new();
+        native.register("flaky", move |_args, _ctx| {
+            let attempt = calls.fetch_add(1, Ordering::SeqCst);
+            if attempt == 0 {
+                Ok(ToolResult::error("timeout", "execution timed out", 0))
+            } else {
+                Ok(ToolResult::text("recovered", 0))
+            }
+        });
+        ToolGateway::new(
+            registry,
+            Arc::new(native),
+            ToolPermissionManager::new(PolicyMode::default()),
+        )
+    }
+
+    #[test]
+    fn idempotent_transient_failure_is_retried() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let gateway = flaky_gateway(Arc::clone(&calls), true);
+        let outcome = gateway
+            .invoke("flaky", json!({}), &CallContext::manual("m"))
+            .unwrap();
+        let result = outcome.into_result();
+        assert!(result.is_success(), "expected recovery, got {result:?}");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn non_idempotent_failure_is_never_retried() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let gateway = flaky_gateway(Arc::clone(&calls), false);
+        let outcome = gateway
+            .invoke("flaky", json!({}), &CallContext::manual("m"))
+            .unwrap();
+        let result = outcome.into_result();
+        assert!(!result.is_success());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]

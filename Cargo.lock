@@ -2464,6 +2464,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "minds-recovery"
+version = "0.1.2"
+dependencies = [
+ "minds-agent-trace",
+]
+
+[[package]]
 name = "minds-repo-map"
 version = "0.1.2"
 dependencies = [
@@ -2556,6 +2563,7 @@ dependencies = [
  "chrono",
  "minds-agent-trace",
  "minds-process-job",
+ "minds-recovery",
  "minds-runtime",
  "minds-schema-validator",
  "omp-rpc",
