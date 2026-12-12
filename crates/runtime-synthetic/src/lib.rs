@@ -112,11 +112,12 @@ fn replay(
     events: Sender<RuntimeEvent>,
     shutdown: Receiver<()>,
 ) {
+    let mut deferred: Vec<HostCommand> = Vec::new();
     for step in &script.steps {
         if shutdown.try_recv().is_ok() {
             return;
         }
-        if !run_step(step, clock, &commands, &events, &shutdown) {
+        if !run_step(step, clock, &commands, &events, &shutdown, &mut deferred) {
             return;
         }
     }
@@ -130,11 +131,12 @@ fn run_step(
     commands: &Receiver<HostCommand>,
     events: &Sender<RuntimeEvent>,
     shutdown: &Receiver<()>,
+    deferred: &mut Vec<HostCommand>,
 ) -> bool {
     match step {
         ScriptStep::Delay { ms } => wait_or_abort(Duration::from_millis(*ms), clock, shutdown),
         ScriptStep::Emit { event } => events.send(event.clone()).is_ok(),
-        ScriptStep::Expect { matcher } => wait_for_command(matcher, commands, shutdown),
+        ScriptStep::Expect { matcher } => wait_for_command(matcher, commands, shutdown, deferred),
         ScriptStep::Fault { fault } => match fault {
             ScriptFault::Crash => {
                 let _ = events.send(RuntimeEvent::Stopped {
@@ -165,8 +167,8 @@ fn wait_for_command(
     matcher: &ExpectMatch,
     commands: &Receiver<HostCommand>,
     shutdown: &Receiver<()>,
+    deferred: &mut Vec<HostCommand>,
 ) -> bool {
-    let mut deferred: Vec<HostCommand> = Vec::new();
     loop {
         if shutdown.try_recv().is_ok() {
             return false;

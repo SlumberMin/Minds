@@ -98,7 +98,13 @@ fn write_document(path: &Path, document: &Map<String, Value>) -> Result<(), McpE
     }
     let json =
         serde_json::to_string_pretty(document).map_err(|error| McpError::Io(error.to_string()))?;
-    let temp = path.with_extension("json.tmp");
+    let temp = path.with_extension(format!(
+        "json.{}.tmp",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
     std::fs::write(&temp, json).map_err(|error| McpError::Io(error.to_string()))?;
     std::fs::rename(&temp, path).map_err(|error| McpError::Io(error.to_string()))
 }
@@ -203,11 +209,16 @@ pub fn snapshot() -> Result<McpSnapshot, McpError> {
 /// an entry's own `enabled: false` back on. So only keys present in `patch`
 /// are overwritten; an empty array or object in the patch is a deliberate
 /// clear. Switching transport drops the old transport's exclusive fields.
+/// Serializes mcp.json read-modify-write cycles in this process; without
+// it two settings-page operations can interleave and lose an update.
+static MCP_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn upsert_at(
     path: &Path,
     name: String,
     patch: Map<String, Value>,
 ) -> Result<McpSnapshot, McpError> {
+    let _guard = MCP_WRITE_LOCK.lock().expect("mcp write lock");
     if !valid_name(&name) {
         return Err(McpError::InvalidName(name));
     }
@@ -286,6 +297,7 @@ pub fn upsert(name: String, server: Map<String, Value>) -> Result<McpSnapshot, M
 
 /// Remove one server and every list entry that refers to it.
 pub fn remove_at(path: &Path, name: &str) -> Result<McpSnapshot, McpError> {
+    let _guard = MCP_WRITE_LOCK.lock().expect("mcp write lock");
     let (mut document, _) = read_document(path)?;
     if let Some(map) = document
         .get_mut("mcpServers")
@@ -312,6 +324,7 @@ pub fn remove(name: &str) -> Result<McpSnapshot, McpError> {
 /// The deny list wins, so disabling removes the name from the allow list too —
 /// otherwise a re-enable would appear to do nothing.
 pub fn set_enabled_at(path: &Path, name: &str, enabled: bool) -> Result<McpSnapshot, McpError> {
+    let _guard = MCP_WRITE_LOCK.lock().expect("mcp write lock");
     if !valid_name(name) {
         return Err(McpError::InvalidName(name.to_string()));
     }

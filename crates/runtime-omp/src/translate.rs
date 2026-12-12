@@ -273,7 +273,15 @@ impl Translator {
     /// The runtime yielded a turn. The status is mapped, never guessed.
     pub fn turn_yielded(&mut self, status: TurnStatus) -> Translated {
         let usage = self.last_usage.take();
-        let turn = self.turn.take().unwrap_or_else(|| self.begin_turn());
+        // Mint an id WITHOUT storing it: begin_turn would leave self.turn set
+        // and a second yield would reuse the same phantom turn.
+        let turn = match self.turn.take() {
+            Some(turn) => turn,
+            None => {
+                self.next_turn += 1;
+                format!("turn-{}", self.next_turn)
+            }
+        };
         Translated {
             events: vec![RuntimeEvent::TurnYielded {
                 turn_id: turn,
@@ -323,8 +331,26 @@ impl Translator {
     /// OMP puts usage on the turn's final message rather than on
     /// `prompt_result`, so it has to be carried across frames.
     pub fn record_usage(&mut self, usage: Option<UsageReport>) {
-        if usage.is_some() {
-            self.last_usage = usage;
+        // One prompt can carry several turn_end usages (tool loops); summing
+        // keeps the yield honest instead of reporting only the last segment.
+        if let Some(usage) = usage {
+            self.last_usage = Some(match self.last_usage.take() {
+                Some(prev) => UsageReport {
+                    input_tokens: prev.input_tokens + usage.input_tokens,
+                    output_tokens: prev.output_tokens + usage.output_tokens,
+                    cache_read_tokens: prev.cache_read_tokens + usage.cache_read_tokens,
+                    cache_write_tokens: prev.cache_write_tokens + usage.cache_write_tokens,
+                    total_tokens: prev.total_tokens + usage.total_tokens,
+                    cost: minds_runtime::domain::UsageCost {
+                        input: prev.cost.input + usage.cost.input,
+                        output: prev.cost.output + usage.cost.output,
+                        cache_read: prev.cost.cache_read + usage.cost.cache_read,
+                        cache_write: prev.cost.cache_write + usage.cost.cache_write,
+                        total: prev.cost.total + usage.cost.total,
+                    },
+                },
+                None => usage,
+            });
         }
     }
 

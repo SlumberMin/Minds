@@ -84,7 +84,11 @@ impl Supervisor {
     pub fn start(&mut self) -> SupervisorAction {
         let generation = self.generation.bump();
         self.phase = SupervisorPhase::Running;
-        self.active_process = None;
+        // Release the previous incarnation's slots: keeping them would let a
+        // session claim an owner that is already gone.
+        if let Some(previous) = self.active_process.take() {
+            self.slots.release_process(previous);
+        }
         self.active_since = None;
         SupervisorAction::Spawn { generation }
     }
@@ -128,6 +132,9 @@ impl Supervisor {
 
     /// Intentional shutdown: no restart, no failure state.
     pub fn shutdown(&mut self) -> SupervisorAction {
+        // Invalidate the generation so a late `process_ready` from the dying
+        // process cannot resurrect it after shutdown.
+        self.generation.bump();
         if let Some(process_id) = self.active_process.take() {
             self.slots.release_process(process_id);
         }

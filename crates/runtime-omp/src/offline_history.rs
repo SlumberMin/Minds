@@ -172,6 +172,18 @@ fn tool_result_event(message: &serde_json::Value) -> Option<RuntimeEvent> {
 /// The file stores a finished message, so this is a replacement rather than an
 /// append: the reader never streams.
 fn patches(message: &serde_json::Value) -> Option<MessagePatch> {
+    // String-form content (plain user text) is as valid as block arrays;
+    // only-array acceptance silently dropped those messages on replay.
+    if let Some(text) = message.get("content").and_then(serde_json::Value::as_str) {
+        if text.trim().is_empty() {
+            return None;
+        }
+        return Some(MessagePatch {
+            replace_text: Some(text.to_owned()),
+            status: Some(MessageStatus::Complete),
+            ..MessagePatch::default()
+        });
+    }
     let content = message.get("content")?.as_array()?;
     let mut text = String::new();
     let mut reasoning = String::new();

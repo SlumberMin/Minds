@@ -3179,3 +3179,8 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 工作区贯穿：CallContext 新增 workspace（桥层从会话 cwd 供给，运行时启动配置为准）；网关透传到 ExecutionContext；文件/图片/笔记本工具经 `resolve_workspace_path` 在有 workspace 时强制前缀围栏（词法消解 `.`/`..`），手动调用保持原行为。新增围栏单测。
 - MCP 客户端重写：长驻读者线程 + mpsc 通道、30 秒响应超时、请求串行化、跳过通知帧；stderr 独立排空防堵死；stdin 迁出 Child。
 - 仍未接线（32 号报告已列）：文件工具在 workspace 为 None 的旧路径（手动调用）仍放行绝对路径；原生工具超时为脱离式。
+
+## 2026-12-12：继续修复第八批（中等项收口）
+
+- 离线历史接受字符串型 content；mcp.json 写盘加进程内锁与唯一临时名；supervisor start 释放旧槽、shutdown 失效代次；合成运行时 deferred 命令跨 step 保留；turn_yielded 不留幻影 turn、usage 多段累加。
+- 工作区围栏与 MCP 长驻读线程见上一条（第七批）。
