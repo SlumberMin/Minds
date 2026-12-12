@@ -29,12 +29,13 @@
 
 ### `research/` 设计方案（2026-12）
 
-| 文档                                                                         | 内容                                          |
-| ---------------------------------------------------------------------------- | --------------------------------------------- |
-| [28 思考等级设计](research/28-thinking-levels-design.md)                     | 5 档 reasoning effort、存储位置、UI、数据流   |
-| [29 用户共创 Skill](research/29-user-co-creation-design.md)                  | 让用户的 Agent 知道怎么改 Minds 代码并提 PR   |
-| [30 UI 精细化改良](research/30-ui-refinement-plan.md)                        | 对照 desktop-agent-ui / GitUser-Ov 的改良清单 |
-| [31 Intelligence 路线图](research/31-intelligence-infrastructure-roadmap.md) | 六 Phase 实施计划、现有基础对照、工作量估计   |
+| 文档                                                                         | 内容                                             |
+| ---------------------------------------------------------------------------- | ------------------------------------------------ |
+| [28 思考等级设计](research/28-thinking-levels-design.md)                     | 5 档 reasoning effort、存储位置、UI、数据流      |
+| [29 用户共创 Skill](research/29-user-co-creation-design.md)                  | 让用户的 Agent 知道怎么改 Minds 代码并提 PR      |
+| [30 UI 精细化改良](research/30-ui-refinement-plan.md)                        | 对照 desktop-agent-ui / GitUser-Ov 的改良清单    |
+| [31 Intelligence 路线图](research/31-intelligence-infrastructure-roadmap.md) | 六 Phase 实施计划、现有基础对照、工作量估计      |
+| [32 全面审计报告](research/32-comprehensive-audit.md)                        | 全仓审计发现、分批修复记录、未修复清单与发布状态 |
 
 ### `research/06-harness-mechanics/` 主流 Harness 机制
 

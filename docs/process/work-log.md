@@ -3242,3 +3242,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - OMP 进程启动环境改为过滤后继承：收集 models.yml 实际引用的 env 变量名放行，其余秘密形状变量不进进程（其派生的 MCP 服务器同样受限）；provider 密钥仍由凭证存储显式注入。security.rs 文档同步更新接线状态。
 - 前端第二轮深审完成：conversation 状态机竞态、runtime-port、workspace 三 store、终端/Monaco 生命周期、计时器清理均已核查并修复（第十四至十六批）；timeline 已窗口渲染、branch childrenOf 无生产调用，不作重写。
+
+## 2026-12-12：README 与文档体系重构
+
+- README 按当前实现重写：新增架构图、功能清单（完整/部分/实验三态如实标注）、工程质量一节（门禁、测试规模、三平台 CI）、与聊天框/IDE 内嵌/终端类产品的对比表（只断言 Minds 自有能力）；修正快捷键表（Ctrl+2 工作区文件、Ctrl+3 追踪、Ctrl+4 工具、Ctrl+, 设置）、工具系统表（沙箱为清单限额声明、健康/安全为静态评估、导入不再应用权限规则）、性能数字标注实测日期。
+- docs/README 索引补 32 号审计报告；迁移计划头部状态更新为与代码一致（Phase 0–4 已发布、Phase 5 部分落地）。
+- 前端深审尾巴：recipe/tool-detail 参数 JSON 增加对象形状校验。

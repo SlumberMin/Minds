@@ -1,6 +1,6 @@
 # 迁移计划
 
-> 状态：**待确认**（2026-12-07 修订：Phase 1 双线、公开发布闭环、发布清单）。确认后每个阶段开分支推进。
+> 状态：Phase 0–4 已落地并随 v0.1.x 发布；Phase 5 工作流编排部分落地（配方/管道界面与网关执行），第二 Runtime 仅合成偏移适配器验证（`crates/runtime-synthetic`），真实第二 Runtime 未接。下文为原始计划，阶段勾选以工作日志与代码现状为准。
 > 依据：[三项目对照](../research/04-comparison-and-reuse.md)、[技术债务与风险](../research/05-tech-debt-and-risks.md)、[架构总览](../architecture/README.md)。
 
 ## 0. 原则

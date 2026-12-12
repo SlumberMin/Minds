@@ -117,7 +117,11 @@ export function ToolDetail() {
 
 	const handleExecute = async () => {
 		try {
-			const args = JSON.parse(argsText) as Record<string, unknown>;
+			const parsed: unknown = JSON.parse(argsText);
+			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+				throw new Error("参数必须是 JSON 对象");
+			}
+			const args = parsed as Record<string, unknown>;
 			await execute(tool.id, args);
 		} catch (err) {
 			// JSON parse error — the error state won't catch this, show inline

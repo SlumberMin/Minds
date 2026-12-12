@@ -42,7 +42,11 @@ export function RecipeView() {
 		setRunning(true);
 		setResult(null);
 		try {
-			const inputs = JSON.parse(inputsText) as Record<string, unknown>;
+			const parsed: unknown = JSON.parse(inputsText);
+			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+				throw new Error("输入必须是 JSON 对象");
+			}
+			const inputs = parsed as Record<string, unknown>;
 			setResult(await executeRecipe(selected.id, inputs));
 		} catch (err) {
 			setResult({ error: String(err) });
