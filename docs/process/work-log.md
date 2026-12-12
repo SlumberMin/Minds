@@ -3275,3 +3275,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 删除无调用方的 file-viewer.tsx（92 行）。
 - 四轮累计（分支 refactor/nanolize-slim vs 基线 97e4856）：token 五目录合计 697703→696572（−1131），其余目录零变化（如实记录：本仓去重天花板低，整仓重写与 vendor 红线冲突已在 33 号计划说明）。
 - 分支未合并、未推送，等确认。构建/启动耗时未测。
+
+## 2026-12-12：Nanolize 第六至八轮与分支收尾
+
+- capability 输出等待委托共享原语；bridge/mcp、settings、checks、memory 样板迁移到 parse.ts；thinking 解析合一到 validate-primitives。
+- 分支累计（vs 97e4856）：+429/−558 行，token 合计 697703→695912（−1791）。
+- 分支已合入 main 并推送（快进合并，含计划文档与全部轮次提交）。
