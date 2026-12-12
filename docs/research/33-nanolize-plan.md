@@ -48,3 +48,10 @@
 ## 五、执行记录
 
 见工作日志与各批提交。本计划随执行推进更新量化对比（统一口径：git ls-files 一方代码行数）。
+
+## 六、执行记录（首轮）
+
+- 盘点工具：`nanolize inspect`（446 文件 / 83442 行；仅报 2 个复杂度候选，均在一次性探针脚本）与 `count-tokens` 分目录基线：crates 307255、packages 56186、apps/desktop/src 294618、eval 14648、scripts 24996（总计约 69.8 万 tokens，同口径）。注：连根统计被其自身上限拒绝（>10000 文件/128MiB），且错误处理在 Windows 上还有 SIGKILL 崩溃——工具自身问题，已记录。
+- 工具本体已装（uv tool install，nanolize 1.0），但其重写工作流需要 Claude/Codex/Gemini 插件驱动与 bwrap 沙箱，本会话不可达；采用其工作方法（盘点→冻结→模块级重写→验证）在自有代码上落地。
+- 首轮去重：桥层样板收敛到 `bridge/parse.ts`（asRecord/asStringField/asStringArrayField/asNumberField），迁移 agents、skills、sessions 三文件；错误文案保持不变，桥层测试全过。
+- 分支：`refactor/nanolize-slim`（基线 97e4856 + 计划文档 ae90b37），本轮提交待分支整体验证后由用户决定合并。

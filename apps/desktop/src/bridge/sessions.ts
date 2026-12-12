@@ -5,6 +5,7 @@ import {
 	type UsageReport,
 } from "@minds/runtime-contract";
 import { invoke } from "@tauri-apps/api/core";
+import { asNumberField, asRecord, asStringField } from "./parse";
 
 function toError(error: unknown): Error {
 	if (typeof error === "object" && error !== null) {
@@ -41,29 +42,14 @@ export async function listSessions(): Promise<SessionSummaryDto[]> {
 }
 
 function parseSessionSummary(value: unknown, path: string): SessionSummaryDto {
-	if (typeof value !== "object" || value === null) {
-		throw new Error(`${path}: expected an object`);
-	}
-	const record = value as Record<string, unknown>;
-	const text = (key: string): string => {
-		const field = record[key];
-		if (typeof field !== "string") throw new Error(`${path}.${key}: expected a string`);
-		return field;
-	};
-	const count = (key: string): number => {
-		const field = record[key];
-		if (typeof field !== "number" || !Number.isFinite(field)) {
-			throw new Error(`${path}.${key}: expected a number`);
-		}
-		return field;
-	};
+	const record = asRecord(value, path);
 	return {
-		id: text("id"),
-		title: text("title"),
-		timestamp: text("timestamp"),
-		cwd: text("cwd"),
-		entryCount: count("entryCount"),
-		malformedLines: count("malformedLines"),
+		id: asStringField(record, "id", path),
+		title: asStringField(record, "title", path),
+		timestamp: asStringField(record, "timestamp", path),
+		cwd: asStringField(record, "cwd", path),
+		entryCount: asNumberField(record, "entryCount", path),
+		malformedLines: asNumberField(record, "malformedLines", path),
 		degraded: record.degraded === true,
 	};
 }
@@ -152,19 +138,9 @@ export async function sessionTree(sessionId: string): Promise<BranchTree> {
 }
 
 function parseBranchNode(value: unknown, path: string): BranchNode {
-	if (typeof value !== "object" || value === null) {
-		throw new Error(`${path}: expected an object`);
-	}
-	const record = value as Record<string, unknown>;
-	const text = (key: string): string => {
-		const field = record[key];
-		if (typeof field !== "string") throw new Error(`${path}.${key}: expected a string`);
-		return field;
-	};
-	const depth = record.depth;
-	if (typeof depth !== "number" || !Number.isFinite(depth)) {
-		throw new Error(`${path}.depth: expected a number`);
-	}
+	const record = asRecord(value, path);
+	const text = (key: string): string => asStringField(record, key, path);
+	const depth = asNumberField(record, "depth", path);
 	return {
 		id: text("id"),
 		role: text("role"),

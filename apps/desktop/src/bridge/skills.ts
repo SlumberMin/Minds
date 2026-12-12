@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { asArrayField, asRecord, asStringField } from "./parse";
 
 /** Mirror of `SkillSummary` in crates/runtime-omp/src/skills.rs. */
 export interface SkillSummary {
@@ -19,34 +20,21 @@ export interface SkillsSnapshot {
 
 /** Parse only the fields we render. Unknown runtime fields are ignored. */
 export function parseSkillsSnapshot(value: unknown): SkillsSnapshot {
-	if (typeof value !== "object" || value === null) {
-		throw new Error("skills snapshot: expected an object");
-	}
-	const record = value as Record<string, unknown>;
-	const skills = record.skills;
-	const ignored = record.ignored;
+	const record = asRecord(value, "skills snapshot");
+	const skills = asArrayField(record, "skills", "skills snapshot");
+	const ignored = asArrayField(record, "ignored", "skills snapshot");
 	const warnings = record.warnings;
-	if (!Array.isArray(skills)) throw new Error("skills snapshot.skills: expected an array");
-	if (!Array.isArray(ignored)) throw new Error("skills snapshot.ignored: expected an array");
-
-	const text = (field: Record<string, unknown>, key: string, path: string): string => {
-		const fieldValue = field[key];
-		if (typeof fieldValue !== "string") throw new Error(`${path}.${key}: expected a string`);
-		return fieldValue;
-	};
 
 	return {
 		skills: skills.map((item, index) => {
-			if (typeof item !== "object" || item === null) {
-				throw new Error(`skills[${index}]: expected an object`);
-			}
-			const entry = item as Record<string, unknown>;
+			const entry = asRecord(item, `skills[${index}]`);
+			const path = `skills[${index}]`;
 			return {
-				name: text(entry, "name", `skills[${index}]`),
-				description: text(entry, "description", `skills[${index}]`),
-				filePath: text(entry, "filePath", `skills[${index}]`),
-				baseDir: text(entry, "baseDir", `skills[${index}]`),
-				source: text(entry, "source", `skills[${index}]`),
+				name: asStringField(entry, "name", path),
+				description: asStringField(entry, "description", path),
+				filePath: asStringField(entry, "filePath", path),
+				baseDir: asStringField(entry, "baseDir", path),
+				source: asStringField(entry, "source", path),
 				hide: entry.hide === true,
 			};
 		}),

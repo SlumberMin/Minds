@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { asArrayField, asRecord, asStringArrayField, asStringField } from "./parse";
 
 /** Mirror of `AgentSummary` in crates/runtime-omp/src/agents.rs. */
 export interface AgentSummary {
@@ -20,46 +21,23 @@ export interface AgentsSnapshot {
 
 /** Parse only the fields we render. Unknown runtime fields are ignored. */
 export function parseAgentsSnapshot(value: unknown): AgentsSnapshot {
-	if (typeof value !== "object" || value === null) {
-		throw new Error("agents snapshot: expected an object");
-	}
-	const record = value as Record<string, unknown>;
-	const agents = record.agents;
-	const disabled = record.disabled;
+	const record = asRecord(value, "agents snapshot");
+	const agents = asArrayField(record, "agents", "agents snapshot");
+	const disabled = asArrayField(record, "disabled", "agents snapshot");
 	const warnings = record.warnings;
-	if (!Array.isArray(agents)) throw new Error("agents snapshot.agents: expected an array");
-	if (!Array.isArray(disabled)) throw new Error("agents snapshot.disabled: expected an array");
-
-	const text = (field: Record<string, unknown>, key: string, path: string): string => {
-		const fieldValue = field[key];
-		if (typeof fieldValue !== "string") throw new Error(`${path}.${key}: expected a string`);
-		return fieldValue;
-	};
-	const strings = (field: Record<string, unknown>, key: string, path: string): string[] => {
-		const fieldValue = field[key];
-		if (fieldValue === undefined) return [];
-		if (!Array.isArray(fieldValue)) throw new Error(`${path}.${key}: expected an array`);
-		return fieldValue.map((item, index) => {
-			if (typeof item !== "string") throw new Error(`${path}.${key}[${index}]: expected a string`);
-			return item;
-		});
-	};
 
 	return {
 		agents: agents.map((item, index) => {
-			if (typeof item !== "object" || item === null) {
-				throw new Error(`agents[${index}]: expected an object`);
-			}
-			const entry = item as Record<string, unknown>;
+			const entry = asRecord(item, `agents[${index}]`);
 			const path = `agents[${index}]`;
 			return {
-				name: text(entry, "name", path),
-				description: text(entry, "description", path),
-				source: text(entry, "source", path),
-				filePath: text(entry, "filePath", path),
-				tools: strings(entry, "tools", path),
-				model: strings(entry, "model", path),
-				spawns: strings(entry, "spawns", path),
+				name: asStringField(entry, "name", path),
+				description: asStringField(entry, "description", path),
+				source: asStringField(entry, "source", path),
+				filePath: asStringField(entry, "filePath", path),
+				tools: asStringArrayField(entry, "tools", path),
+				model: asStringArrayField(entry, "model", path),
+				spawns: asStringArrayField(entry, "spawns", path),
 			};
 		}),
 		disabled: disabled.map((item, index) => {

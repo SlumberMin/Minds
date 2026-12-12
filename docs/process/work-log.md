@@ -3258,3 +3258,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 ## 2026-12-12：继续修复第二十批（eval 多遍运行）
 
 - eval 运行器新增 `--repeat N`：每任务连跑 N 遍（每遍独立临时目录），汇总按任务打印通过计数；通过总数分母改实际结果数。eval/README 同步用法。
+
+## 2026-12-12：Nanolize 瘦身第一轮（桥层去重）
+
+- 按 Nanolize 方法（盘点→冻结→模块重写→验证）：基线全绿已冻结，token 基线五目录合计约 69.8 万（同口径 inspect/count-tokens）。
+- 新建 `bridge/parse.ts` 统一字段解析样板，迁移 agents/skills/sessions 三文件（错误文案不变）。
+- 工具边界如实记录：Nanolize 重写流需 bwrap 与 Claude/Codex/Gemini 驱动，本会话不可达；整仓重写与 vendor 逐字节保真红线冲突，明确不做。工作在 `refactor/nanolize-slim` 分支，未合并主干。
