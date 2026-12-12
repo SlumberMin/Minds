@@ -2,29 +2,19 @@
  * Parser for the state a transport reports about a session it holds. It arrives
  * over IPC, so every field is checked instead of cast.
  */
-import type { SessionModel, SessionSnapshot, SessionStatus, ThinkingLevel } from "./domain";
-import { THINKING_LEVELS } from "./domain";
+import type { SessionModel, SessionSnapshot, SessionStatus } from "./domain";
 import {
-	asArray,
 	asEnum,
 	asNullableString,
 	asNumber,
 	asObject,
 	asString,
+	parseThinkingLevel,
+	parseThinkingLevels,
 	required,
 } from "./validate-primitives";
 
 const SESSION_STATUSES = ["starting", "ready", "failed", "stopped"] as const;
-
-function parseThinkingLevel(value: unknown, path: string): ThinkingLevel | null {
-	return value === null ? null : asEnum(value, path, THINKING_LEVELS);
-}
-
-function parseThinkingLevels(value: unknown, path: string): ThinkingLevel[] {
-	return asArray(value, path).map((level, index) =>
-		asEnum(level, `${path}[${index}]`, THINKING_LEVELS),
-	);
-}
 
 function parseSessionModel(value: unknown, path: string): SessionModel {
 	const object = asObject(value, path);

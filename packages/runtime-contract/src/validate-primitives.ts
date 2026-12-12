@@ -2,6 +2,20 @@
  * Shared parsing primitives. Untrusted input is walked by these helpers only, so
  * every failure carries a JSON-ish path.
  */
+import { THINKING_LEVELS, type ThinkingLevel } from "./domain";
+
+/** One thinking-level selector, or null when the model has none. */
+export function parseThinkingLevel(value: unknown, path: string): ThinkingLevel | null {
+	return value === null ? null : asEnum(value, path, THINKING_LEVELS);
+}
+
+/** Every selector the active model accepts, in runtime order. */
+export function parseThinkingLevels(value: unknown, path: string): ThinkingLevel[] {
+	return asArray(value, path).map((level, index) =>
+		asEnum(level, `${path}[${index}]`, THINKING_LEVELS),
+	);
+}
+
 import { isJsonValue, type JsonValue } from "./json";
 
 export class ContractViolation extends Error {
