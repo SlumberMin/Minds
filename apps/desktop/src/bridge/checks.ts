@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { asRecord, asStringField } from "./parse";
 
 export interface CheckPreset {
 	id: string;
@@ -17,18 +18,8 @@ export interface CheckResult {
 
 const STATUSES: readonly CheckStatus[] = ["passed", "failed", "timed-out", "not-started"];
 
-function record(value: unknown, path: string): Record<string, unknown> {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new Error(`${path}: expected an object`);
-	}
-	return value as Record<string, unknown>;
-}
-
-function text(source: Record<string, unknown>, key: string, path: string): string {
-	const value = source[key];
-	if (typeof value !== "string") throw new Error(`${path}.${key}: expected a string`);
-	return value;
-}
+const record = asRecord;
+const text = asStringField;
 
 export function parseCheckPresets(value: unknown): CheckPreset[] {
 	if (!Array.isArray(value)) throw new Error("check presets: expected an array");

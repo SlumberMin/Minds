@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { asBooleanField, asNumberField, asRecord, asStringField } from "./parse";
 
 export interface Memory {
 	id: string;
@@ -18,27 +19,16 @@ export type MemoryOp =
 	| { op: "invalidate"; id: string }
 	| { op: "noop" };
 
-function record(value: unknown, path: string): Record<string, unknown> {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new Error(`${path}: expected an object`);
-	}
-	return value as Record<string, unknown>;
-}
-
-function text(source: Record<string, unknown>, key: string, path: string): string {
-	const value = source[key];
-	if (typeof value !== "string") throw new Error(`${path}.${key}: expected a string`);
-	return value;
-}
+const record = asRecord;
+const text = asStringField;
 
 export function parseMemory(value: unknown, path = "memory"): Memory {
 	const item = record(value, path);
-	if (typeof item.invalid !== "boolean") throw new Error(`${path}.invalid: expected a boolean`);
 	return {
 		id: text(item, "id", path),
 		title: text(item, "title", path),
 		body: text(item, "body", path),
-		invalid: item.invalid,
+		invalid: asBooleanField(item, "invalid", path),
 	};
 }
 
@@ -51,8 +41,10 @@ export function parseMemoryHits(value: unknown): MemoryHit[] {
 	if (!Array.isArray(value)) throw new Error("memory hits: expected an array");
 	return value.map((entry, index) => {
 		const item = record(entry, `memory hits[${index}]`);
-		if (typeof item.score !== "number") throw new Error("memory hit.score: expected a number");
-		return { memory: parseMemory(item.memory, `memory hits[${index}].memory`), score: item.score };
+		return {
+			memory: parseMemory(item.memory, `memory hits[${index}].memory`),
+			score: asNumberField(item, "score", "memory hit"),
+		};
 	});
 }
 
