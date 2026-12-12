@@ -1,8 +1,10 @@
+import type { SessionModel, ThinkingLevel } from "@minds/runtime-contract";
+import { cn } from "@minds/ui";
 import { useEffect, useRef, useState } from "react";
-import { isTauriHost, type ModelEntry, switchModel } from "../bridge";
+import { isTauriHost, type ModelEntry, setThinkingLevel, switchModel } from "../bridge";
 import { useModelsStore } from "../features/conversation/model/models-store";
 import { ModelBadge } from "./model-badge";
-import { type CurrentModel, filterModels, groupModels, isCurrent } from "./model-picker-model";
+import { filterModels, groupModels, isCurrent, THINKING_LABELS } from "./model-picker-model";
 
 /**
  * Header model picker. Switching is scoped to the open session, so the model
@@ -17,7 +19,7 @@ export function ModelPicker({
 	disabledReason = null,
 }: {
 	sessionId: string | null;
-	model: CurrentModel | null;
+	model: SessionModel | null;
 	/** The engine reported it cannot switch models; the badge stays, the menu goes. */
 	disabled?: boolean;
 	disabledReason?: string | null;
@@ -61,6 +63,25 @@ export function ModelPicker({
 	};
 
 	const groups = groupModels(filterModels(models, query));
+
+	/**
+	 * Thinking effort goes to the same session, but the runtime answers with the
+	 * level the active model actually accepts — so the store, not this menu, is
+	 * what the user ends up seeing.
+	 */
+	const chooseLevel = async (level: ThinkingLevel) => {
+		if (!sessionId || !isTauriHost) return;
+		setBusy(true);
+		setError(null);
+		try {
+			await setThinkingLevel(sessionId, level);
+			setOpen(false);
+		} catch (failure) {
+			setError(failure instanceof Error ? failure.message : String(failure));
+		} finally {
+			setBusy(false);
+		}
+	};
 
 	if (disabled) {
 		return (
@@ -139,6 +160,28 @@ export function ModelPicker({
 								</div>
 							))}
 						</div>
+						{model && model.thinkingLevels.length > 0 && (
+							<div className="mt-2 border-t border-border pt-2">
+								<p className="px-1 py-0.5 text-2xs text-muted-foreground">思考深度</p>
+								<div className="flex flex-wrap gap-1 px-1">
+									{model.thinkingLevels.map((level) => (
+										<button
+											key={level}
+											type="button"
+											aria-pressed={model.thinkingLevel === level}
+											disabled={busy || !sessionId || !isTauriHost}
+											className={cn(
+												"minds-menu-item rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40",
+												model.thinkingLevel === level && "bg-accent",
+											)}
+											onClick={() => void chooseLevel(level)}
+										>
+											{THINKING_LABELS[level]}
+										</button>
+									))}
+								</div>
+							</div>
+						)}
 					</div>
 				</>
 			)}

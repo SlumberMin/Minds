@@ -164,7 +164,10 @@ mod tests {
         let a = MemoryApprovals::default();
         let s = store("override");
         a.set_session_override(true);
-        assert!(a.propose(&Scope::Global, "记住：用 bun\n记住：tabs", &s).is_empty());
+        assert!(
+            a.propose(&Scope::Global, "记住：用 bun\n记住：tabs", &s)
+                .is_empty()
+        );
         // Both should be written without showing cards.
         let all = s.list(&Scope::Global).expect("list");
         assert_eq!(all.len(), 2);

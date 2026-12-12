@@ -56,6 +56,10 @@ export interface SessionModel {
 	provider: string;
 	modelId: string;
 	modelName: string;
+	/** How hard the model thinks right now; null when there is no selector. */
+	thinkingLevel: ThinkingLevel | null;
+	/** Every selector the active model accepts, in the runtime's order. */
+	thinkingLevels: ThinkingLevel[];
 }
 
 /**
@@ -315,12 +319,50 @@ export interface SlashCommand {
 	source: string;
 }
 
+/**
+ * How hard a model thinks. `auto` lets the runtime choose, `off` turns thinking
+ * off, and the rest are efforts ordered from cheapest to most expensive.
+ *
+ * A model accepts only some of them: offer exactly what `model-changed` lists in
+ * `thinkingLevels`, never the whole set.
+ */
+export type ThinkingLevel =
+	| "auto"
+	| "off"
+	| "minimal"
+	| "low"
+	| "medium"
+	| "high"
+	| "xhigh"
+	| "max";
+
+/** Every selector the contract accepts, cheapest first. */
+export const THINKING_LEVELS: readonly ThinkingLevel[] = [
+	"auto",
+	"off",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+];
+
 /** Normalised runtime event. This is the only event shape the UI ever sees. */
 export type RuntimeEvent =
 	| { type: "bound"; session: SessionRef }
 	| { type: "commands-available"; commands: SlashCommand[] }
 	/** The session's model, whenever the runtime reports it. */
-	| { type: "model-changed"; provider: string; modelId: string; modelName: string }
+	| {
+			type: "model-changed";
+			provider: string;
+			modelId: string;
+			modelName: string;
+			/** How hard the model thinks right now; null when there is no selector. */
+			thinkingLevel: ThinkingLevel | null;
+			/** Every selector the active model accepts, in the runtime's order. */
+			thinkingLevels: ThinkingLevel[];
+	  }
 	| { type: "turn-started"; turnId: TurnId }
 	| {
 			type: "message-updated";

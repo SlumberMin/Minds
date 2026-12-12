@@ -3068,3 +3068,13 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - Context7 工具名改为 `query-docs`。
 - AnySearch 安装与验证都带上 `X-Anysearch-Client: mcp/1.0.0`。
 - `capabilities.json` 改为临时文件加 rename 的原子写；读改写改用严格加载，文件损坏或读不了就报错，不再当成空注册表覆盖。
+
+## 2026-12-12：思考等级改走 OMP 原生接口（修订 28 号方案）
+
+- 调研结论：ccswitch 写模型目录、magpie 在网关层翻译 effort，都是自己造档位；OMP 的 `omp_rpc` 原生就有 `ThinkingLevel` / `ConfiguredThinkingLevel` / `SetThinkingLevelCommand` 与 `SessionState.thinking_levels`。28 号方案里「往 `models.yml` 写 `reasoning_effort`」因此作废——等级是会话级的，运行时自己持久化，Minds 不碰用户配置。
+- 领域层新增 `ThinkingLevel`（8 个 kebab-case 值）、`HostCommand::SetThinkingLevel`，`ModelChanged` 带 `thinking_level` / `thinking_levels`；runtime-omp 做 wire ↔ 领域映射，`announce_model` 填等级。`thinking_level` 与 `configured_thinking_level` 在 wire 上是两个类型，所以分开映射后再 `.or()`。
+- 选择器只列运行时报的 `thinking_levels`，模型不支持思考时整栏不出现；切换后以回传的 `model-changed` 为准，不做乐观更新——运行时会钳制模型不接受的等级。
+- 前端：contract 的 `SessionModel` 与 `model-changed` 同步加字段并在边界校验；`bridge.setThinkingLevel()`；模型选择器面板加「思考深度」一栏。
+- 新增 `skills/minds-contribute/SKILL.md`：用户共创通道（29 号方案落地）。
+- 门禁：`bun run check:all` 全绿（前端 423 测试）。过程中发现上一轮的文档表格与 Rust 改动没格式化，`bun run lint` 与 `cargo fmt --check` 都不过，已统一格式化。
+- 未做：会话结束时的模型化记忆提取；思考等级的任何可视化。

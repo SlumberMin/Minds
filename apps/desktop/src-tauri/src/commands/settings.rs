@@ -346,6 +346,28 @@ pub fn switch_model(
         })
 }
 
+/// Change how hard the model thinks for the open session.
+///
+/// The runtime clamps the level to what the active model accepts, so an
+/// unsupported one is corrected there rather than rejected here.
+#[tauri::command]
+pub fn set_thinking_level(
+    app: tauri::AppHandle,
+    session_id: String,
+    level: minds_runtime::domain::ThinkingLevel,
+) -> Result<(), SettingsRpcError> {
+    let sessions = app.state::<crate::session::SessionManager>();
+    sessions
+        .submit(
+            &session_id,
+            minds_runtime::domain::HostCommand::SetThinkingLevel { level },
+        )
+        .map_err(|error| SettingsRpcError {
+            code: "session".into(),
+            message: error.to_string(),
+        })
+}
+
 /// Begin an OAuth login.
 ///
 /// The flow continues as `open-url` and `input` UI requests on the session, so

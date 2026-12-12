@@ -1,3 +1,4 @@
+import type { ThinkingLevel } from "@minds/runtime-contract";
 import { invoke } from "@tauri-apps/api/core";
 
 /** Mirror of `SettingEntry` in crates/runtime-omp/src/settings.rs. */
@@ -218,6 +219,20 @@ export async function switchModel(
 ): Promise<void> {
 	try {
 		await invoke("switch_model", { sessionId, provider, modelId });
+	} catch (error) {
+		throw toError(error);
+	}
+}
+
+/**
+ * Change how hard the model thinks for the open session.
+ *
+ * The runtime clamps a level the active model does not accept, so what comes
+ * back on `model-changed` is the authority rather than what was sent here.
+ */
+export async function setThinkingLevel(sessionId: string, level: ThinkingLevel): Promise<void> {
+	try {
+		await invoke("set_thinking_level", { sessionId, level });
 	} catch (error) {
 		throw toError(error);
 	}

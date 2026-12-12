@@ -137,6 +137,7 @@ export {
 	type SettingEntry,
 	saveDiagnostics,
 	setSetting,
+	setThinkingLevel,
 	settingsSnapshot,
 	switchModel,
 } from "./settings";

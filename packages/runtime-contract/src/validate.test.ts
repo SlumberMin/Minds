@@ -153,7 +153,13 @@ describe("parseSessionSnapshot", () => {
 		retainedFrom: 1,
 		cwd: "/repo",
 		title: null,
-		model: { provider: "provider", modelId: "model", modelName: "Model" },
+		model: {
+			provider: "provider",
+			modelId: "model",
+			modelName: "Model",
+			thinkingLevel: "high",
+			thinkingLevels: ["auto", "low", "high"],
+		},
 	};
 
 	it("accepts what the host reports", () => {

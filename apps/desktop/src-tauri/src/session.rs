@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use minds_runtime::domain::{
-    HostCommand, RuntimeDescriptor, RuntimeEvent, RuntimeQuery, RuntimeQueryResult,
+    HostCommand, RuntimeDescriptor, RuntimeEvent, RuntimeQuery, RuntimeQueryResult, ThinkingLevel,
 };
 use minds_runtime::pump::{EventBatch, EventPump, PumpConfig};
 use minds_runtime::slots::{SessionSlots, SlotError};
@@ -51,6 +51,11 @@ pub struct SessionModel {
     pub provider: String,
     pub model_id: String,
     pub model_name: String,
+    /// How hard the model thinks right now; `None` when the runtime reports no
+    /// selector at all.
+    pub thinking_level: Option<ThinkingLevel>,
+    /// Every selector the active model accepts, in the runtime's order.
+    pub thinking_levels: Vec<ThinkingLevel>,
 }
 
 /// What the host knows about a live session without asking the runtime.
@@ -132,11 +137,15 @@ impl SessionRecord {
                 provider,
                 model_id,
                 model_name,
+                thinking_level,
+                thinking_levels,
             } => {
                 self.model = Some(SessionModel {
                     provider: provider.clone(),
                     model_id: model_id.clone(),
                     model_name: model_name.clone(),
+                    thinking_level: *thinking_level,
+                    thinking_levels: thinking_levels.clone(),
                 });
             }
             RuntimeEvent::Stopped { .. } => self.status = SessionStatus::Stopped,
@@ -926,6 +935,8 @@ mod tests {
                 provider: "provider".into(),
                 model_id: "model".into(),
                 model_name: "Model".into(),
+                thinking_level: Some(ThinkingLevel::High),
+                thinking_levels: vec![ThinkingLevel::Auto, ThinkingLevel::High],
             }],
         ));
 

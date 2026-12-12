@@ -19,7 +19,7 @@ use std::thread::JoinHandle;
 use minds_runtime::adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
 use minds_runtime::domain::{
     ContextUsage, HostCommand, LoginProvider, RuntimeDescriptor, RuntimeEvent, RuntimeQuery,
-    RuntimeQueryResult, SessionStats, StopReason,
+    RuntimeQueryResult, SessionStats, StopReason, ThinkingLevel,
 };
 
 pub mod agents;
@@ -491,7 +491,64 @@ fn announce_model(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>) {
         provider: model.provider,
         model_id: model.id,
         model_name: model.name,
+        thinking_level: state
+            .configured_thinking_level
+            .map(thinking_level)
+            .or(state.thinking_level.map(effective_thinking_level)),
+        thinking_levels: state
+            .thinking_levels
+            .unwrap_or_default()
+            .into_iter()
+            .map(thinking_level)
+            .collect(),
     });
+}
+
+/// Map the runtime's effective selector onto the domain's. `Inherit` means the
+/// session has no selector of its own, which reads as `Auto` to the user.
+fn effective_thinking_level(level: omp_rpc::ThinkingLevel) -> ThinkingLevel {
+    use omp_rpc::ThinkingLevel as Wire;
+    match level {
+        Wire::Inherit => ThinkingLevel::Auto,
+        Wire::Off => ThinkingLevel::Off,
+        Wire::Minimal => ThinkingLevel::Minimal,
+        Wire::Low => ThinkingLevel::Low,
+        Wire::Medium => ThinkingLevel::Medium,
+        Wire::High => ThinkingLevel::High,
+        Wire::Xhigh => ThinkingLevel::Xhigh,
+        Wire::Max => ThinkingLevel::Max,
+    }
+}
+
+/// Map a selector the user picked onto the domain's. Unknown values are not
+/// possible on the wire, so the mapping is total.
+fn thinking_level(level: omp_rpc::ConfiguredThinkingLevel) -> ThinkingLevel {
+    use omp_rpc::ConfiguredThinkingLevel as Wire;
+    match level {
+        Wire::Auto | Wire::Inherit => ThinkingLevel::Auto,
+        Wire::Off => ThinkingLevel::Off,
+        Wire::Minimal => ThinkingLevel::Minimal,
+        Wire::Low => ThinkingLevel::Low,
+        Wire::Medium => ThinkingLevel::Medium,
+        Wire::High => ThinkingLevel::High,
+        Wire::Xhigh => ThinkingLevel::Xhigh,
+        Wire::Max => ThinkingLevel::Max,
+    }
+}
+
+/// Map the domain's selector back onto the wire's.
+fn wire_thinking_level(level: ThinkingLevel) -> omp_rpc::ConfiguredThinkingLevel {
+    use omp_rpc::ConfiguredThinkingLevel as Wire;
+    match level {
+        ThinkingLevel::Auto => Wire::Auto,
+        ThinkingLevel::Off => Wire::Off,
+        ThinkingLevel::Minimal => Wire::Minimal,
+        ThinkingLevel::Low => Wire::Low,
+        ThinkingLevel::Medium => Wire::Medium,
+        ThinkingLevel::High => Wire::High,
+        ThinkingLevel::Xhigh => Wire::Xhigh,
+        ThinkingLevel::Max => Wire::Max,
+    }
 }
 
 fn announce_bound(
@@ -868,6 +925,16 @@ fn translate_agent_event(
                 provider: model.provider,
                 model_id: model.id,
                 model_name: model.name,
+                thinking_level: state
+                    .configured_thinking_level
+                    .map(thinking_level)
+                    .or(state.thinking_level.map(effective_thinking_level)),
+                thinking_levels: state
+                    .thinking_levels
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(thinking_level)
+                    .collect(),
             }]
         }
         RpcAgentEvent::MessageUpdate(update) => {
@@ -1046,6 +1113,12 @@ fn submit_command(client: &omp_rpc::Client, command: &HostCommand) -> Result<(),
                 model_id: model_id.clone(),
                 thinking_level: None,
                 role: None,
+            })
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        HostCommand::SetThinkingLevel { level } => client
+            .call(&omp_rpc::SetThinkingLevelCommand {
+                level: wire_thinking_level(*level),
             })
             .map(|_| ())
             .map_err(|error| error.to_string()),

@@ -374,6 +374,14 @@ pub enum HostCommand {
         provider: String,
         model_id: String,
     },
+    /// Change how hard the model thinks for the open session.
+    ///
+    /// A selector, not an effort: `auto` lets the runtime pick, `off` disables
+    /// thinking, and the rest are efforts the active model accepts. Which ones
+    /// are valid comes from `ModelChanged::thinking_levels`.
+    SetThinkingLevel {
+        level: ThinkingLevel,
+    },
     /// Move the runtime onto another session.
     ///
     /// Needed because a pre-started process has no session of its own: it is
@@ -629,6 +637,26 @@ impl ExecutionState {
     }
 }
 
+/// How hard a model thinks. Runtime-independent: each adapter maps it onto its
+/// own vocabulary.
+///
+/// `Auto` lets the runtime choose, `Off` turns thinking off, and the rest are
+/// efforts ordered from cheapest to most expensive. A model accepts only some of
+/// them; the adapter clamps anything else, so the UI should offer exactly what
+/// `ModelChanged::thinking_levels` lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThinkingLevel {
+    Auto,
+    Off,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
 /// Normalised runtime event. This is the only event shape the UI ever sees.
 ///
 /// Note: the fixture files in `packages/runtime-contract/fixtures/` are the
@@ -653,6 +681,12 @@ pub enum RuntimeEvent {
         provider: String,
         model_id: String,
         model_name: String,
+        /// How hard the model thinks right now; `None` when the runtime reports
+        /// no selector at all.
+        thinking_level: Option<ThinkingLevel>,
+        /// Every selector the active model accepts, in the runtime's order
+        /// (`auto`, then its efforts). Empty when the model does not think.
+        thinking_levels: Vec<ThinkingLevel>,
     },
     /// The runtime's slash-command catalog changed.
     ///

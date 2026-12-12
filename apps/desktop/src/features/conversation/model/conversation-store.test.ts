@@ -40,7 +40,13 @@ const readySnapshot: SessionSnapshot = {
 	retainedFrom: 1,
 	cwd: "/repo",
 	title: "任务",
-	model: { provider: "provider", modelId: "model", modelName: "Model" },
+	model: {
+		provider: "provider",
+		modelId: "model",
+		modelName: "Model",
+		thinkingLevel: "high",
+		thinkingLevels: ["auto", "low", "high"],
+	},
 };
 
 class FakeHandle implements RuntimeHandle {

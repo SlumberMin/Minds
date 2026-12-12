@@ -9,9 +9,11 @@ import type {
 	RuntimeEvent,
 	SlashCommand,
 	SubagentEvent,
+	ThinkingLevel,
 	ToolCallEvent,
 	UsageReport,
 } from "./domain";
+import { THINKING_LEVELS } from "./domain";
 import { parseUiRequest } from "./validate-interaction";
 import {
 	asArray,
@@ -47,6 +49,16 @@ const EVENT_TYPES = [
 	"stopped",
 	"unknown",
 ] as const;
+
+function parseThinkingLevel(value: unknown, path: string): ThinkingLevel | null {
+	return value === null ? null : asEnum(value, path, THINKING_LEVELS);
+}
+
+function parseThinkingLevels(value: unknown, path: string): ThinkingLevel[] {
+	return asArray(value, path).map((level, index) =>
+		asEnum(level, `${path}[${index}]`, THINKING_LEVELS),
+	);
+}
 
 function parseToolCallEvent(value: unknown, path: string): ToolCallEvent {
 	const object = asObject(value, path);
@@ -150,6 +162,14 @@ export function parseRuntimeEvent(value: unknown, path = "event"): RuntimeEvent 
 				provider: asString(required(object, "provider", path), `${path}.provider`),
 				modelId: asString(required(object, "modelId", path), `${path}.modelId`),
 				modelName: asString(required(object, "modelName", path), `${path}.modelName`),
+				thinkingLevel: parseThinkingLevel(
+					required(object, "thinkingLevel", path),
+					`${path}.thinkingLevel`,
+				),
+				thinkingLevels: parseThinkingLevels(
+					required(object, "thinkingLevels", path),
+					`${path}.thinkingLevels`,
+				),
 			};
 		case "commands-available":
 			return {

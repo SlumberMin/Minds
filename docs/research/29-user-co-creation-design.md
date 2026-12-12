@@ -10,6 +10,7 @@
 让用户发现自己的 Agent 也能帮 Minds 改代码、提 PR。
 
 提供一个 Skill，当用户的 Agent 接到"帮 Minds 修个 bug"或"给 Minds 加个功能"时，知道：
+
 1. 仓库在哪、结构是什么
 2. 代码规范和架构约束
 3. 怎么改、怎么测、怎么提交
@@ -34,11 +35,13 @@ triggers:
 Skill 应包含以下章节：
 
 #### 仓库信息
+
 - GitHub 地址：`https://github.com/SlumberMin/Minds`
 - 主分支：`main`
 - 许可证：MIT
 
 #### 目录结构速查
+
 ```
 apps/desktop/src/          # React 前端（feature-based）
 apps/desktop/src/bridge/   # Tauri IPC 封装（唯一可 import @tauri-apps/api 的地方）
@@ -49,6 +52,7 @@ docs/                      # 文档（research / design / process）
 ```
 
 #### 架构约束（必须遵守）
+
 1. React UI 只依赖 Minds Domain Models，不感知 OMP
 2. OMP Wire Types 只出现在 `crates/runtime-omp` 和 `crates/vendor/`
 3. `crates/*` 不依赖 `tauri`
@@ -58,6 +62,7 @@ docs/                      # 文档（research / design / process）
 7. 不写 `any`，边界输入必须校验
 
 #### 开发流程
+
 ```bash
 # 前端
 bun install
@@ -73,11 +78,13 @@ bun run check:all
 ```
 
 #### 提交规范
+
 - Conventional Commits：`feat(scope): 描述`、`fix(scope): 描述`
 - 一个 commit 做一件事
 - 不提交 `.env`、凭据、大二进制文件
 
 #### PR 流程
+
 1. Fork `SlumberMin/Minds`
 2. 从 `main` 创建分支：`feat/xxx` 或 `fix/xxx`
 3. 确保 `bun run check:all` 全绿
@@ -85,6 +92,7 @@ bun run check:all
 5. 等待 review
 
 #### 设计资源
+
 - 设计语言：`docs/design/README.md`
 - 架构规范：`docs/architecture/README.md`
 - ADR 列表：`docs/process/adr/`

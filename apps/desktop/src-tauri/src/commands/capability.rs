@@ -129,9 +129,7 @@ fn context7_oauth_flow() -> Result<String, String> {
     open_browser(&auth_url)?;
 
     // Wait for the callback (with a timeout).
-    listener
-        .set_nonblocking(false)
-        .map_err(|e| e.to_string())?;
+    listener.set_nonblocking(false).map_err(|e| e.to_string())?;
     let (mut stream, _) = listener
         .accept()
         .map_err(|e| format!("接收回调失败：{e}"))?;
@@ -148,10 +146,8 @@ fn context7_oauth_flow() -> Result<String, String> {
     let Some(query) = path.split('?').nth(1) else {
         return Err("回调没有查询参数".into());
     };
-    let params: std::collections::HashMap<&str, &str> = query
-        .split('&')
-        .filter_map(|p| p.split_once('='))
-        .collect();
+    let params: std::collections::HashMap<&str, &str> =
+        query.split('&').filter_map(|p| p.split_once('=')).collect();
     let Some(code) = params.get("code") else {
         return Err("回调没有 code 参数".into());
     };
@@ -388,12 +384,7 @@ fn verify_ego_lite(reg: &mut minds_capability::Registry) -> Result<(), String> {
         .arg("--version")
         .output()
         .map_err(|e| format!("运行 ego-browser --version 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::RuntimeLoadable,
-        runtime.map(|_| ()),
-    )?;
+    record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
     // Check if it has the expected tools by running `ego-browser skill`.
     let tools = std::process::Command::new(&path)
         .arg("skill")
@@ -467,11 +458,16 @@ fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), Strin
         reg,
         id,
         Check::Installed,
-        installed.as_ref().map(|o| {
-            if !o.status.success() {
-                panic!("not installed");
-            }
-        }).map_err(|_| format!("{CONTEXT_MODE_NPM} 未安装，请运行 npm install -g {CONTEXT_MODE_NPM}")),
+        installed
+            .as_ref()
+            .map(|o| {
+                if !o.status.success() {
+                    panic!("not installed");
+                }
+            })
+            .map_err(|_| {
+                format!("{CONTEXT_MODE_NPM} 未安装，请运行 npm install -g {CONTEXT_MODE_NPM}")
+            }),
     )?;
     // Check if it responds to --help.
     let runtime = std::process::Command::new("npx")
@@ -533,11 +529,13 @@ async fn verify_hindsight(reg: &mut minds_capability::Registry) -> Result<(), St
         reg,
         id,
         Check::Installed,
-        installed.map(|r| {
-            if !r.status().is_success() {
-                panic!("not healthy");
-            }
-        }).map_err(|_| "Hindsight 服务未运行，请先启动（Docker 或 pip）".to_string()),
+        installed
+            .map(|r| {
+                if !r.status().is_success() {
+                    panic!("not healthy");
+                }
+            })
+            .map_err(|_| "Hindsight 服务未运行，请先启动（Docker 或 pip）".to_string()),
     )?;
     // Check if API responds.
     let runtime = http
@@ -598,7 +596,9 @@ fn verify_openui(reg: &mut minds_capability::Registry) -> Result<(), String> {
         if installed {
             Ok(())
         } else {
-            Err(format!("未找到 {OPENUI_NPM}，请运行 npm install {OPENUI_NPM}"))
+            Err(format!(
+                "未找到 {OPENUI_NPM}，请运行 npm install {OPENUI_NPM}"
+            ))
         },
     )?;
     // Check if the package.json is valid.

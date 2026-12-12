@@ -72,7 +72,9 @@
 				"type": "model-changed",
 				"provider": "synthetic",
 				"modelId": "demo-model",
-				"modelName": "demo-model"
+				"modelName": "demo-model",
+				"thinkingLevel": "high",
+				"thinkingLevels": ["auto", "low", "medium", "high"]
 			}
 		},
 		{

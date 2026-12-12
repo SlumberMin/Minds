@@ -1,8 +1,8 @@
+import type { SessionModel } from "@minds/runtime-contract";
 import { Button, IconButton } from "@minds/ui";
 import { PanelLeft, Search, Square } from "lucide-react";
 import { ApprovalBadge } from "../../../components/approval-badge";
 import { ModelPicker } from "../../../components/model-picker";
-import type { CurrentModel } from "../../../components/model-picker-model";
 import type { View } from "../../../components/nav-rail";
 import { WindowControls } from "../../../components/window-controls";
 import { useCapability } from "../../conversation/model/capability-store";
@@ -45,7 +45,7 @@ export function AppHeader({
 	cwd: string | null;
 	sessionTitle: string | null;
 	sessionId: string | null;
-	model: CurrentModel | null;
+	model: SessionModel | null;
 	sidebarCollapsed: boolean;
 	onToggleSidebar: () => void;
 	onOpenPalette: () => void;

@@ -8,6 +8,7 @@
  */
 import type {
 	RuntimeEvent,
+	SessionModel,
 	SlashCommand,
 	TurnStatus,
 	UiRequest,
@@ -95,7 +96,7 @@ export interface ConversationState {
 	/** Slash commands the runtime offers, as last reported. */
 	slashCommands: SlashCommand[];
 	/** The model this session is using, when the runtime reports one. */
-	model: { provider: string; modelId: string; modelName: string } | null;
+	model: SessionModel | null;
 	/** Branch overrides: `messageId -> replacementId` for branch selection. */
 	branchOverrides: Map<string, string>;
 }
@@ -249,15 +250,10 @@ export function reduceConversation(
 	switch (event.type) {
 		case "bound":
 			return { ...state, phase: "ready", sessionTitle: event.session.title };
-		case "model-changed":
-			return {
-				...state,
-				model: {
-					provider: event.provider,
-					modelId: event.modelId,
-					modelName: event.modelName,
-				},
-			};
+		case "model-changed": {
+			const { provider, modelId, modelName, thinkingLevel, thinkingLevels } = event;
+			return { ...state, model: { provider, modelId, modelName, thinkingLevel, thinkingLevels } };
+		}
 		case "commands-available":
 			// The catalog changes rarely; keeping it in state means the menu can
 			// open without another runtime round trip.

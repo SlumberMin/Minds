@@ -176,7 +176,9 @@ pub fn submit_command(
                 let store = app
                     .path()
                     .app_data_dir()
-                    .map(|base| minds_memory::MemoryStore::new(minds_memory::default_memory_root(&base)))
+                    .map(|base| {
+                        minds_memory::MemoryStore::new(minds_memory::default_memory_root(&base))
+                    })
                     .ok();
                 if let Some(store) = store {
                     for card in app

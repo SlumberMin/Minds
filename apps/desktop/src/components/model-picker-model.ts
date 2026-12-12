@@ -1,4 +1,5 @@
 /** Pure helpers for the header model picker. */
+import type { ThinkingLevel } from "@minds/runtime-contract";
 import type { ModelEntry } from "../bridge";
 
 export interface CurrentModel {
@@ -6,6 +7,18 @@ export interface CurrentModel {
 	modelId: string;
 	modelName: string;
 }
+
+/** How each selector reads to a person; the ids stay as the runtime names them. */
+export const THINKING_LABELS: Record<ThinkingLevel, string> = {
+	auto: "自动",
+	off: "关闭",
+	minimal: "极少",
+	low: "低",
+	medium: "中",
+	high: "高",
+	xhigh: "极高",
+	max: "最大",
+};
 
 /** Match the fields a person would actually type: name, id, selector, provider. */
 export function filterModels(models: ModelEntry[], query: string): ModelEntry[] {

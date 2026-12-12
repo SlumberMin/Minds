@@ -327,6 +327,7 @@ pub fn run() {
             commands::settings::cache_settings,
             commands::settings::list_models,
             commands::settings::switch_model,
+            commands::settings::set_thinking_level,
             commands::settings::begin_login,
             commands::mcp::mcp_snapshot,
             commands::mcp::mcp_upsert_server,
