@@ -199,8 +199,7 @@ mod win32 {
                 .and_then(|(w, h)| w.checked_mul(h))
                 .and_then(|n| n.checked_mul(4))
                 .filter(|bytes| *bytes <= 256 * 1024 * 1024)
-                .ok_or_else(|| ToolError::Executor("capture region too large".into()))
-                .map_err(|e| e)?;
+                .ok_or_else(|| ToolError::Executor("capture region too large".into()))?;
             let mut pixels = vec![0u8; pixel_bytes];
             GetDIBits(
                 mem_dc,
