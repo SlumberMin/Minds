@@ -68,6 +68,56 @@ pub struct ExecutionContext {
     pub runtime_handle: Option<tokio::runtime::Handle>,
 }
 
+/// Lexically normalize a path: collapse `.`/`..` without touching the
+/// filesystem (symlink escapes remain possible and are out of scope here).
+pub fn lexical_normalize(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Resolve `path_str` against the call context, confining it to the
+/// workspace when one is set.
+///
+/// Agent calls carry a workspace (supplied by the bridge from the session's
+/// cwd): absolute paths outside it, and `..` escapes, are refused. Manual
+/// (user-clicked) calls carry none and keep the legacy behaviour —
+/// relative paths resolve against the process cwd, absolute paths pass.
+pub fn resolve_workspace_path(
+    ctx: &ExecutionContext,
+    path_str: &str,
+) -> Result<std::path::PathBuf, ToolError> {
+    let raw = std::path::Path::new(path_str);
+    let candidate = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else if let Some(workspace) = &ctx.workspace {
+        workspace.join(raw)
+    } else {
+        raw.to_path_buf()
+    };
+    let Some(workspace) = &ctx.workspace else {
+        return Ok(candidate);
+    };
+    let normalized = lexical_normalize(&candidate);
+    let root = lexical_normalize(workspace);
+    if normalized == root || normalized.starts_with(&root) {
+        Ok(normalized)
+    } else {
+        Err(ToolError::PermissionDenied(format!(
+            "path is outside the workspace: {path_str}"
+        )))
+    }
+}
+
 impl ExecutionContext {
     pub fn new(session_id: String) -> Self {
         Self {
@@ -459,5 +509,19 @@ mod tests {
             .collect();
         assert_eq!(tool_spans.len(), 1);
         assert_eq!(tool_spans[0].name, "tool:echo");
+    }
+
+    #[test]
+    fn workspace_confinement_allows_inside_and_rejects_escape() {
+        let workspace = std::path::PathBuf::from("/repo");
+        let ctx = ExecutionContext::new("s".into()).with_workspace(workspace);
+        assert!(resolve_workspace_path(&ctx, "src/main.rs").is_ok());
+        assert!(resolve_workspace_path(&ctx, "/repo/src/main.rs").is_ok());
+        assert!(resolve_workspace_path(&ctx, "../secret.txt").is_err());
+        assert!(resolve_workspace_path(&ctx, "/etc/passwd").is_err());
+        assert!(resolve_workspace_path(&ctx, "src/../../etc/passwd").is_err());
+        // No workspace (manual calls): legacy behaviour passes through.
+        let manual = ExecutionContext::new("m".into());
+        assert!(resolve_workspace_path(&manual, "/etc/passwd").is_ok());
     }
 }

@@ -107,7 +107,7 @@ fn web_search_fn(
 /// NotebookEdit implementation.
 fn notebook_edit_fn(
     args: Value,
-    _ctx: &minds_tool_system::executor::ExecutionContext,
+    ctx: &minds_tool_system::executor::ExecutionContext,
 ) -> Result<ToolResult, ToolError> {
     let notebook_path = args
         .get("notebook_path")
@@ -127,7 +127,9 @@ fn notebook_edit_fn(
         .and_then(|v| v.as_str())
         .unwrap_or("replace");
 
-    let result = notebook::edit_notebook(notebook_path, cell_id, new_source, edit_mode, cell_type);
+    let resolved = minds_tool_system::executor::resolve_workspace_path(ctx, notebook_path)?;
+    let resolved_str = resolved.display().to_string();
+    let result = notebook::edit_notebook(&resolved_str, cell_id, new_source, edit_mode, cell_type);
 
     match result {
         Ok(message) => Ok(ToolResult::text(message, 0)),

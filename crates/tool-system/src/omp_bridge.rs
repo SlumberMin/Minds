@@ -33,8 +33,16 @@ pub fn session_label(session: &SessionCell, tool_call_id: &str) -> String {
     }
 }
 
+/// The session workspace root, filled by the adapter at session start.
+/// `None` until the adapter knows a cwd (warm processes before binding).
+pub type WorkspaceCell = Arc<RwLock<Option<std::path::PathBuf>>>;
+
 /// Build one HostTool per native tool in the gateway's registry.
-pub fn build_host_tools(gateway: &Arc<ToolGateway>, session: SessionCell) -> Vec<HostTool> {
+pub fn build_host_tools(
+    gateway: &Arc<ToolGateway>,
+    session: SessionCell,
+    workspace: WorkspaceCell,
+) -> Vec<HostTool> {
     let manifests = match gateway.registry().lock() {
         Ok(registry) => registry.all().into_iter().cloned().collect::<Vec<_>>(),
         Err(_) => return Vec::new(),
@@ -45,6 +53,7 @@ pub fn build_host_tools(gateway: &Arc<ToolGateway>, session: SessionCell) -> Vec
         .map(|manifest| {
             let gateway = Arc::clone(gateway);
             let session = Arc::clone(&session);
+            let workspace = Arc::clone(&workspace);
             let tool_id = manifest.id.clone();
             HostTool::new(
                 &manifest.id,
@@ -56,11 +65,17 @@ pub fn build_host_tools(gateway: &Arc<ToolGateway>, session: SessionCell) -> Vec
                     .unwrap_or_default(),
                 move |args: Map<String, Value>, ctx| {
                     let label = session_label(&session, ctx.tool_call_id());
+                    let mut call_ctx = CallContext::agent(label);
+                    if let Ok(ws) = workspace.read()
+                        && let Some(root) = ws.clone()
+                    {
+                        call_ctx = call_ctx.with_workspace(root);
+                    }
                     Ok(HostToolOutput::Text(handle_call(
                         &gateway,
                         &tool_id,
                         Value::Object(args),
-                        &CallContext::agent(label),
+                        &call_ctx,
                     )))
                 },
             )
@@ -141,7 +156,7 @@ mod tests {
                 },
             ),
         ]);
-        let tools = build_host_tools(&gw, SessionCell::default());
+        let tools = build_host_tools(&gw, SessionCell::default(), Default::default());
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].definition().name, "echo");
     }

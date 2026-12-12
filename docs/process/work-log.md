@@ -3173,3 +3173,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 新增 `docs/research/32-comprehensive-audit.md`：各批修复与提交、未修复项清单、功能/设置盘点、发布状态。
 - 版本统一 0.1.2 → 0.2.0（workspace/根/desktop/tauri.conf/bun.lock）；既有 v0.1.3 标签内版本仍为 0.1.2 的不一致只记录不追溯。未打 tag、未建 Release（停在用户确认点）。
 - 本机 D 盘曾满（剩 73M），清理 target/debug/incremental（7.5G）后恢复；全程 Rust 门禁以 CARGO_BUILD_JOBS=1 运行。
+
+## 2026-12-12：继续修复第七批（工作区围栏与 MCP 客户端）
+
+- 工作区贯穿：CallContext 新增 workspace（桥层从会话 cwd 供给，运行时启动配置为准）；网关透传到 ExecutionContext；文件/图片/笔记本工具经 `resolve_workspace_path` 在有 workspace 时强制前缀围栏（词法消解 `.`/`..`），手动调用保持原行为。新增围栏单测。
+- MCP 客户端重写：长驻读者线程 + mpsc 通道、30 秒响应超时、请求串行化、跳过通知帧；stderr 独立排空防堵死；stdin 迁出 Child。
+- 仍未接线（32 号报告已列）：文件工具在 workspace 为 None 的旧路径（手动调用）仍放行绝对路径；原生工具超时为脱离式。

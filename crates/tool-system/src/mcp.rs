@@ -5,7 +5,7 @@
 //! allowing unified tool management across native, script, and MCP tools.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
@@ -89,10 +89,24 @@ impl McpClient for MockMcpClient {
 /// stdin/stdout. This is the standard MCP transport for local servers.
 pub struct StdioMcpClient {
     name: String,
-    child: Mutex<Child>,
+    stdin: Mutex<std::process::ChildStdin>,
+    /// Response lines from the dedicated reader thread. Requests are
+    /// serialized by `call_lock`, so lines arrive in response order.
+    lines: Mutex<std::sync::mpsc::Receiver<String>>,
+    call_lock: Mutex<()>,
     /// Job Object keeps the child's whole process tree in one kill group.
     _job: minds_process_job::ProcessJob,
+    /// Drain threads: stdout reader + stderr sink. Kept so they are joined
+    /// (not detached) when the client drops and the pipes close.
+    _reader: std::thread::JoinHandle<()>,
+    _stderr_drain: std::thread::JoinHandle<()>,
+    /// The child itself, kept for its Job Object lifetime; stdin/stdout were
+    /// moved out at spawn.
+    _child: Child,
 }
+
+/// How long a single MCP request may wait for its response.
+const MCP_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl StdioMcpClient {
     /// Spawn an MCP server process and initialize the connection.
@@ -114,10 +128,59 @@ impl StdioMcpClient {
         job.assign(&child)
             .map_err(|e| ToolError::Executor(format!("failed to assign {name} to job: {e}")))?;
 
+        // Dedicated reader thread owns stdout for the client's whole life:
+        // buffering survives across calls (a per-call BufReader would drop
+        // bytes it had already read past the first line), and recv_timeout
+        // bounds every read so a silent server cannot deadlock its callers.
+        let mut child = child;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| ToolError::Executor("stdin not available".into()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| ToolError::Executor("stdout not available".into()))?;
+        let (line_tx, line_rx) = std::sync::mpsc::channel::<String>();
+        let reader = std::thread::spawn(move || {
+            let mut buffered = BufReader::new(stdout);
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match buffered.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if line_tx.send(line.clone()).is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        // stderr is drained and discarded: an unread pipe fills at 64 KiB
+        // and then blocks the server mid-response.
+        let mut stderr_pipe = child.stderr.take();
+        let stderr_drain = std::thread::spawn(move || {
+            if let Some(mut pipe) = stderr_pipe.take() {
+                let mut sink = [0u8; 4096];
+                loop {
+                    match pipe.read(&mut sink) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                }
+            }
+        });
+
         let mut client = Self {
             name: name.to_string(),
-            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            lines: Mutex::new(line_rx),
+            call_lock: Mutex::new(()),
             _job: job,
+            _reader: reader,
+            _stderr_drain: stderr_drain,
+            _child: child,
         };
 
         client.initialize()?;
@@ -150,14 +213,10 @@ impl StdioMcpClient {
             "method": method,
             "params": params,
         });
-        let mut child = self
-            .child
+        let mut stdin = self
+            .stdin
             .lock()
             .map_err(|e| ToolError::Executor(format!("{e}")))?;
-        let stdin = child
-            .stdin
-            .as_mut()
-            .ok_or_else(|| ToolError::Executor("stdin not available".into()))?;
         let line = serde_json::to_string(&msg)
             .map_err(|e| ToolError::Executor(format!("serialize: {e}")))?;
         writeln!(stdin, "{line}").map_err(|e| ToolError::Executor(format!("write: {e}")))?;
@@ -175,33 +234,49 @@ impl StdioMcpClient {
             "params": params,
         });
 
-        let mut child = self
-            .child
+        // Serialize request/response pairs: the reader thread delivers
+        // lines in order, and this lock keeps one call in flight at a time.
+        let _call_guard = self
+            .call_lock
             .lock()
             .map_err(|e| ToolError::Executor(format!("{e}")))?;
-        let stdin = child
-            .stdin
-            .as_mut()
-            .ok_or_else(|| ToolError::Executor("stdin not available".into()))?;
-        let line = serde_json::to_string(&msg)
-            .map_err(|e| ToolError::Executor(format!("serialize: {e}")))?;
-        writeln!(stdin, "{line}").map_err(|e| ToolError::Executor(format!("write: {e}")))?;
-        stdin
-            .flush()
-            .map_err(|e| ToolError::Executor(format!("flush: {e}")))?;
+        {
+            let mut stdin = self
+                .stdin
+                .lock()
+                .map_err(|e| ToolError::Executor(format!("{e}")))?;
+            let line = serde_json::to_string(&msg)
+                .map_err(|e| ToolError::Executor(format!("serialize: {e}")))?;
+            writeln!(stdin, "{line}").map_err(|e| ToolError::Executor(format!("write: {e}")))?;
+            stdin
+                .flush()
+                .map_err(|e| ToolError::Executor(format!("flush: {e}")))?;
+        }
 
-        let stdout = child
-            .stdout
-            .as_mut()
-            .ok_or_else(|| ToolError::Executor("stdout not available".into()))?;
-        let mut reader = BufReader::new(stdout);
-        let mut response_line = String::new();
-        reader
-            .read_line(&mut response_line)
-            .map_err(|e| ToolError::Executor(format!("read: {e}")))?;
-
-        serde_json::from_str(&response_line)
-            .map_err(|e| ToolError::Executor(format!("parse response: {e}")))
+        let lines = self
+            .lines
+            .lock()
+            .map_err(|e| ToolError::Executor(format!("{e}")))?;
+        let deadline = std::time::Instant::now() + MCP_RESPONSE_TIMEOUT;
+        loop {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(ToolError::Executor(format!(
+                    "MCP server {} timed out waiting for {method}",
+                    self.name
+                )));
+            }
+            let response_line = lines.recv_timeout(remaining).map_err(|e| {
+                ToolError::Executor(format!("read from MCP server {}: {e}", self.name))
+            })?;
+            let value: Value = serde_json::from_str(&response_line)
+                .map_err(|e| ToolError::Executor(format!("parse response: {e}")))?;
+            // Skip notifications and stray frames; the response carries id 1.
+            if value.get("id").and_then(Value::as_i64) == Some(1) || !value.get("method").is_some()
+            {
+                return Ok(value);
+            }
+        }
     }
 }
 

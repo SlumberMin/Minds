@@ -40,6 +40,10 @@ pub struct CallContext {
     pub origin: Origin,
     /// Overrides the manifest timeout when set.
     pub timeout: Option<Duration>,
+    /// Session workspace root, when the caller knows it (agent calls via
+    /// the OMP bridge supply the session cwd). File tools confine paths to
+    /// it; manual calls leave it unset.
+    pub workspace: Option<std::path::PathBuf>,
 }
 
 impl CallContext {
@@ -48,6 +52,7 @@ impl CallContext {
             session_id: session_id.into(),
             origin: Origin::Agent,
             timeout: None,
+            workspace: None,
         }
     }
 
@@ -56,7 +61,13 @@ impl CallContext {
             session_id: session_id.into(),
             origin: Origin::Manual,
             timeout: None,
+            workspace: None,
         }
+    }
+
+    pub fn with_workspace(mut self, workspace: std::path::PathBuf) -> Self {
+        self.workspace = Some(workspace);
+        self
     }
 }
 
@@ -265,7 +276,10 @@ impl ToolGateway {
         let timeout = ctx
             .timeout
             .unwrap_or_else(|| Duration::from_millis(tool.execution.timeout_ms));
-        let exec_ctx = ExecutionContext::new(ctx.session_id.clone()).with_timeout(timeout);
+        let mut exec_ctx = ExecutionContext::new(ctx.session_id.clone()).with_timeout(timeout);
+        if let Some(workspace) = &ctx.workspace {
+            exec_ctx = exec_ctx.with_workspace(workspace.clone());
+        }
         let idempotent = tool.annotations.idempotent_hint;
         let mut recovery_engine = RecoveryEngine::new(self.recovery_policy.clone());
         // Recovery loop (Phase 4): re-issue only when the recovery engine

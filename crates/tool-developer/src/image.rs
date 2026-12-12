@@ -109,7 +109,7 @@ pub fn image_info_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult, 
         ToolError::ValidationFailed(vec!["missing required argument: path".into()])
     })?;
 
-    let path = resolve_path(path_str, ctx);
+    let path = resolve_path(path_str, ctx)?;
 
     if !path.exists() {
         return Ok(ToolResult::error(
@@ -156,8 +156,8 @@ pub fn image_resize_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult
         ToolError::ValidationFailed(vec!["missing required argument: output".into()])
     })?;
 
-    let input = resolve_path(input_str, ctx);
-    let output = resolve_path(output_str, ctx);
+    let input = resolve_path(input_str, ctx)?;
+    let output = resolve_path(output_str, ctx)?;
 
     if !input.exists() {
         return Ok(ToolResult::error(
@@ -213,16 +213,9 @@ pub fn image_resize_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult
     Ok(ToolResult::json(result_output, 0))
 }
 
-/// Resolve a path relative to workspace if not absolute.
-fn resolve_path(path_str: &str, ctx: &ExecutionContext) -> std::path::PathBuf {
-    let path = Path::new(path_str);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else if let Some(workspace) = &ctx.workspace {
-        workspace.join(path_str)
-    } else {
-        path.to_path_buf()
-    }
+/// Resolve a path confined to the workspace (see `resolve_workspace_path`).
+fn resolve_path(path_str: &str, ctx: &ExecutionContext) -> Result<std::path::PathBuf, ToolError> {
+    minds_tool_system::executor::resolve_workspace_path(ctx, path_str)
 }
 
 /// Detect image format from file extension.

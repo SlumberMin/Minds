@@ -65,14 +65,8 @@ pub fn file_info_fn(args: Value, ctx: &ExecutionContext) -> Result<ToolResult, T
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    // Resolve path relative to workspace if not absolute
-    let path = if Path::new(path_str).is_absolute() {
-        Path::new(path_str).to_path_buf()
-    } else if let Some(workspace) = &ctx.workspace {
-        workspace.join(path_str)
-    } else {
-        Path::new(path_str).to_path_buf()
-    };
+    // Confined to the workspace when the call carries one (agent calls).
+    let path = minds_tool_system::executor::resolve_workspace_path(ctx, path_str)?;
 
     if !path.exists() {
         return Ok(ToolResult::error(

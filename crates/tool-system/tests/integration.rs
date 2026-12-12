@@ -165,7 +165,11 @@ fn e2e_omp_bridge_conversion() {
         ToolPermissionManager::new(PolicyMode::default()),
     ));
 
-    let host_tools = minds_tool_system::omp_bridge::build_host_tools(&gateway, Default::default());
+    let host_tools = minds_tool_system::omp_bridge::build_host_tools(
+        &gateway,
+        Default::default(),
+        Default::default(),
+    );
 
     assert_eq!(host_tools.len(), 1);
     assert_eq!(host_tools[0].definition().name, "echo");

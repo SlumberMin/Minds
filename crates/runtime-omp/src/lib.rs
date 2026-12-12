@@ -305,6 +305,8 @@ impl OmpAdapter {
             .clone()
             .unwrap_or_else(minds_host_tools::standalone_gateway);
         let session_cell = minds_host_tools::SessionCell::default();
+        let workspace_cell: minds_host_tools::WorkspaceCell =
+            std::sync::Arc::new(std::sync::RwLock::new(launch.cwd.clone()));
         if let Ok(mut cell) = session_cell.write() {
             *cell = switch_to
                 .clone()
@@ -354,8 +356,11 @@ impl OmpAdapter {
                     Ok((client, frames)) => {
                         // Register host-provided tools (web fetch, notebook edit, etc.)
                         // so the runtime can call them back via host_tool_call.
-                        let host_tools =
-                            minds_host_tools::build_tools(&gateway, session_cell.clone());
+                        let host_tools = minds_host_tools::build_tools(
+                            &gateway,
+                            session_cell.clone(),
+                            workspace_cell.clone(),
+                        );
                         if let Err(error) = client.set_custom_tools(host_tools) {
                             let _ = event_tx.send(RuntimeEvent::Notice {
                                 notice: minds_runtime::domain::Notice {
