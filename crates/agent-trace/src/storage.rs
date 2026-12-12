@@ -119,12 +119,26 @@ fn migrate(conn: &Connection) -> Result<(), StorageError> {
         // v2 (roadmap Phase 1): structured error category (A-J) and the
         // recovery action taken after the failure. Existing rows keep their
         // free-text kind/message; category degrades to Unknown on read.
-        conn.execute_batch(
-            "ALTER TABLE spans ADD COLUMN error_category TEXT;
-             ALTER TABLE spans ADD COLUMN recovery_action TEXT;
-             CREATE INDEX IF NOT EXISTS idx_spans_error_category ON spans(error_category);
-             INSERT INTO schema_version (version) VALUES (2);",
-        )?;
+        // Per-column checks keep a crash mid-migration recoverable: re-running
+        // skips columns that already exist instead of failing on duplicates.
+        let mut stmt = conn.prepare("PRAGMA table_info(spans)")?;
+        let existing: std::collections::HashSet<String> = stmt
+            .query_map([], |row| row.get::<_, String>(1))?
+            .filter_map(Result::ok)
+            .collect();
+        drop(stmt);
+        let mut ddl = String::new();
+        if !existing.contains("error_category") {
+            ddl.push_str("ALTER TABLE spans ADD COLUMN error_category TEXT; ");
+        }
+        if !existing.contains("recovery_action") {
+            ddl.push_str("ALTER TABLE spans ADD COLUMN recovery_action TEXT; ");
+        }
+        ddl.push_str(
+            "CREATE INDEX IF NOT EXISTS idx_spans_error_category ON spans(error_category); ",
+        );
+        ddl.push_str("INSERT INTO schema_version (version) VALUES (2);");
+        conn.execute_batch(&ddl)?;
     }
 
     Ok(())
@@ -176,13 +190,12 @@ pub fn insert_span(conn: &Connection, span: &Span) -> Result<(), StorageError> {
         serde_json::to_string(&span.events).map_err(|e| StorageError::Serde(e.to_string()))?;
     let status = span_status_to_str(span.status);
 
-    let input_key = span.input.as_ref().and_then(|content| {
-        if content.source == ContentSource::Ref {
-            Some(store_content(conn, &content.value).ok()?)
-        } else {
-            None
+    let input_key = match &span.input {
+        Some(content) if content.source == ContentSource::Ref => {
+            Some(store_content(conn, &content.value)?)
         }
-    });
+        _ => None,
+    };
     let input_stored = match &span.input {
         Some(content) if content.source == ContentSource::Inline => Some(
             serde_json::to_string(&content.value)
@@ -192,13 +205,12 @@ pub fn insert_span(conn: &Connection, span: &Span) -> Result<(), StorageError> {
         _ => None,
     };
 
-    let output_key = span.output.as_ref().and_then(|content| {
-        if content.source == ContentSource::Ref {
-            Some(store_content(conn, &content.value).ok()?)
-        } else {
-            None
+    let output_key = match &span.output {
+        Some(content) if content.source == ContentSource::Ref => {
+            Some(store_content(conn, &content.value)?)
         }
-    });
+        _ => None,
+    };
     let output_stored = match &span.output {
         Some(content) if content.source == ContentSource::Inline => Some(
             serde_json::to_string(&content.value)
@@ -246,6 +258,18 @@ pub fn insert_span(conn: &Connection, span: &Span) -> Result<(), StorageError> {
         ],
     )?;
     Ok(())
+}
+
+/// Resolve a stored ref key back to its JSON value, if present.
+fn load_ref_from(conn: &Connection, key: &str) -> Option<serde_json::Value> {
+    let bytes: Vec<u8> = conn
+        .query_row(
+            "SELECT content FROM span_content WHERE key = ?1",
+            rusqlite::params![key],
+            |row| row.get(0),
+        )
+        .ok()?;
+    serde_json::from_slice(&bytes).ok()
 }
 
 fn store_content(conn: &Connection, value: &serde_json::Value) -> Result<String, StorageError> {
@@ -537,23 +561,31 @@ pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, Storag
 
         // Rows written before sanitization existed must not leak either, so
         // payloads are sanitized again on the way out.
-        let mut input_value: serde_json::Value = input_raw
-            .as_deref()
-            .map(|raw| serde_json::from_str(raw).unwrap_or(serde_json::Value::Null))
+        // Ref rows store only the span_content key in the input/output
+        // column; resolve those back instead of parsing the key as JSON
+        // (which silently turned every large payload into Null).
+        let resolve = |raw: &Option<String>| -> Option<(ContentSource, serde_json::Value)> {
+            let raw = raw.as_deref()?;
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+                return Some((ContentSource::Inline, value));
+            }
+            load_ref_from(conn, raw).map(|value| (ContentSource::Ref, value))
+        };
+        let mut input_value = resolve(&input_raw)
+            .map(|(_, value)| value)
             .unwrap_or(serde_json::Value::Null);
-        let mut output_value: serde_json::Value = output_raw
-            .as_deref()
-            .map(|raw| serde_json::from_str(raw).unwrap_or(serde_json::Value::Null))
+        let mut output_value = resolve(&output_raw)
+            .map(|(_, value)| value)
             .unwrap_or(serde_json::Value::Null);
         sanitize_value(&mut input_value);
         sanitize_value(&mut output_value);
-        let input = input_raw.map(|_| SpanContent {
-            source: ContentSource::Inline,
-            value: input_value,
+        let input = resolve(&input_raw).map(|(source, _)| SpanContent {
+            source,
+            value: input_value.clone(),
         });
-        let output = output_raw.map(|_| SpanContent {
-            source: ContentSource::Inline,
-            value: output_value,
+        let output = resolve(&output_raw).map(|(source, _)| SpanContent {
+            source,
+            value: output_value.clone(),
         });
 
         let category = error_category_code

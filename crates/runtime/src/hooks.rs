@@ -16,7 +16,7 @@
 //! Scripts are user-configured and receive the input as JSON on stdin. All
 //! parsing is at this boundary; no untrusted shape reaches the UI.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -208,13 +208,18 @@ pub fn interpret(
         Some(stderr.trim().to_owned())
     };
 
-    let decision = if timed_out {
-        HookDecision::Passthrough
-    } else if (code == 2 && event.exit_two_blocks()) || json_decision == Some("deny") {
-        HookDecision::Deny
-    } else {
-        HookDecision::Passthrough
-    };
+    // Gating events fail closed on timeout: a PermissionRequest/PreToolUse
+    // hook that never answered must not silently become an approval.
+    let decision =
+        if timed_out && matches!(event, HookEvent::PermissionRequest | HookEvent::PreToolUse) {
+            HookDecision::Deny
+        } else if timed_out {
+            HookDecision::Passthrough
+        } else if (code == 2 && event.exit_two_blocks()) || json_decision == Some("deny") {
+            HookDecision::Deny
+        } else {
+            HookDecision::Passthrough
+        };
 
     HookVerdict {
         hook_id,
@@ -262,10 +267,18 @@ fn run_one(spec: &HookSpec, input: &HookInput) -> HookVerdict {
     {
         Ok(child) => child,
         Err(error) => {
+            let gating = matches!(
+                input.event,
+                HookEvent::PermissionRequest | HookEvent::PreToolUse
+            );
             return HookVerdict {
                 hook_id: spec.id.clone(),
-                decision: HookDecision::Passthrough,
-                reason: None,
+                decision: if gating {
+                    HookDecision::Deny
+                } else {
+                    HookDecision::Passthrough
+                },
+                reason: gating.then(|| format!("hook {} could not start: {error}", spec.id)),
                 system_message: Some(format!("hook {} could not start: {error}", spec.id)),
                 status_message: spec.status_message.clone(),
                 timed_out: false,
@@ -275,6 +288,22 @@ fn run_one(spec: &HookSpec, input: &HookInput) -> HookVerdict {
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(&payload);
     }
+    // Drain both pipes on threads: a hook that writes more than a pipe buffer
+    // holds would otherwise block until the timeout and lose its verdict.
+    let stdout_thread = child.stdout.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    });
+    let stderr_thread = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    });
 
     let deadline = Instant::now() + Duration::from_secs(spec.timeout_s.max(1));
     loop {
@@ -286,6 +315,8 @@ fn run_one(spec: &HookSpec, input: &HookInput) -> HookVerdict {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
+            drop(stdout_thread);
+            drop(stderr_thread);
             // One source of truth for the verdict, including the timeout reason.
             return interpret(
                 input.event,
@@ -300,19 +331,19 @@ fn run_one(spec: &HookSpec, input: &HookInput) -> HookVerdict {
         std::thread::sleep(Duration::from_millis(10));
     }
 
-    let output = child.wait_with_output().ok();
-    let code = output
-        .as_ref()
-        .and_then(|out| out.status.code())
+    let code = child
+        .wait()
+        .ok()
+        .and_then(|status| status.code())
         .unwrap_or(-1);
-    let stdout = output
-        .as_ref()
-        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+    let stdout_bytes = stdout_thread
+        .and_then(|handle| handle.join().ok())
         .unwrap_or_default();
-    let stderr = output
-        .as_ref()
-        .map(|out| String::from_utf8_lossy(&out.stderr).into_owned())
+    let stderr_bytes = stderr_thread
+        .and_then(|handle| handle.join().ok())
         .unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&stdout_bytes).into_owned();
+    let stderr = String::from_utf8_lossy(&stderr_bytes).into_owned();
     interpret(
         input.event,
         spec.id.clone(),
@@ -428,7 +459,9 @@ mod tests {
     }
 
     #[test]
-    fn timeout_never_tightens_but_is_reported() {
+    fn timeout_fails_closed_for_gating_events_only() {
+        // A PermissionRequest hook that never answers must not become an
+        // approval: gating events deny on timeout.
         let verdict = interpret(
             HookEvent::PermissionRequest,
             "a".into(),
@@ -438,9 +471,14 @@ mod tests {
             "",
             true,
         );
-        assert_eq!(verdict.decision, HookDecision::Passthrough);
+        assert_eq!(verdict.decision, HookDecision::Deny);
         assert!(verdict.timed_out);
         assert!(verdict.reason.is_some());
+
+        // Non-gating events stay passthrough: PostToolUse already ran.
+        let after = interpret(HookEvent::PostToolUse, "a".into(), None, 0, "", "", true);
+        assert_eq!(after.decision, HookDecision::Passthrough);
+        assert!(after.timed_out);
     }
 
     #[test]

@@ -194,6 +194,19 @@ pub fn parse_manifest(raw: &str, requested: &str) -> Result<BuildFile, DownloadE
 /// matches, so a failed or interrupted download can never be mistaken for a
 /// usable runtime.
 pub fn download(build: &BuildFile, directory: &Path) -> Result<PathBuf, DownloadError> {
+    // The manifest-supplied name must be a bare filename: an absolute path or
+    // `../` would write (and hash-verify) outside the target directory.
+    if build.file_name.is_empty()
+        || build.file_name.contains('/')
+        || build.file_name.contains('\\')
+        || build.file_name == "."
+        || build.file_name == ".."
+    {
+        return Err(DownloadError::Io(format!(
+            "invalid download file name: {:?}",
+            build.file_name
+        )));
+    }
     if build.size > MAX_DOWNLOAD_BYTES {
         return Err(DownloadError::TooLarge(build.size));
     }

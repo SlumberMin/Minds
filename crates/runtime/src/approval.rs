@@ -244,10 +244,52 @@ pub fn normalize_path(path: &str, opts: &MatchOptions) -> String {
     if collapsed.len() > 1 && collapsed.ends_with('/') && !is_drive_root(&collapsed) {
         collapsed.pop();
     }
+    let collapsed = resolve_dot_segments(&collapsed);
     if opts.case_insensitive {
         collapsed.to_lowercase()
     } else {
         collapsed
+    }
+}
+
+/// Resolve `.`/`..` segments lexically (no filesystem access): `..` pops the
+/// previous normal segment, and is dropped at an absolute root. Without this,
+/// `~/x/../.ssh/id_rsa` slips past sensitive-path rules keyed on the literal
+/// segments.
+fn resolve_dot_segments(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let (prefix, rest) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        (&path[..2], &path[2..])
+    } else if path.starts_with('/') {
+        ("/", path)
+    } else {
+        ("", path)
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for segment in rest.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if matches!(parts.last(), Some(&last) if last != "..") {
+                    parts.pop();
+                } else if prefix.is_empty() {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    let joined = parts.join("/");
+    match prefix {
+        "/" => format!("/{joined}"),
+        _ if prefix.len() == 2 => {
+            if joined.is_empty() {
+                format!("{prefix}/")
+            } else {
+                format!("{prefix}/{joined}")
+            }
+        }
+        _ => joined,
     }
 }
 

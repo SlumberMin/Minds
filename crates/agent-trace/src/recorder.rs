@@ -31,7 +31,9 @@ impl TraceRecorder {
             current_trace: None,
             spans: Vec::new(),
             active_spans: HashMap::new(),
-            next_id: 0,
+            // Seed from the clock so a restarted recorder cannot mint span
+            // ids that collide with rows already in the database.
+            next_id: now_micros().max(0) as u64,
         }
     }
 
@@ -42,7 +44,8 @@ impl TraceRecorder {
 
     /// Start a new trace for a conversation turn.
     pub fn begin_trace(&mut self, session_id: Option<String>, title: Option<String>) -> TraceId {
-        let id = format!("trace-{}", now_micros());
+        self.next_id += 1;
+        let id = format!("trace-{}-{}", now_micros(), self.next_id);
         let trace = Trace {
             id: id.clone(),
             session_id,
@@ -162,7 +165,17 @@ impl TraceRecorder {
             input: input.map(|v| make_content(v.clone())),
             events: Vec::new(),
         };
-        self.active_spans.insert(format!("call:{call_id}"), builder);
+        let key = format!("call:{call_id}");
+        if let Some(previous) = self.active_spans.remove(&key) {
+            // A re-announced call id must not silently drop the first span.
+            self.spans.push(previous.finish_with_error(SpanError {
+                kind: "duplicate-call".into(),
+                message: "重复的工具调用 id，先前的调用被关闭".into(),
+                category: ErrorCategory::ExecutionFailure,
+                recovery_action: RecoveryAction::None,
+            }));
+        }
+        self.active_spans.insert(key, builder);
         Some(id)
     }
 

@@ -3145,3 +3145,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 凭证注入改用 YAML 解析（此前 JSON 解析恒失败、密钥永不注入）；extra 参数先过滤后前置，拒绝列表补齐宿主自有 flag 并连同值一并剔除（此前留孤儿值、`--approval-mode yolo` 可覆盖宿主审批模式）；子进程退出统一 kill+wait（含重播失败路径）。
 - 设置枚举校验取消执法：选项由描述文本猜测，只做 UI 建议（此前拒绝真实值如 always-ask-cached）。
 - 翻译层：待审批绑定即消费、finish 清两表、pending 按宣告序号排序（此前同名并行审批全绑第一个、拒绝后残留误绑）；实时 UI 路径补发 RequiresAction（此前只有离线 select 路径有）。
+
+## 2026-12-12：全面审计第三批修复（运行时与追踪 High）
+
+- 审批路径规范化消解 `.`/`..` 段，堵 `~/x/../.ssh` 类绕过；钩子超时与启动失败对 PermissionRequest/PreToolUse 改为 fail-closed，输出管道双线程排空防阻塞误超时（旧测试断言已同步更新）。
+- 验证门禁：失败证据优先于成功证据；FileChanged/NoUnrelatedChange 无 git diff 证据时判 Missing 而非 Satisfied。
+- 追踪存储：Ref 内容写失败不再吞错，读取按 key 回读 span_content（此前大载荷被解析成 Null 永久丢失）；v2 迁移按列存在性幂等；下载清单文件名拒绝路径分隔符。
+- 记录器：span id 以时钟播种避免重启碰撞，重复 call_id 先关旧 span 再继续。

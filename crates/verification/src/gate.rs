@@ -155,14 +155,17 @@ pub fn judge(spec: &ContractSpec, evidence: &[Evidence]) -> GateReport {
             .iter()
             .filter(|e| e.at_unix <= spec.context.claimed_at_unix)
             .collect();
-        let verdict = if fresh.iter().any(|e| e.proves()) {
-            claim_diff_ok(*claim, &spec.context, &fresh)
-        } else if fresh.iter().any(|e| e.contradicts()) {
+        // Failure evidence wins over success evidence for the same claim:
+        // one failing run is not cancelled by another passing one when both
+        // are fresh — the claim must be re-established after the failure.
+        let verdict = if fresh.iter().any(|e| e.contradicts()) {
             ClaimVerdict {
                 claim: *claim,
                 status: GateStatus::Contradicted,
                 detail: vec!["已有失败证据：退出码非 0 或测试失败".into()],
             }
+        } else if fresh.iter().any(|e| e.proves()) {
+            claim_diff_ok(*claim, &spec.context, &fresh)
         } else if relevant.iter().any(|e| e.proves() || e.contradicts()) {
             ClaimVerdict {
                 claim: *claim,
@@ -232,6 +235,14 @@ fn claim_diff_ok(claim: ClaimKind, ctx: &GateContext, fresh: &[&&Evidence]) -> C
                 },
             }
         }
+        // Diff claims reach here only when there is no usable diff evidence
+        // (no target files, or no GitDiff): that is Missing, not proof — a
+        // zero exit code alone cannot show the right files changed.
+        ClaimKind::FileChanged | ClaimKind::NoUnrelatedChange => ClaimVerdict {
+            claim,
+            status: GateStatus::Missing,
+            detail: vec!["缺少 git diff 证据".into()],
+        },
         _ => ClaimVerdict {
             claim,
             status: GateStatus::Satisfied,
