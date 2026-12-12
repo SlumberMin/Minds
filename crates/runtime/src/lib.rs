@@ -23,6 +23,8 @@ pub mod slots;
 pub mod stuck;
 pub mod supervisor;
 
+pub use approval::resolve_dot_segments;
+
 pub use adapter::{RuntimeAdapter, RuntimeError, ShutdownMode};
 pub use backoff::{Backoff, BackoffPolicy, RestartDecision};
 pub use discovery::{

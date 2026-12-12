@@ -121,45 +121,7 @@ pub fn path_args(args: &serde_json::Value) -> Vec<String> {
 fn normalize(path: &str) -> String {
     let replaced = path.replace('\\', "/");
     let trimmed = replaced.trim_end_matches('/');
-    resolve_dot_segments(trimmed).to_ascii_lowercase()
-}
-
-/// Lexically resolve `.`/`..` so `C:/x/../secret` cannot dodge a prefix rule.
-fn resolve_dot_segments(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let (prefix, rest) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        (&path[..2], &path[2..])
-    } else if path.starts_with('/') {
-        ("/", path)
-    } else {
-        ("", path)
-    };
-    let mut parts: Vec<&str> = Vec::new();
-    for segment in rest.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                if matches!(parts.last(), Some(&last) if last != "..") {
-                    parts.pop();
-                } else if prefix.is_empty() {
-                    parts.push("..");
-                }
-            }
-            other => parts.push(other),
-        }
-    }
-    let joined = parts.join("/");
-    match prefix {
-        "/" => format!("/{joined}"),
-        _ if prefix.len() == 2 => {
-            if joined.is_empty() {
-                format!("{prefix}/")
-            } else {
-                format!("{prefix}/{joined}")
-            }
-        }
-        _ => joined,
-    }
+    minds_runtime::resolve_dot_segments(trimmed).to_ascii_lowercase()
 }
 
 fn is_under(path: &str, prefix: &str) -> bool {

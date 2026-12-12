@@ -63,3 +63,10 @@
 | crates/tool-system | 53308 | 53246 | −62（引用解析双实现合一，另 Pipeline 错误结果不再记成功） |
 
 其余目录基线见第三节。注：桥层 token 并入 apps/desktop/src 目录统计。
+
+- 第二轮：recipe/pipeline 引用解析合一 + Pipeline is_success 判定。
+- 第三轮：点段消解双实现合一（runtime::resolve_dot_segments 单一来源，tool-system 复用）。
+
+| 目录轮次                                                | token 变化 |
+| ------------------------------------------------------- | ---------- |
+| crates/tool-system 基线 53308 → 二轮 53246 → 三轮 52977 | 累计 −331  |

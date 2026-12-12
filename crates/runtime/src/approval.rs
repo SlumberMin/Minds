@@ -256,7 +256,7 @@ pub fn normalize_path(path: &str, opts: &MatchOptions) -> String {
 /// previous normal segment, and is dropped at an absolute root. Without this,
 /// `~/x/../.ssh/id_rsa` slips past sensitive-path rules keyed on the literal
 /// segments.
-fn resolve_dot_segments(path: &str) -> String {
+pub fn resolve_dot_segments(path: &str) -> String {
     let bytes = path.as_bytes();
     let (prefix, rest) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         (&path[..2], &path[2..])
