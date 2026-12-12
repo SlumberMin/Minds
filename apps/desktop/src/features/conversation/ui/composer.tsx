@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useCapability } from "../model/capability-store";
 import { useComposerDraftStore } from "../model/composer-draft.store";
 import { canAbort, useConversationStore } from "../model/conversation-store";
@@ -40,6 +40,14 @@ export function Composer({
 	const [sent, setSent] = useState(false);
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 	const planeRef = useRef<HTMLSpanElement | null>(null);
+	const sentTimer = useRef<number | null>(null);
+
+	useEffect(
+		() => () => {
+			if (sentTimer.current !== null) window.clearTimeout(sentTimer.current);
+		},
+		[],
+	);
 
 	const send = useConversationStore((state) => state.send);
 	const abort = useConversationStore((state) => state.abort);
@@ -118,7 +126,8 @@ export function Composer({
 		setAttachments([]);
 		void send(draft.trim(), images);
 		setSent(true);
-		window.setTimeout(() => setSent(false), 1600);
+		if (sentTimer.current !== null) window.clearTimeout(sentTimer.current);
+		sentTimer.current = window.setTimeout(() => setSent(false), 1600);
 		animateSendPlane(planeRef.current);
 	};
 

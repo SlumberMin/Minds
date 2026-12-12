@@ -1,6 +1,6 @@
 import { useThemeStore } from "@minds/ui";
 import Editor, { type OnMount } from "@monaco-editor/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	listCheckpoints,
 	readWorkspaceFile,
@@ -134,16 +134,21 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 	}, [workspaceId, path]);
 
 	// Ctrl/Cmd+S saves, which is what every editor muscle memory expects.
+	// The handler reads the latest saveNow through a ref so the listener is
+	// bound once per dirty-state change instead of on every render.
+	const saveNowRef = useRef(saveNow);
+	saveNowRef.current = saveNow;
 	useEffect(() => {
+		if (!dirty) return;
 		const onKey = (event: KeyboardEvent): void => {
 			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
 				event.preventDefault();
-				if (dirty) void saveNow();
+				void saveNowRef.current();
 			}
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	});
+	}, [dirty]);
 
 	// `system` follows the OS; the `.dark` class is what the theme store sets.
 	const dark =

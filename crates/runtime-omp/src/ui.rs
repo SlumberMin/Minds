@@ -8,7 +8,7 @@
 //! Rule: an unrecognised request is answered with `cancel` and reported as a
 //! notice. Hanging would block the runtime's tool call forever (risk R7).
 
-use minds_runtime::domain::{AskQuestion, RuntimeEvent, UiRequest, UiRequestId};
+use minds_runtime::domain::{AskQuestion, RuntimeEvent, UiRequest};
 
 use crate::approval::{self, PendingToolCall, SelectFrame};
 use crate::translate::Translator;
@@ -186,8 +186,6 @@ pub fn apply(translator: &Translator, outcome: UiOutcome) -> (Vec<RuntimeEvent>,
         UiOutcome::Ignored => (Vec::new(), None),
     }
 }
-
-/// Turn a raw request id into the domain id type (they are both plain strings).
 
 #[cfg(test)]
 mod tests {

@@ -10,8 +10,6 @@
 //! (`approval.rs`). Everything else is a pure frame-to-events mapping, which
 //! makes it testable without a running runtime.
 
-use std::collections::BTreeMap;
-
 use serde_json::Value;
 
 use minds_runtime::domain::{
@@ -471,8 +469,6 @@ pub fn map_role(role: Option<&str>) -> MessageRole {
         _ => MessageRole::System,
     }
 }
-
-/// A convenient view of the pending calls, for diagnostics and tests.
 
 #[cfg(test)]
 mod tests {

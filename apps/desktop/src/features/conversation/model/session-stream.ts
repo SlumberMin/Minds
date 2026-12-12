@@ -10,6 +10,7 @@ import {
 	initialConversationState,
 	reduceConversation,
 } from "./conversation-state";
+import * as sessionCache from "./session-state-cache";
 
 /**
  * Drain a handle's batches until it ends, is aborted, or another session takes
@@ -50,6 +51,46 @@ export async function consumeBatches(
  * file, keeping the live phase. Later events keep folding on top. A session
  * switched away from in the meantime is left alone.
  */
+type SetConversationState = (
+	patch: Partial<ConversationState> | ((state: ConversationState) => Partial<ConversationState>),
+) => void;
+
+/**
+ * Reset the transcript and paint it from the session file (or the cache).
+ *
+ * The reset is synchronous, so a switched-to session never shows the previous
+ * one's messages; the file read that follows takes milliseconds where a
+ * runtime boot takes seconds. If the session was cached, its state is
+ * restored directly instead of reading from disk. A switch during the read
+ * must not be painted over by the older session's transcript.
+ */
+export async function paintSessionFromDisk(
+	session: SessionRef,
+	set: SetConversationState,
+	isCurrentSession: (sessionId: string) => boolean,
+): Promise<void> {
+	const cached = sessionCache.getCachedState(session.sessionId);
+	if (cached) {
+		set(() => ({
+			...cached,
+			sessionId: session.sessionId,
+			cwd: session.cwd ?? null,
+			phase: "opening",
+		}));
+		return;
+	}
+	set(() => ({
+		...initialConversationState,
+		sessionId: session.sessionId,
+		cwd: session.cwd ?? null,
+		phase: "opening",
+	}));
+	const transcript = await readOfflineTranscript(session.sessionId);
+	if (transcript === null) return;
+	if (!isCurrentSession(session.sessionId)) return;
+	set({ ...transcript, phase: "opening" });
+}
+
 export async function repaintFromDisk(
 	currentId: () => string | null,
 	set: (patch: Partial<ConversationState>) => void,

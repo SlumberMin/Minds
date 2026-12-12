@@ -104,6 +104,13 @@ export function TerminalPane({ workspaceId }: TerminalPaneProps) {
 					terminal.write(output.data);
 				});
 
+				if (disposed) {
+					// Unmounted while registering: release the just-acquired
+					// listener instead of leaking it past cleanup.
+					unlisten();
+					return;
+				}
+
 				// Typing goes to the pty as bytes; xterm's encoder handles it.
 				terminal.onData((data) => {
 					void writeTerminal(opened.id, data);

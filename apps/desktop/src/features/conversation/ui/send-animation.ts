@@ -13,6 +13,7 @@ export function animateSendPlane(plane: HTMLSpanElement | null): void {
 		{ duration: 560, easing: "cubic-bezier(.5,0,.75,0)", fill: "forwards" },
 	);
 	window.setTimeout(() => {
+		if (!plane.isConnected) return;
 		plane.animate(
 			[
 				{ transform: "translate(-60px, 18px) rotate(10deg) scale(.6)", opacity: 0 },

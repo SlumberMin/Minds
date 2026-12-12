@@ -24,7 +24,7 @@ import { getRuntimePort } from "./runtime-port";
 import * as sessionCache from "./session-state-cache";
 import * as stream from "./session-stream";
 
-const { consumeBatches, readOfflineTranscript, repaintFromDisk, resolveOpenSession } = stream;
+const { consumeBatches, paintSessionFromDisk, repaintFromDisk, resolveOpenSession } = stream;
 
 interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
@@ -107,38 +107,9 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		});
 	};
 
-	/**
-	 * Reset the transcript and paint it from the session file.
-	 *
-	 * The reset is synchronous, so a switched-to session never shows the previous
-	 * one's messages; the file read that follows takes milliseconds where a
-	 * runtime boot takes seconds. If the session was cached, its state is
-	 * restored directly instead of reading from disk.
-	 */
-	const paintFromDisk = async (session: SessionRef): Promise<void> => {
-		const cached = sessionCache.getCachedState(session.sessionId);
-		if (cached) {
-			set(() => ({
-				...cached,
-				sessionId: session.sessionId,
-				cwd: session.cwd ?? null,
-				phase: "opening",
-			}));
-			return;
-		}
-		set(() => ({
-			...initialConversationState,
-			sessionId: session.sessionId,
-			cwd: session.cwd ?? null,
-			phase: "opening",
-		}));
-		const transcript = await readOfflineTranscript(session.sessionId);
-		if (transcript === null) return;
-		// A switch during the read must not be painted over by the older
-		// session's transcript.
-		if (useConversationStore.getState().sessionId !== session.sessionId) return;
-		set({ ...transcript, phase: "opening" });
-	};
+	/** Paint the session's transcript (see session-stream). */
+	const paintFromDisk = (session: SessionRef): Promise<void> =>
+		paintSessionFromDisk(session, set, (id) => useConversationStore.getState().sessionId === id);
 
 	/** Ask the host what it thinks when a session never reports a binding. */
 	const watchBinding = (session: SessionRef, handle: RuntimeHandle): void => {
