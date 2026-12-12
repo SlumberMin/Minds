@@ -131,60 +131,12 @@ fn inject_provider_env_vars(command: &mut Command) {
     }
 }
 
-/// Run an `omp` CLI subcommand with a 30-second deadline, draining both
-/// pipes so a chatty or stuck child can neither block on a full pipe nor
-/// hang the caller forever. Used for the config/skills/agents queries,
-/// which previously waited on `.output()` unbounded.
+/// Run an `omp` CLI subcommand with a 30-second deadline (shared bounded
+/// wait in `minds-runtime::console`).
 pub(crate) fn cli_output(
     command: &mut std::process::Command,
 ) -> std::io::Result<std::process::Output> {
-    use std::io::Read;
-    command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut child = command.spawn()?;
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
-    let out_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stdout_pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stderr_pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "omp 命令超时（30 秒）",
-                ));
-            }
-            Err(e) => {
-                let _ = child.kill();
-                return Err(e);
-            }
-        }
-    };
-    Ok(std::process::Output {
-        status,
-        stdout: out_thread.join().unwrap_or_default(),
-        stderr: err_thread.join().unwrap_or_default(),
-    })
+    minds_runtime::console::output_bounded(command, std::time::Duration::from_secs(30))
 }
 
 /// OMP's tool approval modes, verified against `cli/flag-tables.ts`.

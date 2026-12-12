@@ -70,3 +70,7 @@
 | 目录轮次                                                | token 变化 |
 | ------------------------------------------------------- | ---------- |
 | crates/tool-system 基线 53308 → 二轮 53246 → 三轮 52977 | 累计 −331  |
+- 第四轮：有界等待三实现（git run_bounded / omp cli_output / capability output_with_timeout）收敛到 `minds-runtime::console::{wait_bounded,output_bounded}` 单一实现；capability 一处保留超时入参差异走同一原语。
+
+| crates/git 基线（未单测） | 当前 10155（含共享原语迁入 runtime，净量以 runtime 目录计） |
+| ------------------------- | ----------------------------------------------------------- |
