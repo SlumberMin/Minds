@@ -1,0 +1,148 @@
+# Intelligence Infrastructure 路线图
+
+**状态：** 设计方案 · 待实施  
+**日期：** 2026-12-12  
+**来源：** 用户提供的 Intelligence Infrastructure 规格文档
+
+---
+
+## 一、规格文档核心诉求
+
+三大问题：
+1. **Context Efficiency** — 模型只获得当前任务需要的上下文
+2. **Tool Reliability** — 减少工具调用全链路错误
+3. **Continuous Evaluation** — 采集执行数据，持续改善 Agent
+
+六个 Phase：
+- Phase 0: Research & Audit（已完成大部分）
+- Phase 1: Observability Foundation
+- Phase 2: Context Compiler
+- Phase 3: Tool Validation
+- Phase 4: Recovery Engine
+- Phase 5: Reliability Dashboard
+- Phase 6: Benchmark & Optimization
+
+## 二、Minds 现有基础对照
+
+| 规格要求 | Minds 现状 | 差距 |
+|----------|-----------|------|
+| 五层上下文模型（L0-L4） | `crates/context-compiler` 已有 L0/L1/L2 组装 | 缺 L3 Task Context 动态生成、L4 Recovery Context |
+| Token Budget Manager | OMP 返回 token usage，宿主有粗略统计 | 缺按模块拆分、缺预算分配、缺自动压缩 |
+| Prompt Cache Awareness | 未实现 | 需设计稳定前缀策略 |
+| 工具调用 10 阶段生命周期 | `crates/agent-trace` 有 span 记录 | 缺 Intent/Discovery/Selection 阶段、缺错误分类 |
+| 10 类错误分类（A-J） | trace 有基本 error 字段 | 缺结构化分类枚举 |
+| Tool Schema Validator | 未实现 | 需新建 crate |
+| Recovery Engine | 审批系统有部分重试逻辑 | 缺独立恢复引擎 |
+| Execution Trace | `crates/agent-trace` + `trace_observer.rs` | 已有基础，需扩展错误分类和脱敏 |
+| Reliability Benchmark | `eval/` 有基础 runner | 缺标准化测试集和指标 |
+| A/B Testing | 未实现 | 需设计实验框架 |
+| Intelligence Dashboard | `features/trace/` 有基础界面 | 缺 Overview/Context/Tool Reliability 面板 |
+
+## 三、分阶段实施计划
+
+### Phase 1 — Observability Foundation（补强）
+
+**目标：** 扩展 trace 的错误分类和可观测性
+
+| 任务 | 文件 | 说明 |
+|------|------|------|
+| 错误分类枚举 | `crates/agent-trace/src/error.rs` | 新增 10 类错误枚举（A-J） |
+| Trace 扩展 | `crates/agent-trace/src/lib.rs` | Span 增加 error_category、recovery_action 字段 |
+| 脱敏测试 | `crates/agent-trace/src/sanitize.rs` | 确保 API key / token 不进入日志 |
+
+**预计工作量：** 1-2 天
+
+### Phase 2 — Context Compiler（补强）
+
+**目标：** 补全 L3 Task Context 和 Token Budget
+
+| 任务 | 文件 | 说明 |
+|------|------|------|
+| Task Context 生成 | `crates/context-compiler/src/task_context.rs` | 从会话历史提取当前任务信息 |
+| Token Budget | `crates/context-compiler/src/budget.rs` | 按模块分配 token 预算 |
+| 自动压缩 | `crates/context-compiler/src/compress.rs` | 低价值历史压缩策略 |
+| Cache Awareness | `crates/context-compiler/src/cache.rs` | 稳定前缀 + 缓存命中统计 |
+
+**预计工作量：** 3-5 天
+
+### Phase 3 — Tool Schema Validator（新建）
+
+**目标：** 工具执行前参数校验
+
+| 任务 | 文件 | 说明 |
+|------|------|------|
+| 新建 crate | `crates/schema-validator/` | JSON Schema 验证 |
+| 验证逻辑 | `crates/schema-validator/src/lib.rs` | 必填、类型、枚举、格式检查 |
+| 接入工具系统 | `crates/tool-system/src/executor.rs` | 执行前调用验证 |
+| 错误反馈 | `crates/tool-system/src/result.rs` | 结构化验证错误返回给模型 |
+
+**预计工作量：** 2-3 天
+
+### Phase 4 — Recovery Engine（新建）
+
+**目标：** 智能错误恢复
+
+| 任务 | 文件 | 说明 |
+|------|------|------|
+| 新建 crate | `crates/recovery/` | 恢复策略引擎 |
+| 策略实现 | `crates/recovery/src/strategies.rs` | 参数修复、环境修复、权限修复、重试 |
+| 防无限重试 | `crates/recovery/src/limits.rs` | 最大重试、错误指纹、幂等检查 |
+| 接入工具系统 | `crates/tool-system/src/executor.rs` | 失败后触发恢复 |
+
+**预计工作量：** 3-4 天
+
+### Phase 5 — Reliability Dashboard（UI）
+
+**目标：** 可视化执行数据
+
+| 任务 | 文件 | 说明 |
+|------|------|------|
+| Overview 面板 | `features/dashboard/ui/overview.tsx` | 任务完成率、工具成功率、Token/Task |
+| Context 面板 | `features/dashboard/ui/context.tsx` | 上下文组成、Token 预算、缓存命中 |
+| Tool Reliability | `features/dashboard/ui/tool-reliability.tsx` | 工具成功率排行、错误分类 |
+| Trace 时间线 | `features/trace/ui/timeline.tsx` | 扩展现有 trace 界面 |
+
+**预计工作量：** 4-5 天
+
+### Phase 6 — Benchmark & Optimization
+
+**目标：** 评测数据集和 A/B 实验
+
+| 任务 | 文件 | 说明 |
+|------|------|------|
+| 测试集定义 | `eval/tasks/` | 标准化工具调用测试场景 |
+| 指标统计 | `eval/src/metrics.rs` | 12 项核心指标计算 |
+| A/B 框架 | `eval/src/experiment.rs` | 对照实验支持 |
+
+**预计工作量：** 3-4 天
+
+## 四、架构原则遵守
+
+1. 新 crate 放 `crates/`，不依赖 `tauri`
+2. Trace 扩展复用现有 `minds-agent-trace` 数据模型
+3. Context Compiler 扩展复用现有 `minds-context-compiler`
+4. UI 遵守 400 行上限和分层约束
+5. 不重复实现 OMP 已有能力
+
+## 五、风险和约束
+
+| 风险 | 缓解 |
+|------|------|
+| Token 估算精度 | 优先用供应商返回的 usage，其次 tiktoken |
+| OMP 不支持某些能力 | 明确标注限制，不伪造支持 |
+| 恢复引擎引入副作用 | 幂等检查 + 用户确认 + 最大重试限制 |
+| A/B 测试样本量不足 | 报告置信区间，不只看平均值 |
+
+## 六、总工作量估计
+
+| Phase | 天数 |
+|-------|------|
+| Phase 1 | 1-2 |
+| Phase 2 | 3-5 |
+| Phase 3 | 2-3 |
+| Phase 4 | 3-4 |
+| Phase 5 | 4-5 |
+| Phase 6 | 3-4 |
+| **合计** | **16-23 天** |
+
+建议按 Phase 顺序逐步推进，每个 Phase 完成后提交推送再进入下一个。

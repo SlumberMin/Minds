@@ -27,6 +27,15 @@
 | [04 三项目对照](research/04-comparison-and-reuse.md)        | 技术栈对照、功能对照表、复用决策、迁移成本           |
 | [05 技术债务与风险](research/05-tech-debt-and-risks.md)     | 继承债务、平台风险、目标栈风险、规范                 |
 
+### `research/` 设计方案（2026-12）
+
+| 文档                                                          | 内容                                              |
+| ------------------------------------------------------------- | ------------------------------------------------- |
+| [28 思考等级设计](research/28-thinking-levels-design.md)      | 5 档 reasoning effort、存储位置、UI、数据流       |
+| [29 用户共创 Skill](research/29-user-co-creation-design.md)   | 让用户的 Agent 知道怎么改 Minds 代码并提 PR       |
+| [30 UI 精细化改良](research/30-ui-refinement-plan.md)         | 对照 desktop-agent-ui / GitUser-Ov 的改良清单     |
+| [31 Intelligence 路线图](research/31-intelligence-infrastructure-roadmap.md) | 六 Phase 实施计划、现有基础对照、工作量估计 |
+
 ### `research/06-harness-mechanics/` 主流 Harness 机制
 
 | 文档                                                                                 | 内容                                                                      |
