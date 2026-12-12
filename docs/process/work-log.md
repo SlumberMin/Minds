@@ -3078,3 +3078,12 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 新增 `skills/minds-contribute/SKILL.md`：用户共创通道（29 号方案落地）。
 - 门禁：`bun run check:all` 全绿（前端 423 测试）。过程中发现上一轮的文档表格与 Rust 改动没格式化，`bun run lint` 与 `cargo fmt --check` 都不过，已统一格式化。
 - 未做：会话结束时的模型化记忆提取；思考等级的任何可视化。
+
+## 2026-12-12：UI 精细化实施（30 号方案）
+
+- token 层：`--default-border-width: 0.5px` 全局 hairline；`--shadow-popover` 单一浮层阴影（接触层 + 环境层，取 `--glass-shadow`）；`.dark` 下五档字重各下调一档。
+- 去 AI 味：清除全部非浮层 `shadow-sm/md/lg`（含四处 `glass-modal` 上的无效 `shadow-lg` 死代码）与 40 处中点分隔符；尾随数字（设置列表计数、模型上下文窗口）改用 `tabular-nums`。
+- 字号收敛：Markdown 代码块 11→12px、工具区空状态标题 13→15px；三张样式表的裸 px 字号全部改走 `var(--text-*)` 刻度。
+- 门禁：新增 `scripts/check-clip.mjs`（五条规则）并接入 `bun run check`，对合成违规样本验证过检出能力；规则同步写入 `docs/design/README.md` §5、§6。
+- 审计未改：单强调色、Button 六态、Switch/Checkbox/Radio 三分均已合规；加载态延迟未做（现行骨架屏无子秒闪烁问题）。
+- 门禁：`bun run check:all` 全绿。

@@ -108,8 +108,8 @@ export function BranchTreeView({ sessionId, onChanged, onForked }: BranchTreeVie
 		<div className="flex min-h-0 flex-1 flex-col">
 			<p className="border-b border-border px-3 py-1.5 text-2xs text-muted-foreground">
 				{tree.nodes.length} 条消息
-				{tree.orphans > 0 && ` · ${tree.orphans} 条缺少父节点`}
-				{tree.malformedLines > 0 && ` · ${tree.malformedLines} 行无法解析`}
+				{tree.orphans > 0 && ` ${tree.orphans} 条缺少父节点`}
+				{tree.malformedLines > 0 && ` ${tree.malformedLines} 行无法解析`}
 			</p>
 			<ul className="min-h-0 flex-1 overflow-y-auto py-1">
 				{tree.nodes.map((node) => {
@@ -190,7 +190,7 @@ export function BranchTreeView({ sessionId, onChanged, onForked }: BranchTreeVie
 				</p>
 			)}
 			<p className="border-t border-border px-3 py-1.5 text-2xs leading-relaxed text-muted-foreground">
-				● 当前末尾 · │ 在当前路径上 · ◇ 另一条分支
+				● 当前末尾，│ 在当前路径上，◇ 另一条分支
 			</p>
 		</div>
 	);

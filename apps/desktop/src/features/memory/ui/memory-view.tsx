@@ -101,7 +101,7 @@ export function MemoryView() {
 				<p className="text-xs text-muted-foreground">先打开一个工作区，才能管理项目记忆。</p>
 			) : (
 				<>
-					<section className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm">
+					<section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
 						<TextField
 							id="memory-title"
 							label={draft.id ? "编辑记忆标题" : "新记忆标题"}
@@ -169,7 +169,7 @@ export function MemoryView() {
 									<button
 										type="button"
 										onClick={() => setDraft({ id: m.id, title: m.title, body: m.body })}
-										className="flex w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left shadow-sm transition-colors hover:border-ring/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+										className="flex w-full flex-col gap-1 rounded-xl border bg-card p-3 text-left transition-colors hover:border-ring/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 									>
 										<span className="text-xs font-medium">{m.title}</span>
 										<span className="line-clamp-2 text-2xs text-muted-foreground">{m.body}</span>

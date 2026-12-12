@@ -108,7 +108,7 @@ export function RecipeView() {
 												{recipe.description}
 											</span>
 											<span className="text-2xs tabular-nums text-muted-foreground">
-												{recipe.stepCount} 步 · v{recipe.version}
+												{recipe.stepCount} 步 v{recipe.version}
 											</span>
 										</button>
 									</li>

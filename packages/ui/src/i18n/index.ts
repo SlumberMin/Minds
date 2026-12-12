@@ -41,7 +41,7 @@ const MESSAGES = {
 	"sessions.branches": "分支",
 	"sessions.loading": "正在读取会话…",
 	"sessions.none": "还没有会话。",
-	"sessions.branch.legend": "● 当前末尾 · │ 在当前路径上 · ◇ 另一条分支",
+	"sessions.branch.legend": "● 当前末尾，│ 在当前路径上，◇ 另一条分支",
 	"sessions.branch.rewind": "回到这里",
 	"sessions.branch.fork": "从这里分叉",
 	"sessions.branch.forked": "已另存为新会话，可在上面的「会话」列表里找到。",

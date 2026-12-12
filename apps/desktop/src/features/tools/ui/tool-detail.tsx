@@ -50,7 +50,7 @@ function PermissionControl({
 						onClick={() => onChange(d.id)}
 						className={`rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
 							on
-								? `bg-card shadow-sm ${d.id === "deny" ? "text-destructive" : "text-foreground"}`
+								? `bg-card ${d.id === "deny" ? "text-destructive" : "text-foreground"}`
 								: "text-muted-foreground hover:text-foreground"
 						}`}
 					>

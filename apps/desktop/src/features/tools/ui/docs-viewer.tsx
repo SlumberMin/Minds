@@ -150,7 +150,7 @@ export function DocsViewer() {
 							title={showingAll ? "全部工具文档" : (selectedName ?? "工具文档")}
 							description="根据工具清单自动生成。"
 						/>
-						<pre className="whitespace-pre-wrap rounded-xl border bg-card p-4 font-mono text-xs leading-relaxed shadow-sm">
+						<pre className="whitespace-pre-wrap rounded-xl border bg-card p-4 font-mono text-xs leading-relaxed">
 							{docContent}
 						</pre>
 					</Page>

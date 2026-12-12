@@ -116,16 +116,16 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 			return (
 				<div className="group/code overflow-hidden rounded-lg border border-border bg-code">
 					<div className="flex h-7 items-center justify-between gap-2 border-b border-border pr-1 pl-3">
-						<span className="truncate font-mono text-2xs text-muted-foreground">
+						<span className="truncate font-mono text-xs text-muted-foreground">
 							{block.language || "text"}
 						</span>
 						<CopyButton
 							text={block.code}
 							label="复制代码"
-							className="minds-pressable rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground opacity-70 transition-opacity group-hover/code:opacity-100 hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+							className="minds-pressable rounded-md px-1.5 py-0.5 text-xs text-muted-foreground opacity-70 transition-opacity group-hover/code:opacity-100 hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 						/>
 					</div>
-					<pre className="overflow-x-auto px-3 py-2.5 font-mono text-2xs leading-relaxed">
+					<pre className="overflow-x-auto px-3 py-2.5 font-mono text-xs leading-relaxed">
 						<code>{block.code}</code>
 					</pre>
 				</div>
@@ -185,7 +185,7 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 			return <hr className="my-1 border-border" />;
 		case "plain":
 			return (
-				<pre className="overflow-x-auto font-mono text-2xs whitespace-pre-wrap text-muted-foreground">
+				<pre className="overflow-x-auto font-mono text-xs whitespace-pre-wrap text-muted-foreground">
 					{block.text}
 				</pre>
 			);

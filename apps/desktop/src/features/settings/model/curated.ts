@@ -136,11 +136,11 @@ export function fallbackLabel(key: string): string {
 /**
  * How many settings the runtime exposes, versus how many are recommended.
  *
- * Shown as "16 项常用 · 688 项全部" so the user knows the simple view is a
+ * Shown as "16 项常用，688 项全部" so the user knows the simple view is a
  * choice rather than the whole truth.
  */
 export function coverage(all: number): string {
-	return `${CURATED.length} 项常用 · ${all} 项全部`;
+	return `${CURATED.length} 项常用，${all} 项全部`;
 }
 
 /** A setting split into the parts the UI renders. */

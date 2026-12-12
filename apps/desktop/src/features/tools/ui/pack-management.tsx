@@ -79,7 +79,7 @@ export function PackManagement() {
 				{packs.map((pack) => (
 					<article
 						key={pack.packId}
-						className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm transition-colors hover:border-ring/40"
+						className="flex flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/40"
 					>
 						<div className="flex items-center gap-3">
 							<div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">

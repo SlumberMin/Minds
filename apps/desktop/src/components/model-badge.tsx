@@ -14,7 +14,7 @@ export function ModelBadge({
 	return (
 		<span
 			className="max-w-48 shrink-0 truncate rounded-md border border-border px-1.5 py-0.5 text-2xs text-muted-foreground"
-			title={`${model.provider} · ${model.modelId}`}
+			title={`${model.provider} / ${model.modelId}`}
 		>
 			{model.modelName || model.modelId}
 		</span>

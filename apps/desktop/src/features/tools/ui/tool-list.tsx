@@ -56,7 +56,7 @@ function ToolRow({
 			<p className="truncate text-xs text-muted-foreground">{tool.description}</p>
 			<span className="truncate text-2xs tabular-nums text-muted-foreground">
 				v{tool.version}
-				{tool.packId && ` · ${tool.packId}`}
+				{tool.packId && ` ${tool.packId}`}
 			</span>
 		</button>
 	);

@@ -22,5 +22,5 @@ export function capabilityLabel(tool: string, input?: unknown): string | null {
 	const rule = RULES.find(
 		(r) => r.test(tool.toLowerCase()) || (tool.toLowerCase() === "bash" && r.test(haystack)),
 	);
-	return rule ? `${rule.name} · ${rule.verb}` : null;
+	return rule ? `${rule.name} ${rule.verb}` : null;
 }

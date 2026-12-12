@@ -157,7 +157,7 @@ function SidebarTab({
 			className={cn(
 				"minds-pressable inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-2xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
 				active
-					? "bg-sidebar-accent font-medium text-foreground shadow-sm"
+					? "bg-sidebar-accent font-medium text-foreground"
 					: "text-muted-foreground hover:bg-accent hover:text-foreground",
 				disabled && "pointer-events-none opacity-40",
 			)}

@@ -71,7 +71,7 @@ export function ContextPanel({ overlay }: ContextPanelProps) {
 				"flex h-full w-[336px] shrink-0 flex-col border-l border-border",
 				// Too narrow for four columns: float over the content rather than
 				// squeeze the transcript it is supposed to sit beside.
-				overlay && "absolute inset-y-0 right-0 z-20 bg-background shadow-lg",
+				overlay && "absolute inset-y-0 right-0 z-20 bg-background shadow-popover",
 			)}
 		>
 			<div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">

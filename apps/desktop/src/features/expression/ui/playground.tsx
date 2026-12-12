@@ -70,9 +70,7 @@ function Segmented<T extends string>(props: {
 						aria-pressed={option === props.value}
 						onClick={() => props.onChange(option)}
 						className={`rounded-md px-2.5 py-1 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-							option === props.value
-								? "bg-background text-foreground shadow-sm"
-								: "text-muted-foreground"
+							option === props.value ? "bg-background text-foreground" : "text-muted-foreground"
 						}`}
 					>
 						{props.names[option]}
@@ -138,7 +136,7 @@ export function ExpressionPlayground() {
 				<h1 className="text-base font-medium">Agent Expression Playground</h1>
 				<p className="text-xs text-muted-foreground">
 					当前：{LABELS[active.expression]}
-					{reducedMotion ? " · 系统已开启减少动态效果" : ""}
+					{reducedMotion ? "，系统已开启减少动态效果" : ""}
 				</p>
 			</header>
 

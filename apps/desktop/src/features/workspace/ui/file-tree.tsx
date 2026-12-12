@@ -100,7 +100,7 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }
 							type="button"
 							aria-expanded={isDirectory ? isExpanded : undefined}
 							aria-current={selectedPath === entry.path ? "true" : undefined}
-							title={size ? `${entry.path} · ${size}` : entry.path}
+							title={size ? `${entry.path} ${size}` : entry.path}
 							className={`relative flex h-6 w-full min-w-0 items-center gap-1.5 pr-2 text-left text-xs transition-colors duration-(--motion-fast) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none ${
 								selectedPath === entry.path
 									? "bg-tint-soft text-foreground"

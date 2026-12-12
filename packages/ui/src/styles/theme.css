@@ -207,6 +207,17 @@
 	--mat-standard-surface: oklch(0.19 0 0);
 	--mat-standard-border: oklch(0.28 0 0);
 	--mat-standard-shadow: oklch(0% 0 0 / 0.4);
+
+	/* Light text on a dark surface blooms, so the same weight reads heavier than
+	   it does on white. Stepping every weight down one notch keeps both themes
+	   equally dense; variable fonts interpolate, static ones snap to the nearest
+	   available weight. Tailwind's `font-*` utilities read these tokens, so the
+	   override reaches every utility without touching a single component. */
+	--font-weight-normal: 350;
+	--font-weight-medium: 450;
+	--font-weight-semibold: 550;
+	--font-weight-bold: 650;
+	--font-weight-extrabold: 750;
 }
 
 /* Map tokens to Tailwind utilities: bg-background, text-foreground, rounded-lg, …
@@ -278,6 +289,20 @@
 	--text-2xl--line-height: 1.35;
 	--text-3xl: 28px;
 	--text-3xl--line-height: 1.3;
+}
+
+/* Tailwind reads these two when it builds the bare `border` / `divide-*`
+   utilities and the `shadow-popover` utility.
+
+   Hairlines: a divider is one device pixel, not one CSS pixel. On a 100%
+   display this is still 1px; on 150% and above it becomes visibly finer,
+   which is what makes a dense workbench read as precise instead of heavy.
+
+   One shadow for everything that floats. Contact + ambient, both from the
+   existing glass token, so a popover never introduces a colour of its own. */
+@theme {
+	--default-border-width: 0.5px;
+	--shadow-popover: 0 1px 2px var(--glass-shadow), 0 12px 32px var(--glass-shadow);
 }
 
 /* More contrast, when the OS asks for it. This is an accessibility preference,

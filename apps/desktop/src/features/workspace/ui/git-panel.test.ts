@@ -37,9 +37,7 @@ describe("git panel model", () => {
 
 	it("distinguishes a fully staged change from one with more edits", () => {
 		expect(changeLabel(change({ index: "M", worktree: ".", staged: true }))).toBe("已暂存");
-		expect(changeLabel(change({ index: "M", worktree: "M", staged: true }))).toBe(
-			"已暂存 · 有改动",
-		);
+		expect(changeLabel(change({ index: "M", worktree: "M", staged: true }))).toBe("已暂存，有改动");
 	});
 
 	it("splits staged from unstaged", () => {
@@ -83,7 +81,7 @@ describe("git panel model", () => {
 
 	it("summarises branch with ahead and behind", () => {
 		expect(branchSummary(repository())).toBe("main");
-		expect(branchSummary(repository({ ahead: 3, behind: 1 }))).toBe("main · ↑3 ↓1");
+		expect(branchSummary(repository({ ahead: 3, behind: 1 }))).toBe("main ↑3 ↓1");
 	});
 
 	it("says so when HEAD is detached", () => {

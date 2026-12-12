@@ -22,7 +22,7 @@
 		"lint:fix": "biome check --write .",
 		"test": "vitest run",
 		"test:watch": "vitest",
-		"check": "bun run typecheck && bun run lint && bun run test && bun run check:design && bun run check:runtime-lock && bun run check:arch",
+		"check": "bun run typecheck && bun run lint && bun run test && bun run check:design && bun run check:clip && bun run check:runtime-lock && bun run check:arch",
 		"check:rust": "cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --package minds-workspace --package minds-terminal --package minds-desktop --check && cargo clippy --workspace --all-targets -- -D warnings",
 		"test:rust": "cargo test --workspace",
 		"check:all": "bun run check && bun run check:rust && bun run test:rust",
@@ -30,6 +30,7 @@
 		"design:tokens": "node scripts/check-token-drift.mjs",
 		"design:contrast": "node scripts/check-contrast.mjs",
 		"check:design": "node scripts/design-lint-app.mjs && node scripts/check-token-drift.mjs && node scripts/check-contrast.mjs",
+		"check:clip": "node scripts/check-clip.mjs",
 		"check:runtime-lock": "node scripts/check-runtime-lock.mjs",
 		"fmt:rust": "cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --package minds-workspace --package minds-terminal --package minds-desktop",
 		"check:arch": "node scripts/check-architecture.mjs"

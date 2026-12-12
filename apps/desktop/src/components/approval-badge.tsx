@@ -72,7 +72,7 @@ export function ApprovalBadge({ mode }: { mode: ApprovalMode }) {
 					<div className="fixed inset-0 z-40" aria-hidden="true" onClick={() => setOpen(false)} />
 					<div
 						role="menu"
-						className="minds-popover-in glass-modal absolute top-full right-0 z-50 mt-1 w-72 rounded-xl border border-border p-1 shadow-lg"
+						className="minds-popover-in glass-modal absolute top-full right-0 z-50 mt-1 w-72 rounded-xl border border-border p-1"
 					>
 						{MODES.map((entry) => {
 							const EntryIcon = entry.icon;

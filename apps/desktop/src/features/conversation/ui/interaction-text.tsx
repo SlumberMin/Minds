@@ -92,7 +92,7 @@ export function TextInteraction({ request, busy, onAnswer }: TextInteractionProp
 				canSubmit={text.trim().length > 0}
 				busy={busy}
 				submitLabel="提交"
-				hint={isEditor ? "Ctrl/Cmd + Enter 提交" : "Enter 提交 · Esc 跳过"}
+				hint={isEditor ? "Ctrl/Cmd + Enter 提交" : "Enter 提交，Esc 跳过"}
 				onSubmit={submit}
 				onAnswer={onAnswer}
 			/>

@@ -197,7 +197,6 @@ export function SessionRow({
 					<span className="min-w-0 truncate font-mono" title={session.cwd}>
 						{cwdLabel(session.cwd)}
 					</span>
-					<span aria-hidden="true">·</span>
 					<span className="shrink-0 tabular-nums">{session.entryCount} 条</span>
 				</span>
 				{liveLabel && (
@@ -212,7 +211,7 @@ export function SessionRow({
 					type="button"
 					aria-label={`重命名「${session.title}」`}
 					title="重命名"
-					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground shadow-sm hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={startRename}
 				>
 					<Pencil size={13} strokeWidth={1.5} aria-hidden="true" />
@@ -221,7 +220,7 @@ export function SessionRow({
 					type="button"
 					aria-label={`查看「${session.title}」的分支`}
 					title="查看分支"
-					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground shadow-sm hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={onShowBranches}
 				>
 					<GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
@@ -230,7 +229,7 @@ export function SessionRow({
 					type="button"
 					aria-label={confirmDelete ? `确认删除「${session.title}」` : `删除「${session.title}」`}
 					title={confirmDelete ? "再次点击确认删除" : "删除"}
-					className={`minds-pressable flex size-6 items-center justify-center rounded-md bg-background shadow-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${confirmDelete ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-destructive"}`}
+					className={`minds-pressable flex size-6 items-center justify-center rounded-md bg-background hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${confirmDelete ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-destructive"}`}
 					onClick={() => void handleDelete()}
 				>
 					<Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />

@@ -168,11 +168,9 @@ export function ChecksPanel({ workspaceId }: { workspaceId: string }) {
 											: "text-2xs text-destructive"
 									}
 								>
-									{result.version !== version ? "已过期 · " : ""}
+									{result.version !== version ? "已过期 " : ""}
 									{STATUS_LABEL[result.status]}
-									{result.exitCode !== null &&
-										result.exitCode !== 0 &&
-										` · exit ${result.exitCode}`}
+									{result.exitCode !== null && result.exitCode !== 0 && ` exit ${result.exitCode}`}
 								</span>
 							)}
 							<button

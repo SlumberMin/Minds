@@ -83,7 +83,7 @@ function workspaceCommands(handlers: DynamicHandlers): CommandDefinition[] {
 function settingsCommands(handlers: DynamicHandlers): CommandDefinition[] {
 	return SETTINGS_GROUPS.map((group) => ({
 		id: `settings.group.${group.id}`,
-		title: `设置 · ${group.label}`,
+		title: `设置 ${group.label}`,
 		group: "设置" as const,
 		keywords: [group.label, group.summary, "settings"],
 		run: () => handlers.openSettings(group.id),

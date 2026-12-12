@@ -120,11 +120,11 @@ export function DependencyGraphView() {
 		<Page>
 			<PageHeader
 				title="依赖"
-				description={`${graph.nodes.length} 个节点 · ${graph.edges.length} 条依赖`}
+				description={`${graph.nodes.length} 个节点，${graph.edges.length} 条依赖`}
 				actions={refreshButton}
 			/>
 
-			<div className="flex justify-center rounded-xl border bg-card p-4 shadow-sm">
+			<div className="flex justify-center rounded-xl border bg-card p-4">
 				<svg
 					viewBox="0 0 500 360"
 					className="h-auto w-full max-w-xl"
@@ -186,7 +186,7 @@ export function DependencyGraphView() {
 
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 				<Section
-					title={`节点 · ${graph.nodes.length}`}
+					title={`节点 ${graph.nodes.length}`}
 					icon={<Network size={13} aria-hidden="true" />}
 				>
 					<ul className="flex max-h-56 flex-col overflow-y-auto">
@@ -202,7 +202,7 @@ export function DependencyGraphView() {
 					</ul>
 				</Section>
 				<Section
-					title={`依赖 · ${graph.edges.length}`}
+					title={`依赖 ${graph.edges.length}`}
 					icon={<GitBranch size={13} aria-hidden="true" />}
 				>
 					{graph.edges.length === 0 ? (

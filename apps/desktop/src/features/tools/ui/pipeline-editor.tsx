@@ -91,7 +91,7 @@ export function PipelineEditor() {
 					<div className="flex flex-col gap-0.5">
 						<h2 className="text-sm font-semibold tracking-tight">管道</h2>
 						<p className="text-2xs tabular-nums text-muted-foreground">
-							{nodes.length} 个节点 · {edges.length} 条连线
+							{nodes.length} 个节点，{edges.length} 条连线
 						</p>
 					</div>
 					<input
@@ -212,7 +212,7 @@ export function PipelineEditor() {
 					return (
 						<div
 							key={node.id}
-							className={`group absolute flex rounded-lg border bg-card shadow-sm transition-shadow hover:shadow-md ${
+							className={`group absolute flex rounded-lg border bg-card transition-colors ${
 								isSelected ? "border-ring" : ""
 							} ${isConnecting ? "ring-2 ring-ring/30" : ""} ${
 								statuses[node.id] ? STATUS_RING[statuses[node.id] as NodeRunStatus] : ""

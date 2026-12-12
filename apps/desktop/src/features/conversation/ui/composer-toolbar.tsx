@@ -95,7 +95,7 @@ export function ComposerToolbar({
 			<span className="min-w-0 flex-1" />
 
 			<span aria-hidden="true" className="mr-1 hidden text-2xs text-muted-foreground sm:inline">
-				<kbd className="font-mono">Enter</kbd> 发送 · <kbd className="font-mono">Shift+Enter</kbd>{" "}
+				<kbd className="font-mono">Enter</kbd> 发送，<kbd className="font-mono">Shift+Enter</kbd>{" "}
 				换行
 			</span>
 

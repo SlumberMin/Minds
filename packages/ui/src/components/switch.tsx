@@ -164,7 +164,7 @@ export function Switch({
 				<span
 					data-state={checked ? "on" : "off"}
 					className={cn(
-						"minds-ink-knob minds-switch-thumb absolute top-0.5 left-0.5 size-3 rounded-full shadow-sm",
+						"minds-ink-knob minds-switch-thumb absolute top-0.5 left-0.5 size-3 rounded-full",
 						checked ? "bg-background" : "bg-muted-foreground",
 					)}
 				/>

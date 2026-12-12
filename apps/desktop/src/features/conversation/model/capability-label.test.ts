@@ -3,13 +3,13 @@ import { capabilityLabel } from "./capability-label";
 
 describe("capabilityLabel", () => {
 	it("labels MCP tools by server name", () => {
-		expect(capabilityLabel("mcp__anysearch__search")).toBe("AnySearch · 搜索");
-		expect(capabilityLabel("mcp__context7__query-docs")).toBe("Context7 · 查询文档");
+		expect(capabilityLabel("mcp__anysearch__search")).toBe("AnySearch 搜索");
+		expect(capabilityLabel("mcp__context7__query-docs")).toBe("Context7 查询文档");
 	});
 
 	it("labels ego-browser commands run through bash", () => {
 		expect(capabilityLabel("bash", { command: "ego-browser open https://x" })).toBe(
-			"ego(lite) · 访问网页",
+			"ego(lite) 访问网页",
 		);
 	});
 

@@ -123,9 +123,9 @@ function ModelCatalog({ models }: { models: ModelEntry[] }) {
 								</p>
 								<p className="truncate text-xs text-muted-foreground">{model.provider}</p>
 							</div>
-							<span className="shrink-0 text-xs text-muted-foreground">
+							<span className="shrink-0 text-xs tabular-nums text-muted-foreground">
 								{model.input.includes("image") ? "文本、图像" : "文本"}
-								{model.contextWindow !== null && ` · ${formatTokens(model.contextWindow)} 上下文`}
+								{model.contextWindow !== null && ` ${formatTokens(model.contextWindow)} 上下文`}
 							</span>
 						</li>
 					))}

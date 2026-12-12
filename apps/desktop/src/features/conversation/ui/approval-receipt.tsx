@@ -20,10 +20,7 @@ export function ApprovalReceipt({ outcome }: { outcome: ApprovalOutcome }) {
 				<Check size={10} strokeWidth={2.5} />
 			</span>
 			{outcome.tool ? (
-				<>
-					<span className="truncate font-mono text-foreground">{outcome.tool}</span>
-					<span aria-hidden="true">·</span>
-				</>
+				<span className="truncate font-mono text-foreground">{outcome.tool}</span>
 			) : null}
 			<span className="shrink-0 text-foreground">{outcome.choice}</span>
 		</section>

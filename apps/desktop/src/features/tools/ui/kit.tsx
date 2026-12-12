@@ -50,7 +50,7 @@ export function StatCard({
 }) {
 	const danger = tone === "danger";
 	return (
-		<div className="flex flex-col gap-2 rounded-xl border bg-card p-3.5 shadow-sm transition-colors hover:border-ring/40">
+		<div className="flex flex-col gap-2 rounded-xl border bg-card p-3.5 transition-colors hover:border-ring/40">
 			<div className="flex items-center justify-between text-muted-foreground">
 				<span className="text-2xs font-medium uppercase tracking-wide">{label}</span>
 				{icon && <span className={danger ? "text-destructive" : ""}>{icon}</span>}
@@ -96,7 +96,7 @@ export function Section({
 	children: ReactNode;
 }) {
 	return (
-		<section className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-sm">
+		<section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
 			<div className="flex items-center justify-between gap-2">
 				<h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
 					{icon}
@@ -136,12 +136,12 @@ export function EmptyState({
 	return (
 		<div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center minds-enter">
 			{icon && (
-				<div className="flex h-11 w-11 items-center justify-center rounded-2xl border bg-card text-muted-foreground shadow-sm">
+				<div className="flex h-11 w-11 items-center justify-center rounded-2xl border bg-card text-muted-foreground">
 					{icon}
 				</div>
 			)}
 			<div className="flex flex-col gap-1">
-				<p className="text-sm font-medium">{title}</p>
+				<p className="text-base font-medium">{title}</p>
 				{description && <p className="max-w-xs text-xs text-muted-foreground">{description}</p>}
 			</div>
 			{action}

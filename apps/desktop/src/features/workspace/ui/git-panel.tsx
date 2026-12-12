@@ -7,7 +7,7 @@ import { ChangeGroup, CleanState } from "./git-change-list";
 /** The two letters a file's state reads as, in one place. */
 export function changeLabel(change: GitFileChange): string {
 	if (change.untracked) return "未跟踪";
-	if (change.staged && change.worktree !== ".") return "已暂存 · 有改动";
+	if (change.staged && change.worktree !== ".") return "已暂存，有改动";
 	if (change.staged) return "已暂存";
 	switch (change.worktree) {
 		case "M":
@@ -41,14 +41,14 @@ export function groupChanges(changes: GitFileChange[]): {
 	};
 }
 
-/** "main · ↑3 ↓1" — the one line that answers "where am I". */
+/** "main ↑3 ↓1" — the one line that answers "where am I". */
 export function branchSummary(state: RepositoryState): string {
 	if (!state.branch) return state.detached ? "游离 HEAD" : "未知分支";
 	// Ahead and behind read as one unit, the way `git status` prints them.
 	const tracking: string[] = [];
 	if (state.ahead > 0) tracking.push(`↑${state.ahead}`);
 	if (state.behind > 0) tracking.push(`↓${state.behind}`);
-	return tracking.length > 0 ? `${state.branch} · ${tracking.join(" ")}` : state.branch;
+	return tracking.length > 0 ? `${state.branch} ${tracking.join(" ")}` : state.branch;
 }
 
 interface GitPanelProps {

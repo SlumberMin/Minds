@@ -204,7 +204,6 @@ export function GlassOverlay() {
 										{row.kind === "session" ? (
 											<>
 												<span className="glass-overlay__cwd">{cwdLabel(row.session.cwd)}</span>
-												<span aria-hidden="true">·</span>
 												<span>{formatSessionTime(row.session.timestamp)}</span>
 											</>
 										) : (
