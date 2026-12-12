@@ -114,6 +114,19 @@ fn format_prefs(args: &PersonalitySaveArgs) -> String {
 }
 
 fn compose_personality(dir: &Path, style: &str, prefs_text: &str) -> Result<(), PersonalityError> {
+    // The style name reaches a path join below; anything with a separator
+    // would read arbitrary .md files into the system prompt.
+    if style.contains('/')
+        || style.contains('\\')
+        || style == "."
+        || style == ".."
+        || style.is_empty()
+    {
+        return Err(PersonalityError {
+            code: "invalid-style".into(),
+            message: format!("无效的样式名称：{style}"),
+        });
+    }
     let mut content = String::new();
 
     let identity = read_file_or(&dir.join("IDENTITY.md"), "");

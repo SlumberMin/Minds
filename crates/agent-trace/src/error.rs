@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 /// Ten-category error taxonomy (A–J). Serializes as the letter so new rows
 /// stay compact and the frontend can map letters to labels in one place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ErrorCategory {
     /// A — the model asked for the wrong arguments.
     InvalidArguments,

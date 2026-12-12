@@ -458,16 +458,13 @@ fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), Strin
         reg,
         id,
         Check::Installed,
-        installed
-            .as_ref()
-            .map(|o| {
-                if !o.status.success() {
-                    panic!("not installed");
-                }
-            })
-            .map_err(|_| {
-                format!("{CONTEXT_MODE_NPM} 未安装，请运行 npm install -g {CONTEXT_MODE_NPM}")
-            }),
+        match installed {
+            Ok(output) if output.status.success() => Ok(()),
+            Ok(_) => Err(format!(
+                "{CONTEXT_MODE_NPM} 未安装，请运行 npm install -g {CONTEXT_MODE_NPM}"
+            )),
+            Err(e) => Err(e),
+        },
     )?;
     // Check if it responds to --help.
     let runtime = std::process::Command::new("npx")
@@ -529,13 +526,11 @@ async fn verify_hindsight(reg: &mut minds_capability::Registry) -> Result<(), St
         reg,
         id,
         Check::Installed,
-        installed
-            .map(|r| {
-                if !r.status().is_success() {
-                    panic!("not healthy");
-                }
-            })
-            .map_err(|_| "Hindsight 服务未运行，请先启动（Docker 或 pip）".to_string()),
+        match installed {
+            Ok(response) if response.status().is_success() => Ok(()),
+            Ok(_) => Err("Hindsight 服务未运行，请先启动（Docker 或 pip）".to_string()),
+            Err(e) => Err(e),
+        },
     )?;
     // Check if API responds.
     let runtime = http

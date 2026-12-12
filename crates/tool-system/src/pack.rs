@@ -77,6 +77,17 @@ impl PackManager {
             return Err(PackError::AlreadyInstalled(pack.id));
         }
 
+        // The pack id comes from the pack's own metadata: it must be a single
+        // path component, or `../` could escape the packs directory and the
+        // remove below would delete arbitrary directories.
+        if pack.id.is_empty()
+            || pack.id.contains('/')
+            || pack.id.contains('\\')
+            || pack.id == "."
+            || pack.id == ".."
+        {
+            return Err(PackError::Io(format!("invalid pack id: {:?}", pack.id)));
+        }
         // Create installation directory
         let install_dir = self.packs_dir.join(&pack.id);
         if install_dir.exists() {

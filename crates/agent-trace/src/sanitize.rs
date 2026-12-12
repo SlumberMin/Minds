@@ -130,14 +130,18 @@ pub fn sanitize_text(text: &str) -> String {
     }
     result = masked;
 
-    // Bare well-known token shapes anywhere in the text.
+    // Bare well-known token shapes anywhere in the text. Every match, not
+    // just the first: a second key in the same output is still a key.
     for prefix in SECRET_VALUE_PREFIXES {
-        if let Some(start) = result.find(prefix) {
+        let mut search_from = 0usize;
+        while let Some(found) = result[search_from..].find(prefix) {
+            let start = search_from + found;
             let end = result[start..]
                 .find(|ch: char| ch.is_whitespace() || ch == '"' || ch == '\'')
                 .map(|offset| start + offset)
                 .unwrap_or(result.len());
             result.replace_range(start..end, REDACTED);
+            search_from = start + REDACTED.len();
         }
     }
     result

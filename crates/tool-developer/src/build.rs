@@ -45,7 +45,6 @@ pub fn run_tests_manifest() -> ToolManifest {
         platform: vec![Platform::Windows, Platform::MacOS, Platform::Linux],
         dependencies: vec![],
         annotations: ToolAnnotations {
-            read_only_hint: true,
             ..Default::default()
         },
         execution: ExecutionPolicy {
@@ -88,7 +87,6 @@ pub fn check_types_manifest() -> ToolManifest {
         platform: vec![Platform::Windows, Platform::MacOS, Platform::Linux],
         dependencies: vec![],
         annotations: ToolAnnotations {
-            read_only_hint: true,
             ..Default::default()
         },
         execution: ExecutionPolicy {
@@ -278,14 +276,14 @@ mod tests {
     fn run_tests_manifest_is_valid() {
         let manifest = run_tests_manifest();
         assert_eq!(manifest.id, "run_tests");
-        assert!(manifest.annotations.read_only_hint);
+        assert!(!manifest.annotations.read_only_hint); // runs project scripts: must not auto-approve
     }
 
     #[test]
     fn check_types_manifest_is_valid() {
         let manifest = check_types_manifest();
         assert_eq!(manifest.id, "check_types");
-        assert!(manifest.annotations.read_only_hint);
+        assert!(!manifest.annotations.read_only_hint); // runs project scripts: must not auto-approve
     }
 
     #[test]

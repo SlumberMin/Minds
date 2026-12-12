@@ -3133,3 +3133,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 根因：翻译层早已跟踪等待审批的调用（`awaiting_approval`），前端也备好 waiting 状态，但 Rust 域枚举缺 `RequiresAction` 变体、校验器名单缺该值，事件永远无法到达前端。
 - 修复：Rust 域补变体（serde `requires-action`）；翻译层 select 绑定到已知调用时先发该阶段事件再发 UiRequested（未绑定不发）；校验器接受该阶段；trace_observer 补穷尽分支；前端状态机以 bindApprovalRequest 绑定请求并在 finished 时清除（替换原死三元）。
 - 测试：翻译层两处用例更新为「阶段事件在前」，校验器新增接受用例；`bun run check:all` 全绿。
+
+## 2026-12-12：全面审计第一批修复（Critical 与契约错误）
+
+- 截图尝试区 `width*height*4` 改 checked_mul 并设 256 MiB 上限（此前 u32 回绕可致堆溢出）；工具包 id、产物文件名做单分量净化，堵路径穿越删除/覆盖；`run_tests`/`check_types` 去掉只读标注（执行仓库脚本不得自动放行），同步更新清单断言。
+- `ErrorCategory` 补 kebab-case 序列化（此前前端按 kebab 查表恒 undefined）；脱敏的已知令牌前缀改为替换全部匹配（此前只替换第一个）。
+- 能力验证两处 panic 改为返回 Err；人格样式名拒绝路径分隔符；设置保存临时名加时间戳后缀避免固定名冲突。

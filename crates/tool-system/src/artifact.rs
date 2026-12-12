@@ -98,10 +98,17 @@ impl ArtifactStore {
 
         let id = Uuid::new_v4().to_string();
         let extension = mime_to_extension(mime_type);
+        // The display name is caller-supplied and may contain path separators;
+        // only its final component may reach the filesystem.
+        let safe_name = name
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|part| !part.is_empty() && *part != "." && *part != "..")
+            .unwrap_or("artifact");
         let filename = if extension.is_empty() {
-            format!("{id}-{name}")
+            format!("{id}-{safe_name}")
         } else {
-            format!("{id}-{name}.{extension}")
+            format!("{id}-{safe_name}.{extension}")
         };
         let path = base_dir.join(&filename);
 

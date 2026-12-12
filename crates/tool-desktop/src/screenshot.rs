@@ -193,7 +193,15 @@ mod win32 {
                 ..Default::default()
             };
 
-            let mut pixels = vec![0u8; (width as u32 * height as u32 * 4) as usize];
+            let pixel_bytes = usize::try_from(width)
+                .ok()
+                .zip(usize::try_from(height).ok())
+                .and_then(|(w, h)| w.checked_mul(h))
+                .and_then(|n| n.checked_mul(4))
+                .filter(|bytes| *bytes <= 256 * 1024 * 1024)
+                .ok_or_else(|| ToolError::Executor("capture region too large".into()))
+                .map_err(|e| e)?;
+            let mut pixels = vec![0u8; pixel_bytes];
             GetDIBits(
                 mem_dc,
                 bitmap,

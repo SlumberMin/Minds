@@ -59,7 +59,13 @@ impl ShellSettings {
             .map_err(|error| std::io::Error::other(error.to_string()))?;
         // Written through a temp file so a crash mid-write cannot leave a
         // half-written settings file behind.
-        let temp = path.with_extension("json.tmp");
+        let temp = path.with_extension(format!(
+            "json.{}.tmp",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
         std::fs::write(&temp, json)?;
         std::fs::rename(temp, path)
     }
