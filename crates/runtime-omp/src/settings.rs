@@ -198,10 +198,8 @@ pub struct ModelEntry {
 pub fn models(executable: &std::path::Path) -> Result<Vec<ModelEntry>, SettingsError> {
     let mut command = Command::new(executable);
     minds_runtime::console::hide_window(&mut command);
-    let output = command
-        .args(["models", "ls", "--json"])
-        .env("CI", "1")
-        .output()
+    command.args(["models", "ls", "--json"]).env("CI", "1");
+    let output = crate::cli_output(&mut command)
         .map_err(|error| SettingsError::NoRuntime(error.to_string()))?;
     if !output.status.success() {
         return Err(SettingsError::Rejected(

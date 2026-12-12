@@ -137,11 +137,11 @@ pub fn list(executable: &Path, cwd: &Path) -> Result<Vec<SkillSummary>, SkillsEr
 fn raw_list(executable: &Path, cwd: &Path) -> Result<String, SkillsError> {
     let mut command = std::process::Command::new(executable);
     minds_runtime::console::hide_window(&mut command);
-    let output = command
+    command
         .args(["skill", "list", "--json"])
         .arg(cwd)
-        .env("CI", "1")
-        .output()
+        .env("CI", "1");
+    let output = crate::cli_output(&mut command)
         .map_err(|error| SkillsError::NoRuntime(error.to_string()))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -180,10 +180,10 @@ pub fn set_ignored(executable: &Path, names: &[String]) -> Result<(), SkillsErro
         serde_json::to_string(names).map_err(|error| SkillsError::Malformed(error.to_string()))?;
     let mut command = std::process::Command::new(executable);
     minds_runtime::console::hide_window(&mut command);
-    let output = command
+    command
         .args(["config", "set", "skills.ignoredSkills", &value])
-        .env("CI", "1")
-        .output()
+        .env("CI", "1");
+    let output = crate::cli_output(&mut command)
         .map_err(|error| SkillsError::NoRuntime(error.to_string()))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

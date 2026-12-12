@@ -169,7 +169,11 @@ pub fn apply(translator: &Translator, outcome: UiOutcome) -> (Vec<RuntimeEvent>,
             message,
             code,
         } => (translator.notice(level, &message, code).events, None),
-        UiOutcome::CancelAndReport { request_id, reason } => {
+        UiOutcome::CancelAndReport { reason, .. } => {
+            // The runtime closed the dialog itself; there is nobody to answer.
+            // Sending a CancelUiResponse back would reply to a frame the
+            // runtime has already concluded (its target_id is not ours to
+            // cancel). Notice only.
             let events = translator
                 .notice(
                     minds_runtime::domain::NoticeLevel::Warning,
@@ -177,16 +181,13 @@ pub fn apply(translator: &Translator, outcome: UiOutcome) -> (Vec<RuntimeEvent>,
                     Some("omp.cancel".to_string()),
                 )
                 .events;
-            (events, Some(request_id))
+            (events, None)
         }
         UiOutcome::Ignored => (Vec::new(), None),
     }
 }
 
 /// Turn a raw request id into the domain id type (they are both plain strings).
-pub fn request_id(value: impl Into<String>) -> UiRequestId {
-    value.into()
-}
 
 #[cfg(test)]
 mod tests {
@@ -436,7 +437,9 @@ mod tests {
     }
 
     #[test]
-    fn apply_reports_the_request_to_cancel() {
+    fn apply_does_not_answer_a_runtime_initiated_cancel() {
+        // Runtime closed the dialog itself: notice only, no response frame
+        // back (the target_id is not ours to cancel).
         let translator = Translator::new();
         let (events, cancel) = apply(
             &translator,
@@ -445,7 +448,7 @@ mod tests {
                 reason: "closed".into(),
             },
         );
-        assert_eq!(cancel.as_deref(), Some("req-1"));
+        assert_eq!(cancel, None);
         assert!(matches!(events[0], RuntimeEvent::Notice { .. }));
     }
 }

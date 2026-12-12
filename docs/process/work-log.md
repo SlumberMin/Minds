@@ -3190,3 +3190,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 助手消息 Done 帧携带最终全文：以 replace 补丁校正流式漂移（此前整帧丢弃）；Error 帧转 Notice 不再静默。
 - 日志运行中轮转（此前只启动时轮转）+ 渲染层日志 4096 字符上限。
 - 32 号报告的未修复清单随本批同步删减：工作区围栏、MCP 客户端、supervisor 代次、synthetic deferred、离线字符串内容、mcp.json 写锁、message_end 校正已落地；剩余为原生超时脱离语义、子代理帧、删会话竞态、观察者锁跨 IO、设置全局串行化、导入权限规则自动应用、前端第二轮语义深审。
+
+## 2026-12-12：继续修复第十批（子代理帧、CLI 超时、死代码）
+
+- 子代理 Lifecycle/Progress/通用帧从通知层翻译为域事件（此前落入丢弃分支、能力声明与行为漂移）；Done 全文校正与 Error 通知见第九批。
+- Cancel 方向修正：运行时主动关闭对话框只出通知、不回取消响应帧。
+- 启动失败的 VersionMismatch 不再把 stderr 塞进 expected 版本位（安装命令里是乱码），改为独立 detail 字段保留原文。
+- config/skills/agents 的 omp CLI 调用统一 30 秒有界等待；删除 providers 空存根、pending_by_tool、ui::request_id、PlainUiRequest 与 classify_ask/form 及其测试。

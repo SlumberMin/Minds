@@ -89,32 +89,6 @@ pub struct SelectFrame {
     pub timeout_ms: Option<i64>,
 }
 
-/// Every non-approval UI request the adapter can forward unchanged.
-#[derive(Debug, Clone, PartialEq)]
-pub enum PlainUiRequest {
-    Select(SelectFrame),
-    Confirm {
-        request_id: UiRequestId,
-        title: String,
-        message: String,
-        timeout_ms: Option<i64>,
-    },
-    Input {
-        request_id: UiRequestId,
-        title: String,
-        placeholder: Option<String>,
-        secret: bool,
-        timeout_ms: Option<i64>,
-    },
-    Editor {
-        request_id: UiRequestId,
-        title: String,
-        initial_text: Option<String>,
-    },
-    Ask(minds_runtime::domain::UiRequest),
-    Form(minds_runtime::domain::UiRequest),
-}
-
 /// Classify a `select` frame, which may be an approval or an ordinary choice.
 ///
 /// `pending` is the list of announced-but-not-started tool calls, in the order
@@ -223,36 +197,6 @@ pub fn extract_paths(tool: &str, input: Option<&Value>) -> Vec<PathAccess> {
         .into_iter()
         .map(|(path, access)| PathAccess { path, access })
         .collect()
-}
-
-/// Classify an `ask` wire request, preserving options and the recommendation.
-pub fn classify_ask(
-    request_id: UiRequestId,
-    title: String,
-    questions: Vec<minds_runtime::domain::AskQuestion>,
-    timeout_ms: Option<i64>,
-) -> UiRequest {
-    UiRequest::Ask {
-        request_id,
-        title,
-        questions,
-        timeout_ms,
-    }
-}
-
-/// A form request, forwarded verbatim: rendering is the host's problem.
-pub fn classify_form(
-    request_id: UiRequestId,
-    title: String,
-    html: String,
-    timeout_ms: Option<i64>,
-) -> UiRequest {
-    UiRequest::Form {
-        request_id,
-        title,
-        html,
-        timeout_ms,
-    }
 }
 
 #[cfg(test)]
@@ -459,28 +403,5 @@ mod tests {
         assert!(extract_paths("shell", Some(&json!({ "command": "ls" }))).is_empty());
         assert!(extract_paths("shell", None).is_empty());
         assert!(extract_paths("shell", Some(&json!(["not", "an", "object"]))).is_empty());
-    }
-
-    #[test]
-    fn ask_preserves_options_and_the_recommendation() {
-        let request = classify_ask(
-            "req-ask".into(),
-            "需要你回答".into(),
-            vec![minds_runtime::domain::AskQuestion {
-                id: "q1".into(),
-                question: "Which platform?".into(),
-                options: vec!["Windows".into(), "macOS".into()],
-                multi: false,
-                recommended: Some(0),
-                header: None,
-            }],
-            None,
-        );
-        let UiRequest::Ask { questions, .. } = &request else {
-            panic!("expected ask");
-        };
-        assert_eq!(questions[0].options, vec!["Windows", "macOS"]);
-        assert_eq!(questions[0].recommended, Some(0));
-        assert!(!questions[0].multi);
     }
 }

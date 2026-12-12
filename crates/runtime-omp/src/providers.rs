@@ -166,17 +166,6 @@ pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
     Ok(out)
 }
 
-/// Read all provider API keys from the credential store and return them as
-/// environment variable assignments. The host calls this before starting OMP
-/// so the config file's env var references resolve.
-pub fn inject_provider_env_vars() -> Vec<(String, String)> {
-    // Scan the credential store for all minds:provider:* targets. This is a
-    // best-effort scan; if the credential store is unavailable, return empty.
-    // The actual enumeration is platform-specific; for now we rely on the
-    // caller to know which providers exist (from models.yml parsing).
-    Vec::new()
-}
-
 /// Set environment variables for a specific provider's API key from the
 /// credential store. Returns the env var name and value if found.
 pub fn inject_provider_env_var(name: &str) -> Option<(String, String)> {

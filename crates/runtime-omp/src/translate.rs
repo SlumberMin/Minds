@@ -473,12 +473,6 @@ pub fn map_role(role: Option<&str>) -> MessageRole {
 }
 
 /// A convenient view of the pending calls, for diagnostics and tests.
-pub fn pending_by_tool(calls: &[PendingToolCall]) -> BTreeMap<&str, &ToolCallId> {
-    calls
-        .iter()
-        .map(|call| (call.tool.as_str(), &call.call_id))
-        .collect()
-}
 
 #[cfg(test)]
 mod tests {

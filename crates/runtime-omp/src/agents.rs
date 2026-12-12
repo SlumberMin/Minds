@@ -304,10 +304,10 @@ pub fn set_disabled(executable: &Path, names: &[String]) -> Result<(), AgentsErr
         serde_json::to_string(names).map_err(|error| AgentsError::Malformed(error.to_string()))?;
     let mut command = std::process::Command::new(executable);
     minds_runtime::console::hide_window(&mut command);
-    let output = command
+    command
         .args(["config", "set", "task.disabledAgents", &value])
-        .env("CI", "1")
-        .output()
+        .env("CI", "1");
+    let output = crate::cli_output(&mut command)
         .map_err(|error| AgentsError::NoRuntime(error.to_string()))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
