@@ -3102,3 +3102,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - `compile` 支持模块预算：层上限与模块授予取交集；宿主 `context_inject` 从硬编码比例分数切换到命名策略，800 token 总预算不变。
 - 诚实边界：压缩与缓存追踪为库级能力，未接宿主——历史压缩归 OMP，实际缓存命中只能由 usage 计数证明；L3 任务上下文继续由 intelligence-policy 契约承担。
 - 门禁：`bun run check:all` 全绿。
+
+## 2026-12-12：智能基础设施 Phase 3（Tool Schema Validator）
+
+- 校验逻辑抽为新 crate `minds-schema-validator`：结构化 `ValidationIssue`（path + message），非法 schema 不再 panic；tool-system 依赖它并保留 `validate` 再导出，网关边界格式化为模型可读文本。
+- 未做：执行器层（executor.rs）的二次校验——网关已在执行前拦截，重复校验只增成本。
+- 门禁：`bun run check:all` 全绿。

@@ -1,6 +1,6 @@
 # Intelligence Infrastructure 路线图
 
-**状态：** Phase 1、Phase 2 已实施（2026-12-12）；Phase 3 进行中  
+**状态：** Phase 1–3 已实施（2026-12-12）；Phase 4 进行中  
 **日期：** 2026-12-12  
 **来源：** 用户提供的 Intelligence Infrastructure 规格文档
 
@@ -165,3 +165,9 @@
 - `compile` 接入模块预算：`Layer` 新增 `module` 绑定与 `Layer::in_module()`；`CompileRequest.modules` 存在时层上限与模块授予取交集，宿主 `context_inject` 已切换到该策略（800 token 总预算不变）。
 - 新增 `compress.rs`：`HistoryEntry`（可钉住）+ `compress_to_budget`——先把最旧的未钉条目压成首行摘要，再压成 id 存根，钉住条目不动；报告含前后 token 与压缩条数。纯函数库，未接入宿主（OMP 自有历史压缩，宿主不叠加第二道）。
 - 新增 `cache.rs`：`PrefixSection` 规范顺序（系统指令 < 任务契约 < 工作区事实 < 逐轮上下文）+ `order_sections`、稳定前缀提取/比对、`CacheTracker` 稳定前缀命中率。诚实约束：只证明字节一致，不冒充供应商实际缓存命中（那只能由 generation span 的 cache_read_tokens 证明）。L3 任务上下文仍由 intelligence-policy 的契约承担，未重复造。
+
+## 九、Phase 3 实施记录（2026-12-12）
+
+- 既有 `validate.rs` 已用 jsonschema 做 2020-12 校验，按「不重写成熟逻辑」不另起炉灶：把实现抽为新 crate `crates/schema-validator`（`minds-schema-validator`），tool-system 改为依赖它，`validate.rs` 保留为再导出 shim（集成测试路径不变），网关仍在执行前校验。
+- 错误由字符串升级为结构化 `ValidationIssue { path, message }`（实例路径如 `/items/1`）；JSON Schema 本身非法时返回单条根错误而非 panic。网关边界把结构化问题格式化回模型可读文本（`invalid_args`）， omp_bridge 输出不变。
+- 新增单测覆盖：必填缺失、类型错误路径、枚举与数值边界、嵌套数组路径、非法 schema。

@@ -18,6 +18,7 @@ members = [
 	"crates/intelligence-policy",
 	"crates/runtime",
 	"crates/runtime-omp",
+	"crates/schema-validator",
 	"crates/repo-map",
 	"crates/runtime-synthetic",
 	"crates/terminal",

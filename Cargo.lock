@@ -2505,6 +2505,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "minds-schema-validator"
+version = "0.1.2"
+dependencies = [
+ "jsonschema",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "minds-terminal"
 version = "0.1.2"
 dependencies = [
@@ -2545,10 +2554,10 @@ name = "minds-tool-system"
 version = "0.1.2"
 dependencies = [
  "chrono",
- "jsonschema",
  "minds-agent-trace",
  "minds-process-job",
  "minds-runtime",
+ "minds-schema-validator",
  "omp-rpc",
  "rusqlite",
  "serde",

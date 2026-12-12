@@ -22,11 +22,11 @@ health = []
 minds-agent-trace = { path = "../agent-trace" }
 minds-runtime = { path = "../runtime" }
 minds-process-job = { path = "../process-job" }
+minds-schema-validator = { path = "../schema-validator" }
 omp-rpc = { path = "../vendor/omp-rpc" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yml = { workspace = true }
-jsonschema = "0.28"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 rusqlite = { version = "0.34", features = ["bundled"] }

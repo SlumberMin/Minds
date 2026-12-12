@@ -240,7 +240,8 @@ impl ToolGateway {
         ctx: &CallContext,
     ) -> Result<GatewayOutcome, ToolError> {
         let tool = self.manifest(tool_id)?;
-        if let Err(errors) = validate::validate_args(&tool.input_schema, &args) {
+        if let Err(issues) = validate::validate_args(&tool.input_schema, &args) {
+            let errors: Vec<String> = issues.iter().map(|issue| issue.to_string()).collect();
             return Ok(GatewayOutcome::Invalid(errors));
         }
         match self.check(&tool, &args)? {
