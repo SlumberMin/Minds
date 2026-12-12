@@ -1,10 +1,15 @@
 //! Eval runner — drives OMP via RPC to execute eval tasks and judge results.
 //!
-//! Usage: `cargo run --bin eval-runner -- [--tasks TASK_ID...] [--limit N]`
+//! Usage: `cargo run --bin eval-runner -- [--live] [--tasks TASK_ID...] [--limit N]`
+//!        `cargo run --bin eval-runner -- --compare BASE.json CAND.json`
 //!
-//! Each task is run in an isolated temp directory. The runner spawns OMP,
-//! submits the prompt, waits for settlement, then judges the result against
-//! the task's criteria (exit-code, file-contains, diff-includes, diff-excludes).
+//! Each task runs in an isolated temp directory. With `--live` the runner
+//! spawns the real OMP (`$MINDS_OMP_BIN` or `omp` on PATH) in rpc-ui mode
+//! with `--approval-mode yolo` (safe: temp dir, disposable), submits the
+//! prompt, waits for the turn to settle, then judges the result against the
+//! task's criteria (exit-code, file-contains, diff-includes, diff-excludes).
+//! Without `--live` it only judges the seed files — a structural check that
+//! the judge logic works, NOT a model run; output says so plainly.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -61,6 +66,7 @@ fn main() {
     let mut tasks: Vec<Task> = Vec::new();
     let mut limit: Option<usize> = None;
     let mut filter: Vec<String> = Vec::new();
+    let live = args.iter().any(|a| a == "--live");
 
     let mut i = 1;
     while i < args.len() {
@@ -102,14 +108,22 @@ fn main() {
         tasks.truncate(n);
     }
 
-    println!("Running {} tasks...", tasks.len());
+    println!(
+        "Running {} tasks ({})...",
+        tasks.len(),
+        if live {
+            "live omp run"
+        } else {
+            "structural seed judge — not a model run"
+        }
+    );
     let mut results: Vec<TaskResult> = Vec::new();
     let mut passed = 0;
 
     for task in &tasks {
         print!("  {} ... ", task.id);
         let start = Instant::now();
-        match run_task(task) {
+        match run_task(task, live) {
             Ok(true) => {
                 println!("✓");
                 passed += 1;
@@ -159,7 +173,7 @@ fn main() {
     }
 }
 
-fn run_task(task: &Task) -> Result<bool, String> {
+fn run_task(task: &Task, live: bool) -> Result<bool, String> {
     // Create a temp directory for this task.
     let temp_dir =
         std::env::temp_dir().join(format!("minds-eval-{}-{}", task.id, std::process::id()));
@@ -175,17 +189,78 @@ fn run_task(task: &Task) -> Result<bool, String> {
         std::fs::write(&full_path, content).map_err(|e| e.to_string())?;
     }
 
-    // Spawn OMP and submit the prompt.
-    // For now, we skip the actual OMP integration and just run the judge
-    // against the seed files. This verifies the judge logic works.
-    // TODO: Integrate with OMP RPC to actually run the prompt.
+    if live {
+        run_live_prompt(task, &temp_dir)?;
+    }
 
     let result = judge_task(task, &temp_dir)?;
 
-    // Cleanup.
-    let _ = std::fs::remove_dir_all(&temp_dir);
+    // Cleanup, unless asked to keep the directory for inspection.
+    if std::env::var_os("MINDS_EVAL_KEEP").is_none() {
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    } else {
+        eprintln!("[eval] kept {}", temp_dir.display());
+    }
 
     Ok(result)
+}
+
+/// Spawn the real runtime in the task's temp directory, submit the prompt,
+/// and wait for the turn to settle (bounded). Approval mode is yolo
+/// because the directory is disposable and nobody is there to answer a
+/// card; the frame receiver is kept alive but unused (prompt_and_wait
+/// correlates its own result).
+fn run_live_prompt(task: &Task, work_dir: &Path) -> Result<(), String> {
+    let binary = std::env::var("MINDS_OMP_BIN").unwrap_or_else(|_| "omp".to_string());
+    let mut child = Command::new(&binary)
+        .args(["--mode", "rpc-ui", "--approval-mode", "yolo", "--no-title"])
+        .current_dir(work_dir)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("spawn {binary}: {e}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "runtime stdout unavailable".to_string())?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "runtime stdin unavailable".to_string())?;
+    let (client, _frames) =
+        omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default())
+            .map_err(|e| format!("connect {binary}: {e}"))?;
+    let prompt = omp_rpc::PromptCommand {
+        message: task.prompt.clone(),
+        images: None,
+        streaming_behavior: None,
+    };
+    let waited = client.prompt_and_wait(&prompt, std::time::Duration::from_secs(300));
+    if std::env::var_os("MINDS_EVAL_DEBUG").is_some() {
+        match &waited {
+            Ok(turn) => eprintln!("[eval-debug] prompt turn ok: {turn:?}"),
+            Err(error) => eprintln!("[eval-debug] prompt turn error: {error}"),
+        }
+    }
+    let _ = client.close();
+    let _ = child.kill();
+    let _ = child.wait();
+    let turn = waited.map_err(|e| format!("prompt failed: {e}"))?;
+    // A settled-but-errored turn (provider quota, auth, ...) arrives as Ok
+    // with an error status: surface its message instead of letting the
+    // judge report a bare "judge failed" that hides the real cause.
+    if let Some(result) = &turn.result
+        && result.status == omp_rpc::PromptStatus::Error
+    {
+        let detail = result
+            .error
+            .as_ref()
+            .map(|error| error.message.clone())
+            .unwrap_or_else(|| "unknown provider error".to_string());
+        return Err(format!("provider error: {detail}"));
+    }
+    Ok(())
 }
 
 fn judge_task(task: &Task, work_dir: &Path) -> Result<bool, String> {

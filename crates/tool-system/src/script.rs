@@ -76,11 +76,14 @@ impl ScriptExecutor {
             }
         };
 
-        let mut child = Command::new(&program)
+        let mut process = Command::new(&program);
+        process
             .args(&script_args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        crate::mcp::apply_filtered_env(&mut process);
+        let mut child = process
             .spawn()
             .map_err(|e| ToolError::Executor(format!("failed to spawn {program}: {e}")))?;
 

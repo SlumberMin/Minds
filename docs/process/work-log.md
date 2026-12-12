@@ -3226,3 +3226,8 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 交互卡加同步 inFlight 守卫：同 tick 双击不再绕过提交状态机重复答复。
 - 存储读取优化：load_spans 每字段只解析回读一次（此前两次）。
 - 磁盘：清理 target/debug/build 与增量缓存，空间恢复至约 31G。
+
+## 2026-12-12：继续修复第十七批（进程环境过滤与 eval 实运行）
+
+- MCP 服务器与脚本子进程改为过滤后的环境启动（秘密形状变量名不继承）；模式表与 runtime-omp security 模块互为镜像并注明同步。
+- eval 运行器接入真实 OMP：`--live` 在隔离临时目录以 rpc-ui+yolo 启动、prompt_and_wait 300 秒、再判定；无 --live 时明确打印 structural 非模型运行。实运行冒烟确认链路通到模型层，当前账号额度 429（aws-quick/smart，约 468 小时后重置），回合错误现会带原文进 results.json 而非裸 "judge failed"。

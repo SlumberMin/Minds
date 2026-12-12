@@ -16,6 +16,43 @@ use crate::executor::{ExecutionContext, ToolError, ToolExecutor};
 use crate::manifest::{ExecutionPolicy, ExecutorRef, ToolAnnotations, ToolCategory, ToolManifest};
 use crate::result::ToolResult;
 
+/// Env var name fragments that mark a value as secret. Mirrors the canonical
+/// list in `minds-runtime-omp`'s `security` module (which filters config
+/// maps); this copy filters the *process* environment a spawned server or
+/// script would otherwise inherit wholesale. Keep the two in sync.
+const SECRET_ENV_PATTERNS: &[&str] = &[
+    "SECRET",
+    "PASSWORD",
+    "PASSPHRASE",
+    "PRIVATE_KEY",
+    "PRIVATEKEY",
+    "ACCESS_KEY",
+    "API_KEY",
+    "APIKEY",
+    "TOKEN",
+    "CREDENTIAL",
+    "AUTH",
+];
+
+pub(crate) fn is_secret_env_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    SECRET_ENV_PATTERNS
+        .iter()
+        .any(|pattern| upper.contains(pattern))
+}
+
+/// Spawn with a filtered environment: everything from the parent except
+/// secret-shaped variables. Servers and scripts get PATH/HOME and friends,
+/// but not the user's API keys by ambient inheritance.
+pub(crate) fn apply_filtered_env(command: &mut Command) {
+    command.env_clear();
+    for (key, value) in std::env::vars_os() {
+        if !is_secret_env_name(&key.to_string_lossy()) {
+            command.env(&key, &value);
+        }
+    }
+}
+
 /// MCP tool definition (subset of MCP protocol).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct McpToolDefinition {
@@ -115,11 +152,14 @@ impl StdioMcpClient {
     /// are its arguments (e.g. ["server.js"]). The child process is expected
     /// to speak JSON-RPC 2.0 over newline-delimited JSON on stdin/stdout.
     pub fn spawn(name: &str, command: &str, args: &[&str]) -> Result<Self, ToolError> {
-        let child = Command::new(command)
+        let mut process = Command::new(command);
+        process
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
+            .stderr(Stdio::piped());
+        apply_filtered_env(&mut process);
+        let child = process
             .spawn()
             .map_err(|e| ToolError::Executor(format!("failed to spawn MCP server {name}: {e}")))?;
 
