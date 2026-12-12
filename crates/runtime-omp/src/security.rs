@@ -15,11 +15,13 @@
 //! Both filters are intended for the boundary where Minds hands MCP config
 //! to OMP; they do not modify the user's `mcp.json` on disk.
 //!
-//! Honest status: not yet wired. OMP reads `mcp.json` itself at launch, so
-//! enforcing the env filter requires handing it a filtered copy (a separate
-//! launch-config step). Until that exists these helpers are tested library
-//! code with no production callers, and env vars a user wrote into their own
-//! `mcp.json` reach the server they were written for.
+//! Wiring status: the process-environment half is live — the OMP child
+//! process itself is launched with a filtered environment (see
+//! `inject_provider_env_vars` in lib.rs), so MCP servers OMP spawns do not
+//! inherit ambient secrets the config never referenced. The config-map
+//! half (`sanitize_server_entry`) is still not applied at launch: OMP reads
+//! `mcp.json` itself, and filtering it would drop env vars the user wrote
+//! there precisely so their server receives them.
 
 use serde_json::{Map, Value};
 
@@ -61,7 +63,7 @@ pub fn filter_env_vars(env: &Map<String, Value>) -> (Map<String, Value>, Vec<Str
 }
 
 /// Whether an env var name looks like it holds a secret.
-fn is_secret_name(name: &str) -> bool {
+pub(crate) fn is_secret_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     SECRET_PATTERNS
         .iter()

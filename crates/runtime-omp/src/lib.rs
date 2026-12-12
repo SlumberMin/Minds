@@ -53,31 +53,75 @@ pub use approval::{ApprovalEvidence, ClassifiedUiRequest, PendingToolCall};
 ///
 /// Also injects MCP server tokens (e.g. Context7) if they exist in the
 /// credential store.
+/// Env var names a models.yml `apiKey` field refers to (as opposed to a
+/// literal key stored in the file). Only these secret-shaped names are
+/// allowed to pass the launch filter below.
+fn referenced_env_names(
+    providers: &serde_json::Map<String, serde_json::Value>,
+) -> std::collections::HashSet<String> {
+    providers
+        .values()
+        .filter_map(|provider| provider.get("apiKey").and_then(serde_json::Value::as_str))
+        .filter(|value| {
+            !value.is_empty()
+                && value
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                && value
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Launch the runtime with a filtered environment: everything from the
+/// parent process except secret-shaped variables the config never
+/// referenced. Provider keys are then injected explicitly. This keeps
+/// ambient credentials (cloud keys, tokens for other tools) out of the
+/// runtime process — and therefore out of MCP servers it spawns — while
+/// referenced names (including a user's own shell auth env) still pass.
+fn apply_filtered_env(command: &mut Command, referenced: &std::collections::HashSet<String>) {
+    command.env_clear();
+    for (key, value) in std::env::vars_os() {
+        let name = key.to_string_lossy();
+        if referenced.contains(name.as_ref()) || !security::is_secret_name(&name) {
+            command.env(&key, &value);
+        }
+    }
+}
+
 fn inject_provider_env_vars(command: &mut Command) {
-    let Some(config_dir) = config_file::config_directory() else {
-        return;
-    };
-    let models_path = config_dir.join("models.yml");
-    if let Ok(text) = std::fs::read_to_string(&models_path) {
-        // models.yml is YAML (providers::insert_provider writes block YAML);
-        // JSON is valid YAML subset-wise but flow style parses only as JSON,
-        // so try JSON first and fall back to the YAML reader.
-        let providers = serde_json::from_str::<serde_json::Value>(&text)
-            .ok()
-            .and_then(|value| value.get("providers").and_then(|p| p.as_object().cloned()))
-            .or_else(|| {
-                config_file::parse(&text).and_then(|parsed| {
-                    parsed
-                        .to_json()
-                        .get("providers")
-                        .and_then(|p| p.as_object().cloned())
-                })
-            });
-        if let Some(providers) = providers {
-            for name in providers.keys() {
-                if let Some((env_name, env_value)) = providers::inject_provider_env_var(name) {
-                    command.env(env_name, env_value);
-                }
+    let mut providers: Option<serde_json::Map<String, serde_json::Value>> = None;
+    if let Some(config_dir) = config_file::config_directory() {
+        let models_path = config_dir.join("models.yml");
+        if let Ok(text) = std::fs::read_to_string(&models_path) {
+            // models.yml is YAML (providers::insert_provider writes block YAML);
+            // JSON is valid YAML subset-wise but flow style parses only as JSON,
+            // so try JSON first and fall back to the YAML reader.
+            providers = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|value| value.get("providers").and_then(|p| p.as_object().cloned()))
+                .or_else(|| {
+                    config_file::parse(&text).and_then(|parsed| {
+                        parsed
+                            .to_json()
+                            .get("providers")
+                            .and_then(|p| p.as_object().cloned())
+                    })
+                });
+        }
+    }
+    let referenced = providers
+        .as_ref()
+        .map(referenced_env_names)
+        .unwrap_or_default();
+    apply_filtered_env(command, &referenced);
+    if let Some(providers) = &providers {
+        for name in providers.keys() {
+            if let Some((env_name, env_value)) = providers::inject_provider_env_var(name) {
+                command.env(env_name, env_value);
             }
         }
     }
@@ -1802,6 +1846,18 @@ mod tests {
         ] {
             assert!(!is_lowercase_uuid(rejected), "{rejected} must be rejected");
         }
+    }
+
+    #[test]
+    fn referenced_env_names_only_collects_env_shaped_apikeys() {
+        let providers: serde_json::Map<String, serde_json::Value> = serde_json::from_str(
+            r#"{"openai":{"apiKey":"OPENAI_API_KEY"},"local":{"apiKey":"sk-literal"},"x":{"apiKey":"My_Key"}}"#,
+        )
+        .unwrap();
+        let names = referenced_env_names(&providers);
+        assert!(names.contains("OPENAI_API_KEY"));
+        assert!(!names.contains("sk-literal"));
+        assert!(!names.contains("My_Key"));
     }
 
     #[test]

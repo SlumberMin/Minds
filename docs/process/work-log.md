@@ -3237,3 +3237,8 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - eval 判定器 DiffIncludes/DiffExcludes 改为与种子快照比对（此前只看文件存在，两者恒真）；ExitCode 判定按平台选 shell（Windows 不再依赖 sh）。
 - 本地消息 id 加单调序号，杜绝同毫秒两连发合并为一条。
 - git 运行器、settings 残留站点、ego-browser 验证、下载清单全部有界等待（git 30 秒、ego 30/60 秒、清单 1MiB 上限）。
+
+## 2026-12-12：继续修复第十九批（启动环境过滤接线）
+
+- OMP 进程启动环境改为过滤后继承：收集 models.yml 实际引用的 env 变量名放行，其余秘密形状变量不进进程（其派生的 MCP 服务器同样受限）；provider 密钥仍由凭证存储显式注入。security.rs 文档同步更新接线状态。
+- 前端第二轮深审完成：conversation 状态机竞态、runtime-port、workspace 三 store、终端/Monaco 生命周期、计时器清理均已核查并修复（第十四至十六批）；timeline 已窗口渲染、branch childrenOf 无生产调用，不作重写。
