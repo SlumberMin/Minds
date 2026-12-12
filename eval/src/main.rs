@@ -1,6 +1,6 @@
 //! Eval runner — drives OMP via RPC to execute eval tasks and judge results.
 //!
-//! Usage: `cargo run --bin eval-runner -- [--live] [--tasks TASK_ID...] [--limit N]`
+//! Usage: `cargo run --bin eval-runner -- [--live] [--repeat N] [--tasks TASK_ID...] [--limit N]`
 //!        `cargo run --bin eval-runner -- --compare BASE.json CAND.json`
 //!
 //! Each task runs in an isolated temp directory. With `--live` the runner
@@ -65,6 +65,7 @@ fn main() {
     let tasks_dir = PathBuf::from("eval/tasks");
     let mut tasks: Vec<Task> = Vec::new();
     let mut limit: Option<usize> = None;
+    let mut repeat: usize = 1;
     let mut filter: Vec<String> = Vec::new();
     let live = args.iter().any(|a| a == "--live");
 
@@ -74,6 +75,14 @@ fn main() {
             "--limit" => {
                 i += 1;
                 limit = args.get(i).and_then(|s| s.parse().ok());
+            }
+            "--repeat" => {
+                i += 1;
+                repeat = args
+                    .get(i)
+                    .and_then(|s| s.parse().ok())
+                    .filter(|n: &usize| *n >= 1)
+                    .unwrap_or(1);
             }
             "--tasks" => {
                 i += 1;
@@ -109,8 +118,9 @@ fn main() {
     }
 
     println!(
-        "Running {} tasks ({})...",
+        "Running {} tasks x{} ({})...",
         tasks.len(),
+        repeat,
         if live {
             "live omp run"
         } else {
@@ -120,49 +130,66 @@ fn main() {
     let mut results: Vec<TaskResult> = Vec::new();
     let mut passed = 0;
 
-    for task in &tasks {
-        print!("  {} ... ", task.id);
-        let start = Instant::now();
-        match run_task(task, live) {
-            Ok(true) => {
-                println!("✓");
-                passed += 1;
-                results.push(TaskResult {
-                    task_id: task.id.clone(),
-                    kind: task.kind.clone(),
-                    passed: true,
-                    duration_ms: start.elapsed().as_millis() as u64,
-                    error: None,
-                });
-            }
-            Ok(false) => {
-                println!("✗");
-                results.push(TaskResult {
-                    task_id: task.id.clone(),
-                    kind: task.kind.clone(),
-                    passed: false,
-                    duration_ms: start.elapsed().as_millis() as u64,
-                    error: Some("judge failed".into()),
-                });
-            }
-            Err(e) => {
-                println!("✗ {e}");
-                results.push(TaskResult {
-                    task_id: task.id.clone(),
-                    kind: task.kind.clone(),
-                    passed: false,
-                    duration_ms: start.elapsed().as_millis() as u64,
-                    error: Some(e),
-                });
+    for _repetition in 0..repeat {
+        for task in &tasks {
+            print!("  {} ... ", task.id);
+            let start = Instant::now();
+            match run_task(task, live) {
+                Ok(true) => {
+                    println!("✓");
+                    passed += 1;
+                    results.push(TaskResult {
+                        task_id: task.id.clone(),
+                        kind: task.kind.clone(),
+                        passed: true,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        error: None,
+                    });
+                }
+                Ok(false) => {
+                    println!("✗");
+                    results.push(TaskResult {
+                        task_id: task.id.clone(),
+                        kind: task.kind.clone(),
+                        passed: false,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        error: Some("judge failed".into()),
+                    });
+                }
+                Err(e) => {
+                    println!("✗ {e}");
+                    results.push(TaskResult {
+                        task_id: task.id.clone(),
+                        kind: task.kind.clone(),
+                        passed: false,
+                        duration_ms: start.elapsed().as_millis() as u64,
+                        error: Some(e),
+                    });
+                }
             }
         }
     }
 
-    println!("\n{}/{} passed", passed, tasks.len());
+    println!("\n{}/{} passed", passed, results.len());
     let stats = metrics::summarize(&results);
     println!("overall: {}", metrics::format_summary(&stats));
     for (kind, kind_stats) in metrics::by_kind(&results) {
         println!("  {kind}: {}", metrics::format_summary(&kind_stats));
+    }
+    if repeat > 1 {
+        let mut per_task: std::collections::BTreeMap<&str, (usize, usize)> =
+            std::collections::BTreeMap::new();
+        for result in &results {
+            let entry = per_task.entry(result.task_id.as_str()).or_default();
+            entry.1 += 1;
+            if result.passed {
+                entry.0 += 1;
+            }
+        }
+        println!("per-task pass counts over {repeat} runs:");
+        for (task_id, (won, total)) in per_task {
+            println!("  {task_id}: {won}/{total}");
+        }
     }
 
     // Write results to eval/results.json

@@ -3254,3 +3254,7 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - quick-start 快捷键按导航栏实际（Ctrl+1/2/3/4 工作台/工作区/追踪/工具，Ctrl+, 设置）；AGENTS 当前进度更新到 Phase 0–4 已发布与 2026-12 三项工作；架构树补 agent-trace/tool-system/schema-validator/recovery/context-compiler。
 - eval/README 按实运行器重写：--live 模式、四类判定标准（含真实 diff 比对）、指标与 --compare 用法；删除不存在的 Inspect AI/python 描述。
 - 前端参数 JSON 两处裸断言补对象形状校验（recipe 输入、工具参数）。
+
+## 2026-12-12：继续修复第二十批（eval 多遍运行）
+
+- eval 运行器新增 `--repeat N`：每任务连跑 N 遍（每遍独立临时目录），汇总按任务打印通过计数；通过总数分母改实际结果数。eval/README 同步用法。

@@ -38,6 +38,9 @@ cargo run -p minds-eval-runner -- --limit 2
 # 端到端实运行（需要 omp 与可用模型额度，临时目录隔离、yolo 审批）
 cargo run -p minds-eval-runner -- --live --tasks implement-sum
 
+# 每任务重复多遍（结果末尾按任务打印通过计数）
+cargo run -p minds-eval-runner -- --live --repeat 3 --tasks implement-sum
+
 # 对比两次结果
 cargo run -p minds-eval-runner -- --compare baseline.json candidate.json
 ```
