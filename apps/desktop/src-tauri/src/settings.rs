@@ -38,6 +38,9 @@ pub struct ShellSettings {
     pub approval_policy: Option<minds_runtime::approval::ApprovalPolicy>,
 }
 
+/// Serializes every settings write from this process (see `save`/`update`).
+static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl ShellSettings {
     /// Read `settings.json` from `directory`, or defaults when it is missing.
     ///
@@ -52,11 +55,26 @@ impl ShellSettings {
     }
 
     /// Write the settings, creating the directory when needed.
+    /// Production writes go through `update` (load-modify-save transaction);
+    /// this direct form remains for tests.
+    #[cfg(test)]
     pub fn save(&self, directory: &Path) -> std::io::Result<()> {
-        // Serialize whole-file writes from this process: two holders of the
-        // settings state must not interleave load-modify-save cycles.
-        static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _guard = SAVE_LOCK.lock().expect("settings save lock");
+        self.save_locked(directory)
+    }
+
+    /// Load, mutate, and save as one serialized transaction, so concurrent
+    /// updaters cannot lose each other's changes to the same file. Returns
+    /// the saved value.
+    pub fn update(directory: &Path, mutate: impl FnOnce(&mut Self)) -> std::io::Result<Self> {
+        let _guard = SAVE_LOCK.lock().expect("settings save lock");
+        let mut settings = Self::load(directory);
+        mutate(&mut settings);
+        settings.save_locked(directory)?;
+        Ok(settings)
+    }
+
+    fn save_locked(&self, directory: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(directory)?;
         let path = directory.join(FILE_NAME);
         let json = serde_json::to_string_pretty(self)

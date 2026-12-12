@@ -3219,3 +3219,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 会话切换竞态：ensureOpen/attachDirect 接管守卫（迟到句柄关闭不装回）、opening 承诺身份校验、paintFromDisk 按当前会话校验；runtime-port close 失败可重试。paintFromDisk 移至 session-stream 以满足文件长度门禁。
 - 终端面板：监听注册完成时已卸载则立即注销防泄漏；Monaco 快捷键绑定改为按 dirty 变化绑定一次（此前每渲染重绑）；composer 发送定时器受控清理、发送动画回调判连接。
 - 磁盘：清理 target/debug/build 与增量缓存（约 42G 可用），check:all 以 CARGO_BUILD_JOBS=1 运行。
+
+## 2026-12-12：继续修复第十六批（设置事务与交互防重）
+
+- ShellSettings 新增 update() 事务（锁内 load-modify-save），approval replace、schema 缓存、工作区 remember 四处整体读写全部迁移；save() 降为测试专用。
+- 交互卡加同步 inFlight 守卫：同 tick 双击不再绕过提交状态机重复答复。
+- 存储读取优化：load_spans 每字段只解析回读一次（此前两次）。
+- 磁盘：清理 target/debug/build 与增量缓存，空间恢复至约 31G。

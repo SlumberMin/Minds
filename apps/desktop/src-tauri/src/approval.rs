@@ -149,9 +149,10 @@ impl ApprovalPolicyState {
             // applies for this run, which is what the user just asked for.
             return Ok(());
         };
-        let mut settings = ShellSettings::load(directory);
-        settings.approval_policy = Some(policy);
-        settings.save(directory)
+        ShellSettings::update(directory, |settings| {
+            settings.approval_policy = Some(policy.clone());
+        })
+        .map(|_| ())
     }
 
     /// Back to the shipped presets; the user's own rules stay in front.

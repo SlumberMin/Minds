@@ -96,10 +96,10 @@ fn load_schema(
     if let Some(directory) = directory
         && let Ok(raw) = settings::raw_list(executable)
     {
-        let mut saved = crate::settings::ShellSettings::load(directory);
-        saved.settings_schema = Some(raw);
-        saved.settings_schema_version = version;
-        let _ = saved.save(directory);
+        let _ = crate::settings::ShellSettings::update(directory, |saved| {
+            saved.settings_schema = Some(raw);
+            saved.settings_schema_version = version;
+        });
     }
     Ok(entries)
 }
@@ -310,10 +310,10 @@ pub async fn warm_settings(app: tauri::AppHandle) -> Result<(), SettingsRpcError
     if let Ok(raw) = settings::raw_list(&executable)
         && let Ok(directory) = app.path().app_config_dir()
     {
-        let mut saved = crate::settings::ShellSettings::load(&directory);
-        saved.settings_schema = Some(raw);
-        saved.settings_schema_version = runtime_version();
-        let _ = saved.save(&directory);
+        let _ = crate::settings::ShellSettings::update(&directory, |saved| {
+            saved.settings_schema = Some(raw);
+            saved.settings_schema_version = runtime_version();
+        });
     }
     let cache = app.state::<std::sync::Mutex<Vec<SettingEntry>>>();
     if let Ok(mut cached) = cache.lock() {

@@ -76,9 +76,9 @@ pub fn add_workspace(
     // Best effort: a read-only config directory must not stop the folder from
     // being usable for this session.
     if let Ok(directory) = app.path().app_config_dir() {
-        let mut settings = crate::settings::ShellSettings::load(&directory);
-        settings.remember(std::path::Path::new(&path));
-        let _ = settings.save(&directory);
+        let _ = crate::settings::ShellSettings::update(&directory, |settings| {
+            settings.remember(std::path::Path::new(&path));
+        });
     }
 
     Ok(workspace.into())

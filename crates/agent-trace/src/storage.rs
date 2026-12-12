@@ -571,21 +571,25 @@ pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, Storag
             }
             load_ref_from(conn, raw).map(|value| (ContentSource::Ref, value))
         };
-        let mut input_value = resolve(&input_raw)
-            .map(|(_, value)| value)
+        let resolved_input = resolve(&input_raw);
+        let resolved_output = resolve(&output_raw);
+        let mut input_value = resolved_input
+            .as_ref()
+            .map(|(_, value)| value.clone())
             .unwrap_or(serde_json::Value::Null);
-        let mut output_value = resolve(&output_raw)
-            .map(|(_, value)| value)
+        let mut output_value = resolved_output
+            .as_ref()
+            .map(|(_, value)| value.clone())
             .unwrap_or(serde_json::Value::Null);
         sanitize_value(&mut input_value);
         sanitize_value(&mut output_value);
-        let input = resolve(&input_raw).map(|(source, _)| SpanContent {
+        let input = resolved_input.map(|(source, _)| SpanContent {
             source,
-            value: input_value.clone(),
+            value: input_value,
         });
-        let output = resolve(&output_raw).map(|(source, _)| SpanContent {
+        let output = resolved_output.map(|(source, _)| SpanContent {
             source,
-            value: output_value.clone(),
+            value: output_value,
         });
 
         let category = error_category_code

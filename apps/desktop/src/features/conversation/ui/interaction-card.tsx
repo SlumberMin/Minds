@@ -1,6 +1,6 @@
 import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
 import { Clock } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { memorySessionOverrideEnabled, memorySetSessionOverride } from "../../../bridge/memory";
 import {
 	type ApprovalOutcome,
@@ -86,9 +86,15 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 	// Keyed by requestId at the call site, so a new request starts fresh.
 	const [submission, setSubmission] = useState<SubmissionState>({ status: "idle" });
 	const [refused, setRefused] = useState(false);
+	// Synchronous in-flight guard: two activations in the same tick both pass
+	// the rendered `busy` check before state updates, so the state machine
+	// alone cannot stop a duplicate answer.
+	const inFlight = useRef(false);
 
 	const answer = useCallback(
 		async (value: UiAnswer, choiceLabel?: string) => {
+			if (inFlight.current) return;
+			inFlight.current = true;
 			setSubmission((current) => beginSubmission(current, request));
 			try {
 				await onAnswer(value);
@@ -103,6 +109,8 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 				setSubmission((current) =>
 					failSubmission(current, error instanceof Error ? error.message : String(error)),
 				);
+			} finally {
+				inFlight.current = false;
 			}
 		},
 		[onAnswer, request],
