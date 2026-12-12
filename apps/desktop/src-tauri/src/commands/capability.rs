@@ -509,7 +509,7 @@ fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), Strin
     let id = "context-mode";
     // Check if context-mode command is available via npx.
     let installed = output_with_timeout(
-        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--version"]),
+        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--version"]),
         std::time::Duration::from_secs(120),
     )
     .map_err(|e| format!("运行 npx {CONTEXT_MODE_NPM} 失败：{e}"));
@@ -527,14 +527,14 @@ fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), Strin
     )?;
     // Check if it responds to --help.
     let runtime = output_with_timeout(
-        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--help"]),
+        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--help"]),
         std::time::Duration::from_secs(120),
     )
     .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} --help 失败：{e}"));
     record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
     // Check if MCP tools are listed.
     let tools = output_with_timeout(
-        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "tools"]),
+        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "tools"]),
         std::time::Duration::from_secs(120),
     )
     .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} tools 失败：{e}"));
@@ -552,7 +552,7 @@ fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), Strin
     )?;
     // Live test: run doctor command.
     let live = output_with_timeout(
-        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "doctor"]),
+        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "doctor"]),
         std::time::Duration::from_secs(120),
     )
     .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} doctor 失败：{e}"));
