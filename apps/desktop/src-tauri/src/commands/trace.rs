@@ -81,3 +81,26 @@ pub fn load_trace(app: tauri::AppHandle, trace_id: String) -> Result<TraceDetail
         .map_err(|error| format!("读取 span 失败：{error}"))?;
     Ok(TraceDetail { trace, spans })
 }
+
+/// Aggregate reliability statistics for the dashboard (roadmap Phase 5).
+#[tauri::command]
+pub fn trace_reliability(
+    app: tauri::AppHandle,
+) -> Result<minds_agent_trace::storage::ReliabilitySummary, String> {
+    let path = trace_db_path(&app)?;
+    if !path.exists() {
+        return Ok(minds_agent_trace::storage::ReliabilitySummary {
+            traces_total: 0,
+            traces_failed: 0,
+            spans_total: 0,
+            spans_error: 0,
+            by_category: Vec::new(),
+            tools: Vec::new(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_read_tokens: 0,
+        });
+    }
+    let conn = storage::open(&path).map_err(|error| format!("打开 trace 数据库失败：{error}"))?;
+    storage::reliability_summary(&conn).map_err(|error| format!("读取可靠性统计失败：{error}"))
+}

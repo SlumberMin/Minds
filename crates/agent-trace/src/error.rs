@@ -271,7 +271,10 @@ mod tests {
         ] {
             assert_eq!(RecoveryAction::from_storage_str(action.as_str()), action);
         }
-        assert_eq!(RecoveryAction::from_storage_str("bogus"), RecoveryAction::None);
+        assert_eq!(
+            RecoveryAction::from_storage_str("bogus"),
+            RecoveryAction::None
+        );
     }
 
     #[test]

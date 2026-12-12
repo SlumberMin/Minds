@@ -116,3 +116,39 @@ export async function listTraces(options?: {
 export async function loadTrace(traceId: string): Promise<TraceDetail> {
 	return invoke<TraceDetail>("load_trace", { traceId });
 }
+
+export interface ToolReliability {
+	toolName: string;
+	calls: number;
+	errors: number;
+}
+
+export interface ReliabilitySummary {
+	tracesTotal: number;
+	tracesFailed: number;
+	spansTotal: number;
+	spansError: number;
+	byCategory: [string, number][];
+	tools: ToolReliability[];
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+}
+
+/** Aggregate reliability statistics over the whole trace database. */
+export async function traceReliability(): Promise<ReliabilitySummary> {
+	if (!isTauriHost) {
+		return {
+			tracesTotal: 0,
+			tracesFailed: 0,
+			spansTotal: 0,
+			spansError: 0,
+			byCategory: [],
+			tools: [],
+			inputTokens: 0,
+			outputTokens: 0,
+			cacheReadTokens: 0,
+		};
+	}
+	return invoke<ReliabilitySummary>("trace_reliability");
+}

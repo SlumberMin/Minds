@@ -1,0 +1,163 @@
+/* Reliability dashboard (roadmap Phase 5). Flat content: hairline borders
+   and lightness separate sections; no shadows. */
+
+.reliability-view {
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+	padding: 1rem 1.25rem;
+	overflow-y: auto;
+}
+
+.reliability-state {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	padding: 2rem;
+	color: var(--muted-foreground);
+	font-size: var(--text-sm);
+	text-align: center;
+}
+
+.reliability-section {
+	display: flex;
+	flex-direction: column;
+	gap: 0.6rem;
+}
+
+.reliability-heading {
+	font-size: var(--text-sm);
+	font-weight: 600;
+	color: var(--foreground);
+}
+
+.reliability-note {
+	font-size: var(--text-xs);
+	line-height: 1.6;
+	color: var(--muted-foreground);
+}
+
+.reliability-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 0.75rem;
+}
+
+.reliability-tile {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+	padding: 0.75rem 0.9rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	background: var(--card);
+}
+
+.reliability-tile-label {
+	font-size: var(--text-2xs);
+	font-weight: 500;
+	letter-spacing: 0.04em;
+	color: var(--muted-foreground);
+}
+
+.reliability-tile-value {
+	font-size: var(--text-xl);
+	font-weight: 600;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+	color: var(--foreground);
+}
+
+.reliability-tile-hint {
+	font-size: var(--text-2xs);
+	color: var(--muted-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.reliability-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--text-xs);
+	font-variant-numeric: tabular-nums;
+}
+
+.reliability-table th {
+	padding: 0.4rem 0.6rem;
+	border-bottom: 1px solid var(--border);
+	font-weight: 500;
+	text-align: left;
+	color: var(--muted-foreground);
+}
+
+.reliability-table td {
+	padding: 0.4rem 0.6rem;
+	border-bottom: 1px solid var(--border);
+	color: var(--foreground);
+}
+
+.reliability-tool {
+	font-family: var(--font-mono);
+}
+
+.reliability-num {
+	text-align: right;
+}
+
+.reliability-categories {
+	display: flex;
+	flex-direction: column;
+}
+
+.reliability-category {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	padding: 0.4rem 0;
+	border-bottom: 1px solid var(--border);
+	font-size: var(--text-xs);
+	color: var(--foreground);
+}
+
+.reliability-category-code {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.4rem;
+	height: 1.4rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--muted);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.reliability-category-count {
+	margin-left: auto;
+	font-variant-numeric: tabular-nums;
+	color: var(--muted-foreground);
+}
+
+/* View mode switch (trace list vs reliability) */
+.trace-view-toggle {
+	display: inline-flex;
+	gap: 0.25rem;
+	padding: 0.2rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--muted);
+}
+
+.trace-view-toggle button {
+	padding: 0.25rem 0.7rem;
+	border-radius: 999px;
+	font-size: var(--text-xs);
+	font-weight: 500;
+	color: var(--muted-foreground);
+	cursor: pointer;
+}
+
+.trace-view-toggle button[aria-pressed="true"] {
+	background: var(--card);
+	color: var(--foreground);
+}

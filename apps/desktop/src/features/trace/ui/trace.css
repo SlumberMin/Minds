@@ -313,3 +313,21 @@
 	background: var(--card);
 	color: var(--muted-foreground);
 }
+
+/* Mode switch shell: toggle on top, list/detail or reliability below. */
+.trace-view--stacked {
+	flex-direction: column;
+}
+
+.trace-view__toolbar {
+	display: flex;
+	align-items: center;
+	padding: 0.5rem 0.75rem;
+	border-bottom: 1px solid var(--border);
+}
+
+.trace-view__body {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}

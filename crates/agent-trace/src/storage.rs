@@ -353,6 +353,122 @@ pub fn list_traces(
     Ok(traces)
 }
 
+/// Per-tool call/error counts for the reliability dashboard.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolReliability {
+    pub tool_name: String,
+    pub calls: i64,
+    pub errors: i64,
+}
+
+/// Aggregate reliability statistics over the whole trace database.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReliabilitySummary {
+    pub traces_total: i64,
+    pub traces_failed: i64,
+    pub spans_total: i64,
+    pub spans_error: i64,
+    /// (error_category letter, count) pairs, busiest first.
+    pub by_category: Vec<(String, i64)>,
+    /// Per-tool counts, most errors first.
+    pub tools: Vec<ToolReliability>,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub cache_read_tokens: i64,
+}
+
+/// Compute the dashboard aggregates in a handful of grouped queries.
+pub fn reliability_summary(conn: &Connection) -> Result<ReliabilitySummary, StorageError> {
+    let (traces_total, traces_failed): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(status = 'failed'), 0) FROM traces",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let (spans_total, spans_error): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(status = 'error'), 0) FROM spans",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+
+    let by_category = {
+        let mut stmt = conn.prepare(
+            "SELECT error_category, COUNT(*) FROM spans
+             WHERE error_category IS NOT NULL
+             GROUP BY error_category ORDER BY COUNT(*) DESC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        let mut pairs = Vec::new();
+        for row in rows {
+            pairs.push(row?);
+        }
+        pairs
+    };
+
+    let tools = {
+        let mut stmt = conn.prepare(
+            "SELECT name, COUNT(*), COALESCE(SUM(status = 'error'), 0) FROM spans
+             WHERE kind = 'tool' GROUP BY name",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        })?;
+        let mut tools = Vec::new();
+        for row in rows {
+            let (name, calls, errors) = row?;
+            tools.push(ToolReliability {
+                tool_name: name.strip_prefix("tool:").unwrap_or(&name).to_owned(),
+                calls,
+                errors,
+            });
+        }
+        tools.sort_by(|a, b| b.errors.cmp(&a.errors).then(b.calls.cmp(&a.calls)));
+        tools
+    };
+
+    // Generation token totals live in the attributes JSON; sum defensively
+    // (missing/malformed fields count as zero).
+    let (mut input_tokens, mut output_tokens, mut cache_read_tokens) = (0i64, 0i64, 0i64);
+    {
+        let mut stmt = conn.prepare("SELECT attributes FROM spans WHERE kind = 'generation'")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        for row in rows {
+            let Ok(attributes) = row else { continue };
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(&attributes) else {
+                continue;
+            };
+            let field = |key: &str| {
+                value
+                    .get(key)
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0)
+            };
+            input_tokens += field("inputTokens");
+            output_tokens += field("outputTokens");
+            cache_read_tokens += field("cacheReadTokens");
+        }
+    }
+
+    Ok(ReliabilitySummary {
+        traces_total,
+        traces_failed,
+        spans_total,
+        spans_error,
+        by_category,
+        tools,
+        input_tokens,
+        output_tokens,
+        cache_read_tokens,
+    })
+}
+
 /// Count the spans for a trace.
 pub fn count_spans(conn: &Connection, trace_id: &str) -> Result<i64, StorageError> {
     conn.query_row(
@@ -664,5 +780,84 @@ mod tests {
         assert_eq!(loaded[0].status, SpanStatus::Error);
         assert!(loaded[0].error.is_some());
         assert_eq!(loaded[0].error.as_ref().unwrap().kind, "exit-code");
+    }
+
+    #[test]
+    fn reliability_summary_aggregates() {
+        let conn = open_in_memory().expect("opens");
+        insert_trace(&conn, &sample_trace()).expect("inserts");
+
+        let ok_tool = Span {
+            id: "span-ok".into(),
+            trace_id: "trace-1".into(),
+            parent_id: None,
+            kind: SpanKind::Tool(ToolAttrs {
+                tool_name: "bash".into(),
+                exit_code: Some(0),
+                is_error: false,
+            }),
+            name: "tool:bash".into(),
+            status: SpanStatus::Ok,
+            started_at: 1000,
+            finished_at: Some(2000),
+            input: None,
+            output: None,
+            events: vec![],
+            error: None,
+            error_category: None,
+            recovery_action: None,
+        };
+        let mut failed_tool = ok_tool.clone();
+        failed_tool.id = "span-err2".into();
+        failed_tool.status = SpanStatus::Error;
+        failed_tool.error = Some(SpanError {
+            kind: "tool-error".into(),
+            message: "timed out".into(),
+            category: ErrorCategory::Timeout,
+            recovery_action: RecoveryAction::None,
+        });
+        failed_tool.error_category = Some(ErrorCategory::Timeout);
+        failed_tool.recovery_action = Some(RecoveryAction::None);
+        let generation = Span {
+            id: "span-gen".into(),
+            trace_id: "trace-1".into(),
+            parent_id: None,
+            kind: SpanKind::Generation(GenerationAttrs {
+                provider: "openai".into(),
+                model_name: "gpt-4".into(),
+                input_tokens: Some(100),
+                output_tokens: Some(40),
+                cache_read_tokens: Some(25),
+                cache_write_tokens: None,
+                cost: None,
+                finish_reason: None,
+            }),
+            name: "generation:gpt-4".into(),
+            status: SpanStatus::Ok,
+            started_at: 900,
+            finished_at: Some(1900),
+            input: None,
+            output: None,
+            events: vec![],
+            error: None,
+            error_category: None,
+            recovery_action: None,
+        };
+        insert_span(&conn, &ok_tool).expect("ok span");
+        insert_span(&conn, &failed_tool).expect("err span");
+        insert_span(&conn, &generation).expect("gen span");
+
+        let summary = reliability_summary(&conn).expect("summary");
+        assert_eq!(summary.traces_total, 1);
+        assert_eq!(summary.spans_total, 3);
+        assert_eq!(summary.spans_error, 1);
+        assert_eq!(summary.by_category, vec![("D".to_owned(), 1)]);
+        assert_eq!(summary.tools.len(), 1);
+        assert_eq!(summary.tools[0].tool_name, "bash");
+        assert_eq!(summary.tools[0].calls, 2);
+        assert_eq!(summary.tools[0].errors, 1);
+        assert_eq!(summary.input_tokens, 100);
+        assert_eq!(summary.output_tokens, 40);
+        assert_eq!(summary.cache_read_tokens, 25);
     }
 }

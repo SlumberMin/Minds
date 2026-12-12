@@ -345,6 +345,7 @@ pub fn run() {
             commands::terminal::close_terminal,
             commands::trace::list_traces,
             commands::trace::load_trace,
+            commands::trace::trace_reliability,
             commands::tools::list_tools,
             commands::tools::get_tool,
             commands::tools::search_tools,
