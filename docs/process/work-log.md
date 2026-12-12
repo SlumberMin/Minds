@@ -3231,3 +3231,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - MCP 服务器与脚本子进程改为过滤后的环境启动（秘密形状变量名不继承）；模式表与 runtime-omp security 模块互为镜像并注明同步。
 - eval 运行器接入真实 OMP：`--live` 在隔离临时目录以 rpc-ui+yolo 启动、prompt_and_wait 300 秒、再判定；无 --live 时明确打印 structural 非模型运行。实运行冒烟确认链路通到模型层，当前账号额度 429（aws-quick/smart，约 468 小时后重置），回合错误现会带原文进 results.json 而非裸 "judge failed"。
+
+## 2026-12-12：继续修复第十八批（判定器与有界等待扫尾）
+
+- eval 判定器 DiffIncludes/DiffExcludes 改为与种子快照比对（此前只看文件存在，两者恒真）；ExitCode 判定按平台选 shell（Windows 不再依赖 sh）。
+- 本地消息 id 加单调序号，杜绝同毫秒两连发合并为一条。
+- git 运行器、settings 残留站点、ego-browser 验证、下载清单全部有界等待（git 30 秒、ego 30/60 秒、清单 1MiB 上限）。

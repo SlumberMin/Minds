@@ -263,11 +263,22 @@ fn run_live_prompt(task: &Task, work_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn read_optional(path: PathBuf) -> Option<String> {
+    std::fs::read_to_string(path).ok()
+}
+
 fn judge_task(task: &Task, work_dir: &Path) -> Result<bool, String> {
     match &task.judge {
         Judge::ExitCode { command } => {
-            let status = Command::new("sh")
-                .arg("-c")
+            // `sh` does not exist on a stock Windows install; use cmd there,
+            // matching the shell selection the hooks runner makes.
+            let (program, flag) = if cfg!(windows) {
+                ("cmd", "/C")
+            } else {
+                ("sh", "-c")
+            };
+            let status = Command::new(program)
+                .arg(flag)
                 .arg(command)
                 .current_dir(work_dir)
                 .status()
@@ -280,16 +291,13 @@ fn judge_task(task: &Task, work_dir: &Path) -> Result<bool, String> {
             Ok(content.contains(text))
         }
         Judge::DiffIncludes { path } => {
-            // Check if the file exists and was modified.
-            let full_path = work_dir.join(path);
-            Ok(full_path.exists())
+            // Changed relative to the seed snapshot (or newly created).
+            Ok(read_optional(work_dir.join(path)) != task.files.get(path).cloned())
         }
         Judge::DiffExcludes { path } => {
-            // Check if the file was NOT modified.
-            let full_path = work_dir.join(path);
-            // For now, just check if it exists (seed file).
-            // A real implementation would compare against git or a snapshot.
-            Ok(full_path.exists())
+            // Untouched relative to the seed snapshot (still absent counts
+            // as untouched; appearing counts as a change).
+            Ok(read_optional(work_dir.join(path)) == task.files.get(path).cloned())
         }
     }
 }

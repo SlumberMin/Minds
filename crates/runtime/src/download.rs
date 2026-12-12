@@ -117,6 +117,8 @@ pub fn fetch_manifest(version: &str) -> Result<BuildFile, DownloadError> {
             "--location",
             "--max-time",
             "30",
+            "--max-filesize",
+            "1048576",
         ])
         .arg(&url)
         .output()

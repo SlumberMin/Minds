@@ -96,20 +96,71 @@ impl std::fmt::Display for GitError {
 /// `-C` rather than setting the child's working directory: it keeps the call
 /// correct even when the path is a verbatim Windows path, and it makes the
 /// intent explicit at every call site.
+/// Wait for a child with a deadline, draining both pipes on threads so a
+/// chatty git cannot block on a full pipe while we poll.
+fn run_bounded(command: &mut Command) -> std::io::Result<std::process::Output> {
+    use std::io::Read;
+    let mut child = command.spawn()?;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stdout_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stderr_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "git 命令超时（30 秒）",
+                ));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(e);
+            }
+        }
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: out_thread.join().unwrap_or_default(),
+        stderr: err_thread.join().unwrap_or_default(),
+    })
+}
+
 fn run(directory: &Path, args: &[&str]) -> Result<String, GitError> {
     let mut command = Command::new("git");
     minds_runtime::console::hide_window(&mut command);
-    let output = command
+    command
         .arg("-C")
         .arg(strip_verbatim(directory))
         .args(args)
         // A repository can print a prompt for credentials; never hang on one.
         .env("GIT_TERMINAL_PROMPT", "0")
-        .output()
-        .map_err(|error| match error.kind() {
-            std::io::ErrorKind::NotFound => GitError::NotInstalled,
-            _ => GitError::Io(error.to_string()),
-        })?;
+        .env("GIT_PAGER", "cat")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let output = run_bounded(&mut command).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => GitError::NotInstalled,
+        _ => GitError::Io(error.to_string()),
+    })?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

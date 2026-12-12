@@ -62,12 +62,12 @@ impl std::fmt::Display for SettingsError {
 fn run(executable: &std::path::Path, args: &[&str]) -> Result<String, SettingsError> {
     let mut command = Command::new(executable);
     minds_runtime::console::hide_window(&mut command);
-    let output = command
+    command
         .arg("config")
         .args(args)
         // A settings read must never wait on a prompt.
-        .env("CI", "1")
-        .output()
+        .env("CI", "1");
+    let output = crate::cli_output(&mut command)
         .map_err(|error| SettingsError::NoRuntime(error.to_string()))?;
 
     if !output.status.success() {

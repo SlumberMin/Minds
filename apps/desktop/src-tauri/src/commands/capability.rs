@@ -438,16 +438,18 @@ fn verify_ego_lite(reg: &mut minds_capability::Registry) -> Result<(), String> {
     )?;
     let path = installed.ok_or_else(|| "ego-browser 未安装".to_string())?;
     // Check if it responds to --version.
-    let runtime = std::process::Command::new(&path)
-        .arg("--version")
-        .output()
-        .map_err(|e| format!("运行 ego-browser --version 失败：{e}"));
+    let runtime = output_with_timeout(
+        std::process::Command::new(&path).arg("--version"),
+        std::time::Duration::from_secs(30),
+    )
+    .map_err(|e| format!("运行 ego-browser --version 失败：{e}"));
     record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
     // Check if it has the expected tools by running `ego-browser skill`.
-    let tools = std::process::Command::new(&path)
-        .arg("skill")
-        .output()
-        .map_err(|e| format!("运行 ego-browser skill 失败：{e}"));
+    let tools = output_with_timeout(
+        std::process::Command::new(&path).arg("skill"),
+        std::time::Duration::from_secs(60),
+    )
+    .map_err(|e| format!("运行 ego-browser skill 失败：{e}"));
     record(
         reg,
         id,
@@ -461,10 +463,11 @@ fn verify_ego_lite(reg: &mut minds_capability::Registry) -> Result<(), String> {
         }),
     )?;
     // Live test: try a simple snapshot command.
-    let live = std::process::Command::new(&path)
-        .args(["nodejs", "return help()"])
-        .output()
-        .map_err(|e| format!("运行 ego-browser 测试失败：{e}"));
+    let live = output_with_timeout(
+        std::process::Command::new(&path).args(["nodejs", "return help()"]),
+        std::time::Duration::from_secs(60),
+    )
+    .map_err(|e| format!("运行 ego-browser 测试失败：{e}"));
     record(
         reg,
         id,

@@ -53,6 +53,8 @@ interface ConversationStore extends ConversationState {
 	close: () => Promise<void>;
 }
 
+let localMessageSeq = 0;
+
 /** Session currently held by this store, kept outside React state. */
 let activeHandle: RuntimeHandle | null = null;
 let activeController: AbortController | null = null;
@@ -314,7 +316,7 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		send: async (text, images = []) => {
 			const userEvent: RuntimeEvent = {
 				type: "message-updated",
-				messageId: `local-${Date.now()}`,
+				messageId: `local-${Date.now()}-${++localMessageSeq}`,
 				role: "user",
 				patch: { appendText: text, status: "complete" },
 			};
