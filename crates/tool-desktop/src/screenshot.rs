@@ -34,6 +34,7 @@ pub fn screenshot_manifest() -> ToolManifest {
         dependencies: vec![],
         annotations: ToolAnnotations {
             read_only_hint: true,
+            requires_screen_capture: true,
             open_world_hint: true,
             ..Default::default()
         },
@@ -76,6 +77,7 @@ pub fn capture_window_manifest() -> ToolManifest {
         dependencies: vec![],
         annotations: ToolAnnotations {
             read_only_hint: true,
+            requires_screen_capture: true,
             open_world_hint: true,
             ..Default::default()
         },
@@ -129,6 +131,7 @@ pub fn capture_region_manifest() -> ToolManifest {
         dependencies: vec![],
         annotations: ToolAnnotations {
             read_only_hint: true,
+            requires_screen_capture: true,
             open_world_hint: true,
             ..Default::default()
         },

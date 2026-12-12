@@ -3159,3 +3159,10 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - normalize 补 model-changed/commands-available 分支（此前静默丢弃），消息合并仅限相邻事件；replay close 不再悬挂等待者；AsyncQueue 迭代器支持 return() 取消并摘除 waiter。
 - 组件生命周期：长按确认抽出无事件参数的 startHold（键盘不再伪造 PointerEvent 必崩）、confirm 拒绝也复位、卸载清定时器；发送按钮 onSend 抛错复位、定时器受控清理；switch 动画改由 ref 持有并在点击/卸载时取消（此前返回的清理函数 React 从不调用）。
 - 边界校验：主题模式白名单、claimedEvent 拒绝非法 duration/intensity、进度值有限钳制、TextField 用 useId 兜底 id。
+
+## 2026-12-12：全面审计第六批修复（工具系统与宿主 High）
+
+- 权限：PATH_KEYS 补 input/output，normalize 消解 `.`/`..`；沙箱执行前真正校验兼容性；脚本 stdin 独立线程防管道死锁并传播写错误；配方经网关执行（校验/权限/审计全适用）且错误结果如实记失败；重试预算改按单次调用计数；原生工具工作线程进入 Tokio 运行时（`Handle::current().block_on` 不再必 panic）。
+- Web 抓取：拒绝私网/回环/链路本地字面量与内嵌凭据、30 秒超时、2 MiB 体上限、重定向限 5（DNS 解析后落在私网的 TOCTOU 残余在代码注释中如实标注）。
+- 桌面：UIA 改为精确匹配优先（子串不再直接 Invoke）；未知键名报错不再默认打 'A'；绝对鼠标移动改 SetCursorPos；截图工具补 screen-capture 注解且权限层强制询问。
+- 宿主：答案未命中待决记录且非已知普通问题时拒绝转发（堵审批旁路），答后摘除记录；预热运行时仅 cwd 一致时复用且不再改写 Bound.cwd；npx 验证加 120 秒有界等待；trace/审计 limit 钳制 1..500。

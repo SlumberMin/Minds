@@ -49,8 +49,12 @@ pub fn list_traces(
         return Ok(Vec::new());
     }
     let conn = storage::open(&path).map_err(|error| format!("打开 trace 数据库失败：{error}"))?;
-    let traces = storage::list_traces(&conn, session_id.as_deref(), limit.unwrap_or(50))
-        .map_err(|error| format!("读取 trace 列表失败：{error}"))?;
+    let traces = storage::list_traces(
+        &conn,
+        session_id.as_deref(),
+        limit.unwrap_or(50).clamp(1, 500),
+    )
+    .map_err(|error| format!("读取 trace 列表失败：{error}"))?;
 
     let mut summaries = Vec::with_capacity(traces.len());
     for trace in traces {

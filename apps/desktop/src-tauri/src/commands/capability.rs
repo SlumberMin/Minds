@@ -22,6 +22,64 @@ const CONTEXT_MODE_NPM: &str = "context-mode";
 const HINDSIGHT_DOCS_URL: &str = "https://docs.hindsight.ai/installation";
 const OPENUI_NPM: &str = "@openuidev/react-lang";
 
+/// Run a command to completion with a deadline, killing it on expiry.
+///
+/// Verification shells out to `npx`, which can hang on a network fetch; an
+/// unbounded `.output()` would freeze the verify call (and its UI state)
+/// forever. Output is drained on threads so a chatty child cannot block on
+/// a full pipe while we poll.
+fn output_with_timeout(
+    command: &mut std::process::Command,
+    timeout: std::time::Duration,
+) -> Result<std::process::Output, String> {
+    use std::io::Read;
+    command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("启动子进程失败：{e}"))?;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stdout_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = stderr_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("命令超时（{} 秒）", timeout.as_secs()));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(format!("等待子进程失败：{e}"));
+            }
+        }
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: out_thread.join().unwrap_or_default(),
+        stderr: err_thread.join().unwrap_or_default(),
+    })
+}
+
 fn manifest(id: &str) -> Result<minds_capability::Manifest, String> {
     catalog::builtin()
         .into_iter()
@@ -450,10 +508,11 @@ fn which_ego_browser() -> Option<String> {
 fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), String> {
     let id = "context-mode";
     // Check if context-mode command is available via npx.
-    let installed = std::process::Command::new("npx")
-        .args(["--yes", CONTEXT_MODE_NPM, "--version"])
-        .output()
-        .map_err(|e| format!("运行 npx {CONTEXT_MODE_NPM} 失败：{e}"));
+    let installed = output_with_timeout(
+        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--version"]),
+        std::time::Duration::from_secs(120),
+    )
+    .map_err(|e| format!("运行 npx {CONTEXT_MODE_NPM} 失败：{e}"));
     record(
         reg,
         id,
@@ -467,16 +526,18 @@ fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), Strin
         },
     )?;
     // Check if it responds to --help.
-    let runtime = std::process::Command::new("npx")
-        .args(["--yes", CONTEXT_MODE_NPM, "--help"])
-        .output()
-        .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} --help 失败：{e}"));
+    let runtime = output_with_timeout(
+        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--help"]),
+        std::time::Duration::from_secs(120),
+    )
+    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} --help 失败：{e}"));
     record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
     // Check if MCP tools are listed.
-    let tools = std::process::Command::new("npx")
-        .args(["--yes", CONTEXT_MODE_NPM, "tools"])
-        .output()
-        .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} tools 失败：{e}"));
+    let tools = output_with_timeout(
+        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "tools"]),
+        std::time::Duration::from_secs(120),
+    )
+    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} tools 失败：{e}"));
     record(
         reg,
         id,
@@ -490,10 +551,11 @@ fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), Strin
         }),
     )?;
     // Live test: run doctor command.
-    let live = std::process::Command::new("npx")
-        .args(["--yes", CONTEXT_MODE_NPM, "doctor"])
-        .output()
-        .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} doctor 失败：{e}"));
+    let live = output_with_timeout(
+        &mut std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "doctor"]),
+        std::time::Duration::from_secs(120),
+    )
+    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} doctor 失败：{e}"));
     record(
         reg,
         id,

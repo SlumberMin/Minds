@@ -388,10 +388,12 @@ mod win32 {
         let elem_name = bstr_result_to_string(unsafe { element.CurrentName() });
         let elem_id = bstr_result_to_string(unsafe { element.CurrentAutomationId() });
 
-        let matches = target_name.is_some_and(|n| elem_name.contains(n))
+        // Exact name first: a substring match against the whole desktop tree
+        // can land on the wrong window/field and invoke it.
+        let exact = target_name.is_some_and(|n| !n.is_empty() && elem_name == n)
             || target_id.is_some_and(|id| elem_id == id);
 
-        if matches {
+        if exact {
             return Ok(Some(element.clone()));
         }
 

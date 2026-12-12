@@ -93,6 +93,8 @@ const PATH_KEYS: &[&str] = &[
     "target",
     "source",
     "destination",
+    "input",
+    "output",
 ];
 
 /// Every string argument under a path-like key, including inside arrays.
@@ -117,9 +119,47 @@ pub fn path_args(args: &serde_json::Value) -> Vec<String> {
 }
 
 fn normalize(path: &str) -> String {
-    path.replace('\\', "/")
-        .trim_end_matches('/')
-        .to_ascii_lowercase()
+    let replaced = path.replace('\\', "/");
+    let trimmed = replaced.trim_end_matches('/');
+    resolve_dot_segments(trimmed).to_ascii_lowercase()
+}
+
+/// Lexically resolve `.`/`..` so `C:/x/../secret` cannot dodge a prefix rule.
+fn resolve_dot_segments(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let (prefix, rest) = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        (&path[..2], &path[2..])
+    } else if path.starts_with('/') {
+        ("/", path)
+    } else {
+        ("", path)
+    };
+    let mut parts: Vec<&str> = Vec::new();
+    for segment in rest.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                if matches!(parts.last(), Some(&last) if last != "..") {
+                    parts.pop();
+                } else if prefix.is_empty() {
+                    parts.push("..");
+                }
+            }
+            other => parts.push(other),
+        }
+    }
+    let joined = parts.join("/");
+    match prefix {
+        "/" => format!("/{joined}"),
+        _ if prefix.len() == 2 => {
+            if joined.is_empty() {
+                format!("{prefix}/")
+            } else {
+                format!("{prefix}/{joined}")
+            }
+        }
+        _ => joined,
+    }
 }
 
 fn is_under(path: &str, prefix: &str) -> bool {
@@ -265,6 +305,13 @@ impl ToolPermissionManager {
 
     /// Annotation-driven decisions.
     fn check_annotations(&self, annotations: &ToolAnnotations) -> Option<PermissionDecision> {
+        // Screen capture reads whatever is on screen: always ask, even though
+        // the tool itself changes nothing (read-only must not imply silent).
+        if annotations.requires_screen_capture {
+            return Some(PermissionDecision::Ask {
+                reason: "tool captures screen content".into(),
+            });
+        }
         // Destructive tools always require confirmation
         if annotations.destructive_hint {
             return Some(PermissionDecision::Ask {

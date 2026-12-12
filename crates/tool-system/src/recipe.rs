@@ -180,11 +180,31 @@ impl RecipeContext {
 pub struct RecipeExecutor<'a> {
     registry: &'a ToolRegistry,
     executor: &'a dyn ToolExecutor,
+    gateway: Option<&'a crate::gateway::ToolGateway>,
 }
 
 impl<'a> RecipeExecutor<'a> {
     pub fn new(registry: &'a ToolRegistry, executor: &'a dyn ToolExecutor) -> Self {
-        Self { registry, executor }
+        Self {
+            registry,
+            executor,
+            gateway: None,
+        }
+    }
+
+    /// Route every step through the gateway, so schema validation, permission
+    /// checks (including approval cards) and audit all apply to recipe steps
+    /// exactly as they do to direct calls.
+    pub fn with_gateway(
+        registry: &'a ToolRegistry,
+        executor: &'a dyn ToolExecutor,
+        gateway: &'a crate::gateway::ToolGateway,
+    ) -> Self {
+        Self {
+            registry,
+            executor,
+            gateway: Some(gateway),
+        }
     }
 
     /// Execute a recipe with the given inputs.
@@ -221,9 +241,20 @@ impl<'a> RecipeExecutor<'a> {
             // Resolve arguments
             let resolved_args = recipe_ctx.resolve_value(&step.args);
 
-            // Execute tool
-            match self.executor.execute(tool, resolved_args.clone(), ctx) {
-                Ok(result) => {
+            // Execute tool (through the gateway when wired, so validation,
+            // permissions and audit apply; direct executor otherwise).
+            let executed = match self.gateway {
+                Some(gateway) => gateway
+                    .invoke(
+                        &step.tool,
+                        resolved_args.clone(),
+                        &crate::gateway::CallContext::agent(ctx.session_id.clone()),
+                    )
+                    .map(|outcome| outcome.into_result()),
+                None => self.executor.execute(tool, resolved_args.clone(), ctx),
+            };
+            match executed {
+                Ok(result) if result.is_success() => {
                     let output = serde_json::to_value(&result).unwrap_or(Value::Null);
                     recipe_ctx
                         .step_outputs
@@ -234,6 +265,30 @@ impl<'a> RecipeExecutor<'a> {
                         status: StepStatus::Success,
                         output: Some(output),
                     });
+                }
+                Ok(result) => {
+                    // A returned error result is a failed step, not a success:
+                    // record it as such (and stop unless told to continue).
+                    let detail = result
+                        .content
+                        .iter()
+                        .find_map(|c| match c {
+                            crate::result::ToolContent::Text { text } => Some(text.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| "tool returned an error".into());
+                    if step.continue_on_error {
+                        step_results.push(StepResult {
+                            step_id: step.id.clone(),
+                            status: StepStatus::Error(detail),
+                            output: None,
+                        });
+                    } else {
+                        return Err(ToolError::Executor(format!(
+                            "recipe step {} failed: {detail}",
+                            step.id
+                        )));
+                    }
                 }
                 Err(e) => {
                     if step.continue_on_error {

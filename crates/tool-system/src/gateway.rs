@@ -132,9 +132,9 @@ pub struct ToolGateway {
     /// data directory, in which case calls run unrecorded.
     audit_path: RwLock<Option<PathBuf>>,
     approver: RwLock<Option<Arc<dyn ToolApprover>>>,
-    /// Recovery decisions for failed calls (roadmap Phase 4). Only ever
-    /// re-issues calls for tools that declare themselves idempotent.
-    recovery: Arc<Mutex<RecoveryEngine>>,
+    /// Recovery policy template; a fresh engine is built per call so the
+    /// attempt budget is scoped to that call and cannot leak across calls.
+    recovery_policy: minds_recovery::RecoveryPolicy,
 }
 
 impl ToolGateway {
@@ -149,7 +149,7 @@ impl ToolGateway {
             permissions: Arc::new(RwLock::new(permissions)),
             audit_path: RwLock::new(None),
             approver: RwLock::new(None),
-            recovery: Arc::new(Mutex::new(RecoveryEngine::default())),
+            recovery_policy: minds_recovery::RecoveryPolicy::default(),
         }
     }
 
@@ -267,6 +267,7 @@ impl ToolGateway {
             .unwrap_or_else(|| Duration::from_millis(tool.execution.timeout_ms));
         let exec_ctx = ExecutionContext::new(ctx.session_id.clone()).with_timeout(timeout);
         let idempotent = tool.annotations.idempotent_hint;
+        let mut recovery_engine = RecoveryEngine::new(self.recovery_policy.clone());
         // Recovery loop (Phase 4): re-issue only when the recovery engine
         // decides Retry — a transient category, an idempotent tool, and
         // attempts left. Args are not modified; corrections escalate.
@@ -275,7 +276,7 @@ impl ToolGateway {
                 Ok(result) => {
                     let failure = failure_of_result(&result);
                     let should_retry = failure.is_some_and(|(category, message)| {
-                        self.should_retry(category, &message, idempotent)
+                        should_retry(&mut recovery_engine, category, &message, idempotent)
                     });
                     if should_retry {
                         continue;
@@ -284,7 +285,7 @@ impl ToolGateway {
                 }
                 Err(error) => {
                     let (category, message) = failure_of_error(&error);
-                    if self.should_retry(category, &message, idempotent) {
+                    if should_retry(&mut recovery_engine, category, &message, idempotent) {
                         continue;
                     }
                     return Err(error);
@@ -359,21 +360,21 @@ fn audit_status(result: &Result<GatewayOutcome, ToolError>) -> (AuditStatus, Opt
     }
 }
 
-impl ToolGateway {
-    /// Ask the recovery engine whether this failure may be re-issued.
-    /// Registration happens on every call so the attempt cap is real.
-    fn should_retry(&self, category: ErrorCategory, message: &str, idempotent: bool) -> bool {
-        let Ok(mut engine) = self.recovery.lock() else {
-            return false;
-        };
-        engine
-            .decide(&RecoveryRequest {
-                category,
-                message,
-                idempotent,
-            })
-            .should_retry()
-    }
+/// Ask the (per-call) recovery engine whether this failure may be re-issued.
+/// Registration happens on every failure so the attempt cap is real.
+fn should_retry(
+    engine: &mut RecoveryEngine,
+    category: ErrorCategory,
+    message: &str,
+    idempotent: bool,
+) -> bool {
+    engine
+        .decide(&RecoveryRequest {
+            category,
+            message,
+            idempotent,
+        })
+        .should_retry()
 }
 
 /// Classify a failed tool result, if it failed.

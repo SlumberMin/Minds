@@ -90,11 +90,13 @@ impl ScriptExecutor {
         job.assign(&child)
             .map_err(|e| ToolError::Executor(format!("failed to assign {program} to job: {e}")))?;
 
-        // Write arguments to stdin, then close it so the script sees EOF.
-        if let Some(mut stdin) = child.stdin.take() {
+        // Write arguments to stdin on a separate thread: a script that
+        // floods stdout before reading stdin would deadlock a sequential
+        // write-then-read against full pipe buffers.
+        let stdin_thread = child.stdin.take().map(|mut stdin| {
             let args_json = serde_json::to_string(args).unwrap_or_default();
-            let _ = stdin.write_all(args_json.as_bytes());
-        }
+            std::thread::spawn(move || stdin.write_all(args_json.as_bytes()))
+        });
 
         // Drain both pipes on their own threads so a chatty script cannot
         // block on a full pipe while we wait for the deadline.
@@ -123,6 +125,14 @@ impl ScriptExecutor {
                 }
             }
         };
+        if let Some(writer) = stdin_thread
+            && let Ok(Err(error)) = writer.join()
+            && status.success()
+        {
+            return Err(ToolError::Executor(format!(
+                "failed to write arguments to {program}: {error}"
+            )));
+        }
         let output = std::process::Output {
             status,
             stdout: out_reader.join().unwrap_or_default(),

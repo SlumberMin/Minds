@@ -61,6 +61,7 @@ impl<'a> ManifestLimitsExecutor<'a> {
         args: serde_json::Value,
         ctx: &ExecutionContext,
     ) -> Result<ToolResult, ToolError> {
+        validate_sandbox_compatibility(tool, &self.config).map_err(ToolError::PermissionDenied)?;
         // Check if the tool's execution policy is compatible with our sandbox
         if tool.execution.timeout_ms > 0 {
             let tool_timeout = Duration::from_millis(tool.execution.timeout_ms);

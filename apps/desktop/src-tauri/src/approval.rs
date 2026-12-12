@@ -23,9 +23,13 @@ use crate::settings::ShellSettings;
 const MAX_PER_SESSION: usize = 64;
 
 /// Every approval the host has seen and not yet forgotten, per session.
+/// Non-approval request ids are remembered separately, so an answer that
+/// matches neither store is recognizably unknown (and refused) instead of
+/// being forwarded unreviewed.
 #[derive(Clone, Default)]
 pub struct PendingApprovals {
     inner: Arc<Mutex<HashMap<String, Vec<PendingApproval>>>>,
+    others: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 impl PendingApprovals {
@@ -40,6 +44,18 @@ impl PendingApprovals {
             return;
         };
         let Some(approval) = PendingApproval::from_request(request) else {
+            // Not a tool approval: remember the id so its answer is known to
+            // be a plain forwardable question, not a lost approval.
+            let mut others = self.others.lock().expect("pending approvals lock");
+            let seen = others.entry(session_id.to_owned()).or_default();
+            if !seen.contains(&request.request_id().to_string()) {
+                seen.push(request.request_id().to_string());
+                const MAX_OTHERS: usize = 256;
+                if seen.len() > MAX_OTHERS {
+                    let overflow = seen.len() - MAX_OTHERS;
+                    seen.drain(..overflow);
+                }
+            }
             return;
         };
         let mut sessions = self.inner.lock().expect("pending approvals lock");
@@ -61,9 +77,32 @@ impl PendingApprovals {
             .cloned()
     }
 
+    /// Whether this request id is a known non-approval question.
+    pub fn is_other_request(&self, session_id: &str, request_id: &str) -> bool {
+        self.others
+            .lock()
+            .expect("pending approvals lock")
+            .get(session_id)
+            .is_some_and(|seen| seen.iter().any(|known| known == request_id))
+    }
+
+    /// Drop one answered approval so it cannot be reviewed (or snapshotted)
+    /// a second time.
+    pub fn remove(&self, session_id: &str, request_id: &str) {
+        let mut sessions = self.inner.lock().expect("pending approvals lock");
+        if let Some(entries) = sessions.get_mut(session_id) {
+            entries.retain(|approval| approval.request_id != request_id);
+        }
+    }
+
     pub fn forget_session(&self, session_id: &str) {
         let mut sessions = self.inner.lock().expect("pending approvals lock");
         sessions.remove(session_id);
+        drop(sessions);
+        self.others
+            .lock()
+            .expect("pending approvals lock")
+            .remove(session_id);
     }
 }
 

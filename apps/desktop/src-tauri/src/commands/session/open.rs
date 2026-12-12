@@ -171,7 +171,6 @@ pub fn open_session(
         }
         None => cwd,
     };
-    let bound_cwd = cwd.clone();
     let batch_session_id = session_id.clone();
     // Approvals are recorded on their way out, so the answer that comes back is
     // checked against the request the host saw rather than one the renderer
@@ -194,13 +193,9 @@ pub fn open_session(
             .map(std::path::PathBuf::from),
     );
     let sink: BatchSink = std::sync::Arc::new(move |mut batch: EventBatch| {
-        if let Some(cwd) = &bound_cwd {
-            for event in &mut batch.events {
-                if let RuntimeEvent::Bound { session } = event {
-                    session.cwd = Some(cwd.clone());
-                }
-            }
-        }
+        // The Bound event reports the cwd the runtime actually runs in; it is
+        // not rewritten to the requested one (warm reuse now requires the
+        // same cwd, and the cold path launches with it).
         let mut notices = Vec::new();
         for event in &batch.events {
             recorder.record(&batch_session_id, event);
@@ -256,9 +251,14 @@ pub fn open_session(
     // A pre-started runtime is already past its handshake. It is taken here, not
     // inside the factory, because the factory is also what restarts a crashed
     // runtime — and a restart must always build a fresh process.
+    // The warm process was launched without a cwd, so it may only serve a
+    // session that does not ask for a specific one; reusing it for a
+    // different directory would run the turn in the wrong place while the
+    // UI claimed otherwise.
     let warm: Option<Box<dyn minds_runtime::RuntimeAdapter>> =
         if matches!(runtime, RuntimeChoice::Omp)
             && workspace_id.is_none()
+            && cwd.is_none()
             && session_exists(&session_id)
             && warm.mode == mode
         {

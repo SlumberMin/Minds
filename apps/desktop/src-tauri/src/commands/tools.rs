@@ -120,7 +120,7 @@ pub fn list_tool_executions(
         .map_err(|e| format!("无法打开审计日志：{e}"))?;
 
     let filter = minds_tool_system::audit::AuditFilter {
-        limit: Some(limit.unwrap_or(100)),
+        limit: Some(limit.unwrap_or(100).clamp(1, 500)),
         ..Default::default()
     };
 
@@ -344,26 +344,35 @@ pub async fn execute_recipe(
     let recipe = Recipe::from_yaml_file(&std::path::PathBuf::from(&path))
         .map_err(|e| format!("加载配方失败：{e}"))?;
 
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
-        .0
-        .registry()
-        .lock()
-        .map_err(|e| format!("锁失败：{e}"))?;
+    // Take only the shared gateway handle under the lock; recipe execution
+    // (which may block on an approval card) runs outside every lock.
+    let gateway = {
+        let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
+        state.gateway.clone()
+    };
 
     let input_map: std::collections::HashMap<String, Value> = match inputs {
         Value::Object(map) => map.into_iter().collect(),
         _ => std::collections::HashMap::new(),
     };
 
-    let exec_ctx = ExecutionContext::new(format!("recipe-{}", recipe.id));
-    let executor = RecipeExecutor::new(&registry, state.gateway.0.executor().as_ref());
-    let result = executor
-        .execute(&recipe, input_map, &exec_ctx)
-        .map_err(|e| format!("执行配方失败：{e}"))?;
-
-    Ok(serde_json::to_value(&result).unwrap_or(Value::Null))
+    let recipe_id = recipe.id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = gateway.0.registry();
+        let registry_guard = registry.lock().map_err(|e| format!("锁失败：{e}"))?;
+        let exec_ctx = ExecutionContext::new(format!("recipe-{recipe_id}"));
+        let executor = RecipeExecutor::with_gateway(
+            &registry_guard,
+            gateway.0.executor().as_ref(),
+            &gateway.0,
+        );
+        let result = executor
+            .execute(&recipe, input_map, &exec_ctx)
+            .map_err(|e| format!("执行配方失败：{e}"))?;
+        Ok::<Value, String>(serde_json::to_value(&result).unwrap_or(Value::Null))
+    })
+    .await
+    .map_err(|e| format!("执行配方任务失败：{e}"))?
 }
 
 /// Reload tools from a directory (hot-reload support).

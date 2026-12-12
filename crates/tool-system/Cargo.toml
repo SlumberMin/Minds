@@ -26,6 +26,7 @@ minds-recovery = { path = "../recovery" }
 minds-schema-validator = { path = "../schema-validator" }
 omp-rpc = { path = "../vendor/omp-rpc" }
 serde = { workspace = true }
+tokio = { workspace = true }
 serde_json = { workspace = true }
 serde_yml = { workspace = true }
 chrono = { version = "0.4", features = ["serde"] }

@@ -143,8 +143,8 @@ mod win32 {
     use super::*;
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
-    fn parse_key(key: &str) -> VIRTUAL_KEY {
-        match key.to_lowercase().as_str() {
+    fn parse_key(key: &str) -> Option<VIRTUAL_KEY> {
+        Some(match key.to_lowercase().as_str() {
             "ctrl" | "control" => VK_CONTROL,
             "alt" => VK_MENU,
             "shift" => VK_SHIFT,
@@ -212,8 +212,8 @@ mod win32 {
             "7" => VK_7,
             "8" => VK_8,
             "9" => VK_9,
-            _ => VK_A, // default
-        }
+            _ => return None,
+        })
     }
 
     pub fn key_press_fn(args: Value, _ctx: &ExecutionContext) -> Result<ToolResult, ToolError> {
@@ -223,16 +223,28 @@ mod win32 {
             .ok_or_else(|| ToolError::ValidationFailed(vec!["missing keys".into()]))?;
 
         let keys: Vec<&str> = keys_str.split('+').collect();
+        // Validate every key before pressing any: an unknown name (e.g.
+        // "win+r" misparsed) must error, not silently type the fallback key.
+        let mut vks = Vec::with_capacity(keys.len());
+        for key in &keys {
+            match parse_key(key) {
+                Some(vk) => vks.push(vk),
+                None => {
+                    return Err(ToolError::ValidationFailed(vec![format!(
+                        "unknown key: {key}"
+                    )]));
+                }
+            }
+        }
 
         unsafe {
             // Press modifier keys
-            for key in &keys[..keys.len().saturating_sub(1)] {
-                let vk = parse_key(key);
+            for vk in &vks[..vks.len().saturating_sub(1)] {
                 keybd_event(vk.0 as u8, 0, KEYEVENTF_EXTENDEDKEY, 0);
             }
 
             // Press and release main key
-            let main_key = parse_key(keys[keys.len() - 1]);
+            let main_key = vks[vks.len() - 1];
             keybd_event(main_key.0 as u8, 0, KEYEVENTF_EXTENDEDKEY, 0);
             keybd_event(
                 main_key.0 as u8,
@@ -242,8 +254,7 @@ mod win32 {
             );
 
             // Release modifier keys in reverse order
-            for key in keys[..keys.len().saturating_sub(1)].iter().rev() {
-                let vk = parse_key(key);
+            for vk in vks[..vks.len().saturating_sub(1)].iter().rev() {
                 keybd_event(vk.0 as u8, 0, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, 0);
             }
         }
@@ -264,9 +275,11 @@ mod win32 {
             .unwrap_or(false);
 
         unsafe {
-            // Move to position if specified
+            // Move to position if specified. MOUSEEVENTF_ABSOLUTE takes
+            // normalized 0..=65535 coordinates, not pixels — passing pixels
+            // there lands clicks at scaled positions. SetCursorPos is pixels.
             if let (Some(x), Some(y)) = (x, y) {
-                mouse_event(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, x, y, 0, 0);
+                let _ = windows::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y);
             }
 
             let (down_flag, up_flag) = match button {

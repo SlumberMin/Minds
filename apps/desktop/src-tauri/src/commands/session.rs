@@ -227,6 +227,7 @@ pub fn submit_command(
         if review.intent == minds_runtime::domain::ApprovalIntent::Approve {
             crate::approval::snapshot_before_write(&app, &workspaces, &request);
         }
+        pending.remove(&session_id, answer.request_id());
     }
     // A tool approval card is the host's own (S4): its answer, reviewed above
     // like any other, wakes the waiting tool call and never reaches the runtime.
@@ -251,6 +252,18 @@ pub fn submit_command(
         app.state::<crate::memory_approval::MemoryApprovals>()
             .resolve(&store, answer);
         return Ok(());
+    }
+    // Anything still unclaimed here must be a known non-approval question.
+    // An answer to a request the host never recorded — evicted, lost, or
+    // fabricated — is refused rather than forwarded unreviewed: forwarding
+    // it could approve a tool call the host's rules would have denied.
+    if let HostCommand::AnswerUi { answer } = &command
+        && !pending.is_other_request(&session_id, answer.request_id())
+    {
+        return Err(RpcError {
+            code: "approval-denied".into(),
+            message: "未找到对应的待决请求，已拒绝转发该答复。".into(),
+        });
     }
     sessions
         .submit(&session_id, command)

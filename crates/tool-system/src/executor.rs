@@ -62,6 +62,10 @@ pub struct ExecutionContext {
     pub cancel: CancellationToken,
     /// Optional trace recorder for observability.
     pub trace_recorder: Option<Arc<Mutex<TraceRecorder>>>,
+    /// Tokio runtime handle entered on the worker thread, so native
+    /// functions that call `Handle::current().block_on(...)` work instead of
+    /// panicking on a bare std thread. `None` outside a runtime context.
+    pub runtime_handle: Option<tokio::runtime::Handle>,
 }
 
 impl ExecutionContext {
@@ -72,6 +76,7 @@ impl ExecutionContext {
             timeout: Duration::from_secs(30),
             cancel: CancellationToken::new(),
             trace_recorder: None,
+            runtime_handle: tokio::runtime::Handle::try_current().ok(),
         }
     }
 
@@ -128,6 +133,9 @@ pub enum ToolError {
 /// This is the primary executor for built-in tools.
 pub struct NativeExecutor {
     functions: HashMap<String, NativeFunction>,
+    /// Handle captured at construction (when built inside a runtime) and
+    /// entered on worker threads; per-call contexts may also carry one.
+    runtime_handle: Option<tokio::runtime::Handle>,
 }
 
 /// A registered native function.
@@ -138,7 +146,14 @@ impl NativeExecutor {
     pub fn new() -> Self {
         Self {
             functions: HashMap::new(),
+            runtime_handle: tokio::runtime::Handle::try_current().ok(),
         }
+    }
+
+    /// Set the runtime handle entered on worker threads.
+    pub fn with_runtime_handle(mut self, handle: tokio::runtime::Handle) -> Self {
+        self.runtime_handle = Some(handle);
+        self
     }
 
     /// Register a tool function by name.
@@ -212,17 +227,25 @@ impl ToolExecutor for NativeExecutor {
         // keeps running detached; its cancel token is set so well-behaved
         // functions stop, and its late result is discarded.
         let function = Arc::clone(function);
+        let worker_handle = ctx
+            .runtime_handle
+            .clone()
+            .or_else(|| self.runtime_handle.clone());
         let worker_ctx = ExecutionContext {
             session_id: ctx.session_id.clone(),
             workspace: ctx.workspace.clone(),
             timeout: ctx.timeout,
             cancel: ctx.cancel.clone(),
             trace_recorder: ctx.trace_recorder.clone(),
+            runtime_handle: worker_handle.clone(),
         };
         let (tx, rx) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name(format!("tool-{}", tool.id))
             .spawn(move || {
+                // Enter the runtime so Handle::current() works on this bare
+                // thread; without it, functions using block_on panic here.
+                let _guard = worker_handle.as_ref().map(|handle| handle.enter());
                 let _ = tx.send(function(args, &worker_ctx));
             });
         let result = match spawned {
