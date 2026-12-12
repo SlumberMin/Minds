@@ -15,8 +15,12 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod error;
 pub mod recorder;
+pub mod sanitize;
 pub mod storage;
+
+pub use error::{ErrorCategory, ErrorEvidence, RecoveryAction};
 
 pub type TraceId = String;
 pub type SpanId = String;
@@ -184,8 +188,62 @@ pub struct SpanEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpanError {
+    /// Legacy free-text kind (e.g. `"tool-error"`, `"exit-code"`). Kept for
+    /// backward compatibility with older rows and the frontend; prefer
+    /// `category` for anything new.
     pub kind: String,
     pub message: String,
+    /// Structured category (A–J). Defaults to `Unknown` when reading rows
+    /// written before classification existed.
+    #[serde(
+        default = "unknown_category",
+        skip_serializing_if = "is_unknown_category"
+    )]
+    pub category: ErrorCategory,
+    /// Recovery action taken after the failure, if any.
+    #[serde(default, skip_serializing_if = "is_none_recovery")]
+    pub recovery_action: RecoveryAction,
+}
+
+fn unknown_category() -> ErrorCategory {
+    ErrorCategory::Unknown
+}
+
+fn is_unknown_category(category: &ErrorCategory) -> bool {
+    *category == ErrorCategory::Unknown
+}
+
+fn is_none_recovery(action: &RecoveryAction) -> bool {
+    *action == RecoveryAction::None
+}
+
+impl SpanError {
+    /// Build an error from evidence, classifying the category in one step.
+    pub fn from_evidence(
+        kind: impl Into<String>,
+        message: impl Into<String>,
+        evidence: &ErrorEvidence<'_>,
+    ) -> Self {
+        Self {
+            kind: kind.into(),
+            message: message.into(),
+            category: error::classify(evidence),
+            recovery_action: RecoveryAction::None,
+        }
+    }
+
+    /// Convenience constructor for the common case where only a message and
+    /// exit code are known.
+    pub fn tool_failure(message: impl Into<String>, exit_code: Option<i32>) -> Self {
+        Self::from_evidence(
+            "tool-error",
+            message,
+            &ErrorEvidence {
+                exit_code,
+                ..Default::default()
+            },
+        )
+    }
 }
 
 /// A single recorded trace: one agent turn, one tool-using conversation, or
@@ -228,6 +286,13 @@ pub struct Span {
     pub events: Vec<SpanEvent>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<SpanError>,
+    /// Mirror of `error.category` for rows written before the migration —
+    /// `None` until a failure is classified. Kept in sync by the builders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_category: Option<ErrorCategory>,
+    /// Mirror of `error.recovery_action`, present only when recovery ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_action: Option<RecoveryAction>,
 }
 
 /// A span being built. Collects attributes incrementally and freezes into a
@@ -260,10 +325,23 @@ impl SpanBuilder {
             output,
             events: self.events,
             error: None,
+            error_category: None,
+            recovery_action: None,
         }
     }
 
     pub fn finish_with_error(self, error: SpanError) -> Span {
+        self.finish_with_error_and_recovery(error, RecoveryAction::None)
+    }
+
+    /// Finish with an error and record what recovery was attempted.
+    pub fn finish_with_error_and_recovery(
+        self,
+        mut error: SpanError,
+        recovery_action: RecoveryAction,
+    ) -> Span {
+        error.recovery_action = recovery_action;
+        let error_category = error.category;
         let finished_at = now_micros();
         Span {
             id: self.id,
@@ -278,6 +356,8 @@ impl SpanBuilder {
             output: None,
             events: self.events,
             error: Some(error),
+            error_category: Some(error_category),
+            recovery_action: Some(recovery_action),
         }
     }
 }
@@ -300,8 +380,12 @@ pub fn classify_content(value: &serde_json::Value) -> ContentSource {
     }
 }
 
-/// Build a [`SpanContent`] from a value, choosing inline or ref based on size.
-pub fn make_content(value: serde_json::Value) -> SpanContent {
+/// Build a [`SpanContent`] from a sanitized value, choosing inline or ref by size.
+///
+/// Every recorded payload passes through here, so this is the single
+/// chokepoint that keeps credentials out of the trace database.
+pub fn make_content(mut value: serde_json::Value) -> SpanContent {
+    sanitize::sanitize_value(&mut value);
     let source = classify_content(&value);
     SpanContent { source, value }
 }
@@ -387,6 +471,8 @@ mod tests {
         let span = builder.finish_with_error(SpanError {
             kind: "exit-code".into(),
             message: "exited with 1".into(),
+            category: ErrorCategory::ExecutionFailure,
+            recovery_action: RecoveryAction::None,
         });
         assert_eq!(span.status, SpanStatus::Error);
         assert!(span.error.is_some());

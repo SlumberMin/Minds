@@ -24,6 +24,8 @@ export interface SpanData {
 	output: SpanContent | null;
 	events: SpanEvent[];
 	error: SpanError | null;
+	errorCategory: ErrorCategory | null;
+	recoveryAction: RecoveryAction | null;
 }
 
 export type SpanKind =
@@ -56,9 +58,33 @@ export interface SpanEvent {
 	attributes?: Record<string, unknown>;
 }
 
+export type ErrorCategory =
+	| "invalid-arguments"
+	| "tool-not-found"
+	| "permission-denied"
+	| "timeout"
+	| "cancelled"
+	| "execution-failure"
+	| "dependency-unavailable"
+	| "provider-failure"
+	| "environment-missing"
+	| "unknown";
+
+export type RecoveryAction =
+	| "none"
+	| "retry"
+	| "corrected-arguments"
+	| "repaired-environment"
+	| "approved-after-denial"
+	| "escalated-to-user";
+
 export interface SpanError {
 	kind: string;
 	message: string;
+	/** Structured category (A-J); absent on rows written before Phase 1. */
+	category?: ErrorCategory;
+	/** Recovery attempted after the failure, when recorded. */
+	recoveryAction?: RecoveryAction;
 }
 
 export interface TraceDetail {

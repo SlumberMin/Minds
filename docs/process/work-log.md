@@ -3087,3 +3087,11 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 门禁：新增 `scripts/check-clip.mjs`（五条规则）并接入 `bun run check`，对合成违规样本验证过检出能力；规则同步写入 `docs/design/README.md` §5、§6。
 - 审计未改：单强调色、Button 六态、Switch/Checkbox/Radio 三分均已合规；加载态延迟未做（现行骨架屏无子秒闪烁问题）。
 - 门禁：`bun run check:all` 全绿。
+
+## 2026-12-12：智能基础设施 Phase 1（可观测性补强）
+
+- `minds-agent-trace` 新增 `error.rs`（A–J 错误分类 + 恢复动作 + 证据分类纯函数）与 `sanitize.rs`（字段名与文本模式双层脱敏）；`SpanError`/`Span` 增加分类与恢复字段，SQLite v1→v2 迁移。
+- 接入：宿主 trace_observer 与 tool-system executor 把错误证据喂给分类器；旧行读取时分类降级 Unknown、载荷再脱敏一次。
+- 前端：bridge 类型镜像；Span 详情面板展示分类（A 参数无效…J 未知）与恢复动作。
+- 过程发现：赋值类脱敏若整段替换会吞掉后续正文，改为逐对扫描、只掩码到空白为止；`RecoveryAction::from_str` 与标准 `FromStr` 命名冲突，改名为 `from_storage_str`。
+- 门禁：`bun run check:all` 全绿。

@@ -5,8 +5,9 @@
 use std::collections::HashMap;
 
 use crate::{
-    GenerationAttrs, Span, SpanBuilder, SpanError, SpanId, SpanKind, SpanStatus, ToolAttrs, Trace,
-    TraceId, TraceStatus, make_content, now_micros,
+    ErrorCategory, ErrorEvidence, GenerationAttrs, RecoveryAction, Span, SpanBuilder, SpanError,
+    SpanId, SpanKind, SpanStatus, ToolAttrs, Trace, TraceId, TraceStatus, make_content, now_micros,
+    sanitize::sanitize_text,
 };
 
 /// Accumulates spans for the current trace. One recorder per session.
@@ -173,6 +174,25 @@ impl TraceRecorder {
         is_error: bool,
         output: Option<&serde_json::Value>,
     ) {
+        self.finish_tool_span_with_evidence(call_id, exit_code, is_error, output, None, None);
+    }
+
+    /// Finish a tool span, classifying the failure from whatever evidence the
+    /// caller observed (error text, machine code, exit code).
+    ///
+    /// `message` and `code` come from the runtime/tool result and are run
+    /// through the sanitizer before they are stored — error text is exactly
+    /// where a command line with a token tends to end up.
+    #[allow(clippy::too_many_arguments)]
+    pub fn finish_tool_span_with_evidence(
+        &mut self,
+        call_id: &str,
+        exit_code: Option<i32>,
+        is_error: bool,
+        output: Option<&serde_json::Value>,
+        message: Option<&str>,
+        code: Option<&str>,
+    ) {
         let key = format!("call:{call_id}");
         if let Some(mut builder) = self.active_spans.remove(&key) {
             if let SpanKind::Tool(ref mut attrs) = builder.kind {
@@ -186,10 +206,20 @@ impl TraceRecorder {
             };
             let span_output = output.map(|v| make_content(v.clone()));
             let span = if is_error {
-                builder.finish_with_error(SpanError {
-                    kind: "tool-error".into(),
-                    message: "工具执行失败".into(),
-                })
+                let clean_message = message
+                    .map(sanitize_text)
+                    .unwrap_or_else(|| "工具执行失败".to_owned());
+                let error = SpanError::from_evidence(
+                    "tool-error",
+                    clean_message,
+                    &ErrorEvidence {
+                        message,
+                        code,
+                        exit_code,
+                        recoverable: None,
+                    },
+                );
+                builder.finish_with_error(error)
             } else {
                 builder.finish(status, span_output)
             };
@@ -209,6 +239,8 @@ impl TraceRecorder {
                 self.spans.push(builder.finish_with_error(SpanError {
                     kind: "trace-ended".into(),
                     message: "trace finished while span was still active".into(),
+                    category: ErrorCategory::ExecutionFailure,
+                    recovery_action: RecoveryAction::None,
                 }));
             }
         }
@@ -227,6 +259,8 @@ impl TraceRecorder {
                 self.spans.push(builder.finish_with_error(SpanError {
                     kind: "trace-ended".into(),
                     message: "trace finished while span was still active".into(),
+                    category: ErrorCategory::ExecutionFailure,
+                    recovery_action: RecoveryAction::None,
                 }));
             }
         }

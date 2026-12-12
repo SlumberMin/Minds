@@ -12,8 +12,8 @@
 use rusqlite::{Connection, params};
 
 use crate::{
-    ContentSource, Span, SpanContent, SpanError, SpanEvent, SpanKind, SpanStatus, Trace,
-    TraceStatus,
+    ContentSource, ErrorCategory, RecoveryAction, Span, SpanContent, SpanError, SpanEvent,
+    SpanKind, SpanStatus, Trace, TraceStatus, sanitize::sanitize_value,
 };
 
 /// Errors from the storage layer.
@@ -41,7 +41,7 @@ impl From<rusqlite::Error> for StorageError {
 }
 
 /// The current schema version. Bumped when a migration is added.
-const _SCHEMA_VERSION: i64 = 1;
+const _SCHEMA_VERSION: i64 = 2;
 
 /// Open (or create) the trace database at the given path and ensure the schema
 /// is up to date.
@@ -112,6 +112,18 @@ fn migrate(conn: &Connection) -> Result<(), StorageError> {
             );
 
             INSERT INTO schema_version (version) VALUES (1);",
+        )?;
+    }
+
+    if current < 2 {
+        // v2 (roadmap Phase 1): structured error category (A-J) and the
+        // recovery action taken after the failure. Existing rows keep their
+        // free-text kind/message; category degrades to Unknown on read.
+        conn.execute_batch(
+            "ALTER TABLE spans ADD COLUMN error_category TEXT;
+             ALTER TABLE spans ADD COLUMN recovery_action TEXT;
+             CREATE INDEX IF NOT EXISTS idx_spans_error_category ON spans(error_category);
+             INSERT INTO schema_version (version) VALUES (2);",
         )?;
     }
 
@@ -196,16 +208,24 @@ pub fn insert_span(conn: &Connection, span: &Span) -> Result<(), StorageError> {
         _ => None,
     };
 
-    let (error_kind, error_message) = span
+    let (error_kind, error_message, error_category, recovery_action) = span
         .error
         .as_ref()
-        .map(|e| (Some(e.kind.as_str()), Some(e.message.as_str())))
-        .unwrap_or((None, None));
+        .map(|e| {
+            (
+                Some(e.kind.as_str()),
+                Some(e.message.as_str()),
+                Some(e.category.code()),
+                Some(e.recovery_action.as_str()),
+            )
+        })
+        .unwrap_or((None, None, None, None));
 
     conn.execute(
         "INSERT INTO spans (id, trace_id, parent_id, kind, name, status, started_at, finished_at,
-         input, output, attributes, events, error_kind, error_message)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+         input, output, attributes, events, error_kind, error_message, error_category,
+         recovery_action)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             span.id,
             span.trace_id,
@@ -221,6 +241,8 @@ pub fn insert_span(conn: &Connection, span: &Span) -> Result<(), StorageError> {
             events,
             error_kind,
             error_message,
+            error_category,
+            recovery_action,
         ],
     )?;
     Ok(())
@@ -345,7 +367,8 @@ pub fn count_spans(conn: &Connection, trace_id: &str) -> Result<i64, StorageErro
 pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, StorageError> {
     let mut stmt = conn.prepare(
         "SELECT id, trace_id, parent_id, kind, name, status, started_at, finished_at,
-         input, output, attributes, events, error_kind, error_message
+         input, output, attributes, events, error_kind, error_message, error_category,
+         recovery_action
          FROM spans WHERE trace_id = ?1 ORDER BY started_at",
     )?;
     let rows = stmt.query_map(params![trace_id], |row| {
@@ -364,6 +387,8 @@ pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, Storag
             row.get::<_, String>(11)?,
             row.get::<_, Option<String>>(12)?,
             row.get::<_, Option<String>>(13)?,
+            row.get::<_, Option<String>>(14)?,
+            row.get::<_, Option<String>>(15)?,
         ))
     })?;
 
@@ -384,6 +409,8 @@ pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, Storag
             events_str,
             error_kind,
             error_message,
+            error_category_code,
+            recovery_action_str,
         ) = row?;
 
         let kind: SpanKind = serde_json::from_str(&attributes_str)
@@ -392,17 +419,43 @@ pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, Storag
             serde_json::from_str(&events_str).map_err(|e| StorageError::Serde(e.to_string()))?;
         let status = parse_span_status(&status_str);
 
-        let input = input_raw.map(|raw| SpanContent {
+        // Rows written before sanitization existed must not leak either, so
+        // payloads are sanitized again on the way out.
+        let mut input_value: serde_json::Value = input_raw
+            .as_deref()
+            .map(|raw| serde_json::from_str(raw).unwrap_or(serde_json::Value::Null))
+            .unwrap_or(serde_json::Value::Null);
+        let mut output_value: serde_json::Value = output_raw
+            .as_deref()
+            .map(|raw| serde_json::from_str(raw).unwrap_or(serde_json::Value::Null))
+            .unwrap_or(serde_json::Value::Null);
+        sanitize_value(&mut input_value);
+        sanitize_value(&mut output_value);
+        let input = input_raw.map(|_| SpanContent {
             source: ContentSource::Inline,
-            value: serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null),
+            value: input_value,
         });
-        let output = output_raw.map(|raw| SpanContent {
+        let output = output_raw.map(|_| SpanContent {
             source: ContentSource::Inline,
-            value: serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null),
+            value: output_value,
         });
 
+        let category = error_category_code
+            .as_deref()
+            .map(ErrorCategory::from_code)
+            .unwrap_or(ErrorCategory::Unknown);
+        let recovery = recovery_action_str
+            .as_deref()
+            .map(RecoveryAction::from_storage_str)
+            .unwrap_or(RecoveryAction::None);
+
         let error = match (error_kind, error_message) {
-            (Some(kind), Some(message)) => Some(SpanError { kind, message }),
+            (Some(kind), Some(message)) => Some(SpanError {
+                kind,
+                message,
+                category,
+                recovery_action: recovery,
+            }),
             _ => None,
         };
 
@@ -418,6 +471,8 @@ pub fn load_spans(conn: &Connection, trace_id: &str) -> Result<Vec<Span>, Storag
             input,
             output,
             events,
+            error_category: error.as_ref().map(|e| e.category),
+            recovery_action: error.as_ref().map(|e| e.recovery_action),
             error,
         });
     }
@@ -489,6 +544,8 @@ mod tests {
             output: Some(make_content(serde_json::json!({"text": "world"}))),
             events: vec![],
             error: None,
+            error_category: None,
+            recovery_action: None,
         }
     }
 
@@ -594,7 +651,11 @@ mod tests {
             error: Some(SpanError {
                 kind: "exit-code".into(),
                 message: "exited with 1".into(),
+                category: ErrorCategory::ExecutionFailure,
+                recovery_action: RecoveryAction::None,
             }),
+            error_category: Some(ErrorCategory::ExecutionFailure),
+            recovery_action: Some(RecoveryAction::None),
         };
         insert_span(&conn, &span).expect("inserts");
 

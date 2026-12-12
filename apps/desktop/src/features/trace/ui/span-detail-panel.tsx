@@ -2,11 +2,41 @@
  * Span detail panel: shows full information about a selected span.
  */
 
-import type { SpanData, SpanKind } from "../../../bridge/trace";
+import type { ErrorCategory, RecoveryAction, SpanData, SpanKind } from "../../../bridge/trace";
 import "./span-detail.css";
 
 function kindLabel(kind: SpanKind): string {
 	return kind.kind;
+}
+
+const CATEGORY_LABELS: Record<ErrorCategory, string> = {
+	"invalid-arguments": "A 参数无效",
+	"tool-not-found": "B 工具不存在",
+	"permission-denied": "C 权限拒绝",
+	timeout: "D 超时",
+	cancelled: "E 已取消",
+	"execution-failure": "F 执行失败",
+	"dependency-unavailable": "G 依赖不可用",
+	"provider-failure": "H 模型服务失败",
+	"environment-missing": "I 环境缺失",
+	unknown: "J 未知",
+};
+
+function categoryLabel(category: ErrorCategory): string {
+	return CATEGORY_LABELS[category];
+}
+
+const RECOVERY_LABELS: Record<RecoveryAction, string> = {
+	none: "无",
+	retry: "自动重试",
+	"corrected-arguments": "修正参数后重试",
+	"repaired-environment": "修复环境后重试",
+	"approved-after-denial": "批准后执行",
+	"escalated-to-user": "已转交用户",
+};
+
+function recoveryLabel(action: RecoveryAction): string {
+	return RECOVERY_LABELS[action];
 }
 
 function formatDurationUs(startUs: number, endUs: number | null): string {
@@ -85,6 +115,18 @@ export function SpanDetailPanel({ span }: { span: SpanData }) {
 						<span className="span-detail__label">Message</span>
 						<span className="span-detail__value">{span.error.message}</span>
 					</div>
+					{span.error.category && (
+						<div className="span-detail__row">
+							<span className="span-detail__label">分类</span>
+							<span className="span-detail__value">{categoryLabel(span.error.category)}</span>
+						</div>
+					)}
+					{span.error.recoveryAction && span.error.recoveryAction !== "none" && (
+						<div className="span-detail__row">
+							<span className="span-detail__label">恢复</span>
+							<span className="span-detail__value">{recoveryLabel(span.error.recoveryAction)}</span>
+						</div>
+					)}
 				</div>
 			)}
 

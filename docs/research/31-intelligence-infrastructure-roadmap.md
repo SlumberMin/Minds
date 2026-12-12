@@ -1,6 +1,6 @@
 # Intelligence Infrastructure 路线图
 
-**状态：** 设计方案 · 待实施  
+**状态：** Phase 1 已实施（2026-12-12）；Phase 2 进行中  
 **日期：** 2026-12-12  
 **来源：** 用户提供的 Intelligence Infrastructure 规格文档
 
@@ -148,3 +148,13 @@
 | **合计** | **16-23 天** |
 
 建议按 Phase 顺序逐步推进，每个 Phase 完成后提交推送再进入下一个。
+
+## 七、Phase 1 实施记录（2026-12-12）
+
+- 新增 `crates/agent-trace/src/error.rs`：`ErrorCategory`（A–J 十类，字母码存库、中文标签供界面）、`RecoveryAction`（无/重试/修正参数/修环境/批准后执行/转交用户）、`ErrorEvidence` + `classify()` 纯函数。分类只认明确证据（错误文本子串、机器码、退出码），认不出落 `Unknown`，不臆测。
+- `SpanError` 新增 `category` 与 `recovery_action`（旧 `kind` 文本字段保留兼容）；`Span` 同步镜像两字段供直查。
+- 新增 `crates/agent-trace/src/sanitize.rs`：按字段名（api_key/token/secret/password/authorization/cookie…）整值替换 + 文本内 Bearer、`name=value` 赋值与已知令牌前缀（sk-/ghp_/github_pat_/xoxb-/AKIA）掩码。`make_content` 为唯一入口统一脱敏；`load_spans` 出库时再脱敏一次（旧行不外泄）。
+- SQLite v1→v2：`spans` 增加 `error_category`、`recovery_action` 两列与分类索引，旧库自动迁移。
+- 接入：宿主 `trace_observer` 把运行时错误文本与退出码作为证据；工具执行器把 `ToolError` 变体映射为证据（code + message）记录。
+- 前端：`bridge/trace.ts` 镜像新类型；Span 详情面板在错误区展示「分类 A–J」与「恢复动作」（无值不渲染）。
+- 未做：Intent/Discovery/Selection 阶段 span（属生命周期扩展，留待 Phase 5 仪表盘时一并设计）；恢复引擎本身（Phase 4）——本阶段仅记录恢复动作字段，写入方将来由恢复引擎填充。

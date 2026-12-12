@@ -246,17 +246,17 @@ impl ToolExecutor for NativeExecutor {
                 record_trace(&ctx.trace_recorder, &call_id, false);
                 Ok(r)
             }
-            Err(ToolError::Cancelled) => {
+            Err(ref e @ ToolError::Cancelled) => {
                 let duration = start.elapsed().as_millis() as u64;
-                record_trace(&ctx.trace_recorder, &call_id, true);
+                record_trace_error(&ctx.trace_recorder, &call_id, e);
                 Ok(ToolResult::cancelled(duration))
             }
-            Err(ToolError::TimedOut(ms)) => {
-                record_trace(&ctx.trace_recorder, &call_id, true);
+            Err(ref e @ ToolError::TimedOut(ms)) => {
+                record_trace_error(&ctx.trace_recorder, &call_id, e);
                 Ok(ToolResult::timed_out(ms))
             }
             Err(ref e) => {
-                record_trace(&ctx.trace_recorder, &call_id, true);
+                record_trace_error(&ctx.trace_recorder, &call_id, e);
                 Err(e.clone())
             }
         }
@@ -273,6 +273,33 @@ fn record_trace(recorder: &Option<Arc<Mutex<TraceRecorder>>>, call_id: &str, is_
         && let Ok(mut rec) = recorder.lock()
     {
         rec.finish_tool_span(call_id, None, is_error, None);
+    }
+}
+
+/// Record a failed native tool call with its error text as classification
+/// evidence, so the trace carries a structured category instead of a guess.
+fn record_trace_error(
+    recorder: &Option<Arc<Mutex<TraceRecorder>>>,
+    call_id: &str,
+    error: &ToolError,
+) {
+    if let Some(recorder) = recorder
+        && let Ok(mut rec) = recorder.lock()
+    {
+        let (message, code) = match error {
+            ToolError::NotFound(_) => ("tool not found".to_owned(), Some("tool-not-found")),
+            ToolError::ValidationFailed(_) => (
+                "schema validation failed".to_owned(),
+                Some("invalid-argument"),
+            ),
+            ToolError::PermissionDenied(_) => {
+                ("permission denied".to_owned(), Some("permission-denied"))
+            }
+            ToolError::TimedOut(_) => ("execution timed out".to_owned(), Some("timeout")),
+            ToolError::Cancelled => ("execution cancelled".to_owned(), Some("cancelled")),
+            ToolError::Executor(detail) => (detail.clone(), None),
+        };
+        rec.finish_tool_span_with_evidence(call_id, None, true, None, Some(&message), code);
     }
 }
 

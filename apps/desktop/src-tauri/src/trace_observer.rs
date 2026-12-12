@@ -75,11 +75,13 @@ impl TraceObserver {
                             .output
                             .as_ref()
                             .map(|text| serde_json::Value::String(text.clone()));
-                        inner.recorder.finish_tool_span(
+                        inner.recorder.finish_tool_span_with_evidence(
                             &tool_event.call_id,
                             tool_event.exit_code,
                             is_error,
                             output.as_ref(),
+                            tool_event.error.as_deref(),
+                            None,
                         );
                     }
                     ToolCallPhase::Updated => {}
