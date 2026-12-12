@@ -84,7 +84,7 @@ impl TraceObserver {
                             None,
                         );
                     }
-                    ToolCallPhase::Updated => {}
+                    ToolCallPhase::Updated | ToolCallPhase::RequiresAction => {}
                 }
             }
             RuntimeEvent::TurnYielded { status, .. } => {

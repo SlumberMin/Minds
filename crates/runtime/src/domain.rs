@@ -102,6 +102,10 @@ pub struct MessagePatch {
 pub enum ToolCallPhase {
     Started,
     Updated,
+    /// The call is paused awaiting the user's approval (or other input)
+    /// before it may proceed. Serialized kebab-case to match the contract.
+    #[serde(rename = "requires-action")]
+    RequiresAction,
     Finished,
 }
 

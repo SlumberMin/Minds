@@ -14,7 +14,7 @@ import type {
 	UiRequest,
 	UiRequestId,
 } from "@minds/runtime-contract";
-import { type ToolCallEntry, updateToolCall } from "./tool-call-state";
+import { bindApprovalRequest, type ToolCallEntry, updateToolCall } from "./tool-call-state";
 import { addUsage, NO_USAGE, type TurnUsage, turnUsageOf, type UsageTotals } from "./usage-state";
 
 export type ConversationPhase =
@@ -309,7 +309,8 @@ export function reduceConversation(
 				nextSeq: known ? state.nextSeq : state.nextSeq + 1,
 			};
 		}
-		case "ui-requested":
+		case "ui-requested": {
+			const bound = event.request.kind === "approval" ? event.request.callId : null;
 			return {
 				...state,
 				phase: "awaiting-input",
@@ -319,7 +320,12 @@ export function reduceConversation(
 					),
 					event.request,
 				],
+				toolCalls:
+					bound === null
+						? state.toolCalls
+						: bindApprovalRequest(state.toolCalls, bound, event.request.requestId),
 			};
+		}
 		case "turn-yielded":
 			return {
 				...state,

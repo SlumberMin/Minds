@@ -115,8 +115,9 @@ export function updateToolCall(
 		error: event.error === undefined ? existing.error : event.error,
 		startedAt: existing.startedAt ?? (event.phase === "started" ? stamp : null),
 		finishedAt: event.phase === "finished" ? stamp : existing.finishedAt,
-		pendingRequestId:
-			event.phase === "requires-action" ? existing.pendingRequestId : existing.pendingRequestId,
+		// Set by the ui-requested reducer arm when an approval binds to this
+		// call; cleared once the call finishes either way.
+		pendingRequestId: event.phase === "finished" ? null : existing.pendingRequestId,
 		retryCount: existing.retryCount,
 		lastActivityAt: stamp ?? existing.lastActivityAt,
 	};
@@ -127,6 +128,20 @@ export function updateToolCall(
 		return next;
 	}
 	return [...toolCalls, updated];
+}
+
+/**
+ * Link an approval request onto its tool call entry, so the row can show the
+ * waiting state and point at the card. No-op when nothing matches.
+ */
+export function bindApprovalRequest(
+	toolCalls: readonly ToolCallEntry[],
+	callId: string,
+	requestId: string,
+): ToolCallEntry[] {
+	return toolCalls.map((call) =>
+		call.id === callId ? { ...call, pendingRequestId: requestId } : call,
+	);
 }
 
 /** Default timeout for tool calls: 5 minutes. */

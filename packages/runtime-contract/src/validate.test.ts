@@ -68,6 +68,18 @@ describe("parseRuntimeEvent", () => {
 		}
 	});
 
+	it("accepts a requires-action tool-call phase (approval pending)", () => {
+		const event = parseRuntimeEvent({
+			type: "tool-call",
+			event: { callId: "c1", phase: "requires-action", tool: "shell" },
+		});
+		if (event.type === "tool-call") {
+			expect(event.event.phase).toBe("requires-action");
+		} else {
+			throw new Error("expected tool-call event");
+		}
+	});
+
 	it("rejects an approval request without a tool name", () => {
 		expect(() =>
 			parseRuntimeEvent({

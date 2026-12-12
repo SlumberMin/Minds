@@ -88,14 +88,44 @@ impl Translator {
     }
 
     /// Classify a `select` request, promoting it to an approval when it matches.
+    ///
+    /// When the approval binds to a known call, the tool is first reported as
+    /// `RequiresAction` so the UI can show it as waiting (not running) while
+    /// the card is pending; the request itself follows as `UiRequested`.
+    /// Unbound approvals (partial confidence) emit no phase event — there is
+    /// no call to attach the wait to.
     pub fn select(&self, frame: &SelectFrame) -> Translated {
         // Both lists: OMP starts the tool before asking for approval.
-        let classified = approval::classify_select(frame, &self.pending_calls());
-        Translated {
-            events: vec![RuntimeEvent::UiRequested {
-                request: classified.request,
-            }],
+        let pending = self.pending_calls();
+        let classified = approval::classify_select(frame, &pending);
+        let mut events = Vec::new();
+        if let Some(bound) = classified
+            .approval
+            .as_ref()
+            .and_then(|evidence| evidence.call_id.clone())
+            .and_then(|call_id| {
+                pending
+                    .iter()
+                    .find(|call| call.call_id == call_id)
+                    .map(|call| (call_id, call.tool.clone()))
+            })
+        {
+            events.push(RuntimeEvent::ToolCall {
+                event: ToolCallEvent {
+                    call_id: bound.0,
+                    phase: ToolCallPhase::RequiresAction,
+                    tool: bound.1,
+                    input: None,
+                    output: None,
+                    exit_code: None,
+                    error: None,
+                },
+            });
         }
+        events.push(RuntimeEvent::UiRequested {
+            request: classified.request,
+        });
+        Translated { events }
     }
 
     /// Any other UI request, forwarded with its structured shape preserved.
@@ -449,7 +479,8 @@ mod tests {
             Some(json!({ "file_path": "/repo/a.rs" })),
         );
         let translated = translator.select(&select_frame("Allow tool: edit"));
-        let RuntimeEvent::UiRequested { request } = &translated.events[0] else {
+        assert_eq!(phase(&translated), Some(ToolCallPhase::RequiresAction));
+        let RuntimeEvent::UiRequested { request } = &translated.events[1] else {
             panic!("expected ui request");
         };
         let UiRequest::Approval {
@@ -480,6 +511,8 @@ mod tests {
         translator.tool_started("call-1", "write", None);
 
         let translated = translator.select(&select_frame("Allow tool: write"));
+        // The bound call is reported as waiting first, then the request.
+        assert_eq!(phase(&translated), Some(ToolCallPhase::RequiresAction));
         let RuntimeEvent::UiRequested {
             request:
                 UiRequest::Approval {
@@ -487,7 +520,7 @@ mod tests {
                     call_id,
                     ..
                 },
-        } = &translated.events[0]
+        } = &translated.events[1]
         else {
             panic!("expected approval");
         };

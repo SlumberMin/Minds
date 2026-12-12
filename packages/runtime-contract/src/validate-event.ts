@@ -28,7 +28,7 @@ import {
 import { parseSessionRef } from "./validate-runtime";
 
 const MESSAGE_ROLES = ["user", "assistant", "system"] as const;
-const TOOL_PHASES = ["started", "updated", "finished"] as const;
+const TOOL_PHASES = ["started", "updated", "requires-action", "finished"] as const;
 const TURN_STATUSES = ["completed", "aborted", "failed"] as const;
 const STOP_REASONS = ["shutdown", "crashed", "restarted"] as const;
 const NOTICE_LEVELS = ["info", "warning", "error"] as const;

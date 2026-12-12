@@ -3127,3 +3127,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - `eval` 新增 metrics（按种类通过率与耗时分位）与 experiment（Wilson 区间 + 两比例 z 检验，样本不足标注仅供参考）；运行器输出分种类摘要，新增 `--compare` 双文件对比模式，合成文件冒烟通过。
 - 31 号路线图六个 Phase 全部落地。遗留如实保留：eval 运行器接 OMP RPC 仍为既有 TODO；恢复引擎不自动改参数/修环境；缓存真实命中以 usage 计数为准。
 - 门禁：`bun run check:all` 全绿。
+
+## 2026-12-12：修复 requires-action 阶段链断裂
+
+- 根因：翻译层早已跟踪等待审批的调用（`awaiting_approval`），前端也备好 waiting 状态，但 Rust 域枚举缺 `RequiresAction` 变体、校验器名单缺该值，事件永远无法到达前端。
+- 修复：Rust 域补变体（serde `requires-action`）；翻译层 select 绑定到已知调用时先发该阶段事件再发 UiRequested（未绑定不发）；校验器接受该阶段；trace_observer 补穷尽分支；前端状态机以 bindApprovalRequest 绑定请求并在 finished 时清除（替换原死三元）。
+- 测试：翻译层两处用例更新为「阶段事件在前」，校验器新增接受用例；`bun run check:all` 全绿。
