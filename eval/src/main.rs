@@ -11,6 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
+mod experiment;
+mod metrics;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -38,16 +41,22 @@ enum Judge {
     DiffExcludes { path: String },
 }
 
-#[derive(Debug, Clone, Serialize)]
-struct TaskResult {
-    task_id: String,
-    passed: bool,
-    duration_ms: u64,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskResult {
+    pub task_id: String,
+    #[serde(default)]
+    pub kind: String,
+    pub passed: bool,
+    pub duration_ms: u64,
     error: Option<String>,
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--compare") {
+        run_compare(&args);
+        return;
+    }
     let tasks_dir = PathBuf::from("eval/tasks");
     let mut tasks: Vec<Task> = Vec::new();
     let mut limit: Option<usize> = None;
@@ -106,6 +115,7 @@ fn main() {
                 passed += 1;
                 results.push(TaskResult {
                     task_id: task.id.clone(),
+                    kind: task.kind.clone(),
                     passed: true,
                     duration_ms: start.elapsed().as_millis() as u64,
                     error: None,
@@ -115,6 +125,7 @@ fn main() {
                 println!("✗");
                 results.push(TaskResult {
                     task_id: task.id.clone(),
+                    kind: task.kind.clone(),
                     passed: false,
                     duration_ms: start.elapsed().as_millis() as u64,
                     error: Some("judge failed".into()),
@@ -124,6 +135,7 @@ fn main() {
                 println!("✗ {e}");
                 results.push(TaskResult {
                     task_id: task.id.clone(),
+                    kind: task.kind.clone(),
                     passed: false,
                     duration_ms: start.elapsed().as_millis() as u64,
                     error: Some(e),
@@ -133,6 +145,11 @@ fn main() {
     }
 
     println!("\n{}/{} passed", passed, tasks.len());
+    let stats = metrics::summarize(&results);
+    println!("overall: {}", metrics::format_summary(&stats));
+    for (kind, kind_stats) in metrics::by_kind(&results) {
+        println!("  {kind}: {}", metrics::format_summary(&kind_stats));
+    }
 
     // Write results to eval/results.json
     let results_path = PathBuf::from("eval/results.json");
@@ -144,7 +161,8 @@ fn main() {
 
 fn run_task(task: &Task) -> Result<bool, String> {
     // Create a temp directory for this task.
-    let temp_dir = std::env::temp_dir().join(format!("minds-eval-{}-{}", task.id, std::process::id()));
+    let temp_dir =
+        std::env::temp_dir().join(format!("minds-eval-{}-{}", task.id, std::process::id()));
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
 
@@ -199,4 +217,47 @@ fn judge_task(task: &Task, work_dir: &Path) -> Result<bool, String> {
             Ok(full_path.exists())
         }
     }
+}
+
+/// `--compare BASELINE.json CANDIDATE.json`: A/B comparison over two stored
+/// result files (each a JSON array of task results as written by a run).
+fn run_compare(args: &[String]) {
+    let position = args.iter().position(|a| a == "--compare").expect("flag");
+    let (Some(base_path), Some(cand_path)) = (args.get(position + 1), args.get(position + 2))
+    else {
+        eprintln!("usage: eval-runner --compare BASELINE.json CANDIDATE.json");
+        std::process::exit(2);
+    };
+    let load = |path: &str| -> Vec<TaskResult> {
+        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse {path}: {e}"))
+    };
+    let baseline = load(base_path);
+    let candidate = load(cand_path);
+    let base_outcomes: Vec<bool> = baseline.iter().map(|r| r.passed).collect();
+    let cand_outcomes: Vec<bool> = candidate.iter().map(|r| r.passed).collect();
+    let report = experiment::compare(&base_outcomes, &cand_outcomes);
+    println!(
+        "baseline: {}/{} passed ({:.1}%), Wilson [{:.3}, {:.3}]",
+        report.baseline.passed,
+        report.baseline.n,
+        report.baseline.rate * 100.0,
+        report.baseline.wilson_low,
+        report.baseline.wilson_high,
+    );
+    println!(
+        "candidate: {}/{} passed ({:.1}%), Wilson [{:.3}, {:.3}]",
+        report.candidate.passed,
+        report.candidate.n,
+        report.candidate.rate * 100.0,
+        report.candidate.wilson_low,
+        report.candidate.wilson_high,
+    );
+    println!(
+        "delta: {:+.1}pp, z={:.2}, p={:.3}",
+        report.delta * 100.0,
+        report.z,
+        report.p_value,
+    );
+    println!("verdict: {}", report.verdict);
 }

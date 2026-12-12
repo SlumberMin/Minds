@@ -3121,3 +3121,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 宿主聚合 `reliability_summary` + `trace_reliability` 命令；前端追踪视图新增可靠性模式（概览/工具可靠性/错误分类/上下文与缓存），空数据库回全零不报错。
 - 浏览器实测（dev:web）：切换条与空状态渲染正常；有数据视图需桌面宿主，未在 Web 模式验证。
 - 门禁：`bun run check:all` 全绿。
+
+## 2026-12-12：智能基础设施 Phase 6（Benchmark & Optimization）
+
+- `eval` 新增 metrics（按种类通过率与耗时分位）与 experiment（Wilson 区间 + 两比例 z 检验，样本不足标注仅供参考）；运行器输出分种类摘要，新增 `--compare` 双文件对比模式，合成文件冒烟通过。
+- 31 号路线图六个 Phase 全部落地。遗留如实保留：eval 运行器接 OMP RPC 仍为既有 TODO；恢复引擎不自动改参数/修环境；缓存真实命中以 usage 计数为准。
+- 门禁：`bun run check:all` 全绿。
