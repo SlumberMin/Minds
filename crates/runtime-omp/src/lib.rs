@@ -988,6 +988,50 @@ fn translate_agent_event(
                         )
                         .events
                 }
+                // The done frame carries the final message: replace the
+                // streamed text with it so any drift from deltas (inline
+                // edits, rewrites) is corrected, not accumulated forever.
+                AssistantMessageEvent::Done(done) => {
+                    let text = done.message.as_ref().and_then(|message| {
+                        message.content.as_ref().map(|blocks| {
+                            let mut text = String::new();
+                            for block in blocks {
+                                if let omp_rpc::AssistantContent::Text(part) = block
+                                    && let Some(chunk) = &part.text
+                                {
+                                    text.push_str(chunk);
+                                }
+                            }
+                            text
+                        })
+                    });
+                    match text {
+                        Some(text) if !text.is_empty() => {
+                            translator
+                                .message_complete(
+                                    &message_id,
+                                    minds_runtime::domain::MessageRole::Assistant,
+                                    &text,
+                                )
+                                .events
+                        }
+                        _ => Vec::new(),
+                    }
+                }
+                AssistantMessageEvent::Error(error) => {
+                    let detail = error
+                        .error
+                        .as_ref()
+                        .and_then(|message| message.error_message.clone())
+                        .unwrap_or_else(|| "模型服务返回错误".into());
+                    translator
+                        .notice(
+                            minds_runtime::domain::NoticeLevel::Error,
+                            &detail,
+                            Some("omp.assistant-error".into()),
+                        )
+                        .events
+                }
                 _ => Vec::new(),
             }
         }

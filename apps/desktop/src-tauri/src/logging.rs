@@ -74,6 +74,9 @@ fn write(level: &str, scope: &str, message: &str) {
         timestamp(),
         redact(&flattened)
     );
+    // Rotate during the run too, not only at startup: a long session must
+    // not grow the file without bound.
+    let _ = rotate_if_large(path);
     let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

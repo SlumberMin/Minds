@@ -3184,3 +3184,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - 离线历史接受字符串型 content；mcp.json 写盘加进程内锁与唯一临时名；supervisor start 释放旧槽、shutdown 失效代次；合成运行时 deferred 命令跨 step 保留；turn_yielded 不留幻影 turn、usage 多段累加。
 - 工作区围栏与 MCP 长驻读线程见上一条（第七批）。
+
+## 2026-12-12：继续修复第九批（消息完成校正与日志界）
+
+- 助手消息 Done 帧携带最终全文：以 replace 补丁校正流式漂移（此前整帧丢弃）；Error 帧转 Notice 不再静默。
+- 日志运行中轮转（此前只启动时轮转）+ 渲染层日志 4096 字符上限。
+- 32 号报告的未修复清单随本批同步删减：工作区围栏、MCP 客户端、supervisor 代次、synthetic deferred、离线字符串内容、mcp.json 写锁、message_end 校正已落地；剩余为原生超时脱离语义、子代理帧、删会话竞态、观察者锁跨 IO、设置全局串行化、导入权限规则自动应用、前端第二轮语义深审。

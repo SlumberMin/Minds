@@ -54,6 +54,9 @@ pub fn diagnostics_path() -> Option<String> {
 /// place instead of two.
 #[tauri::command]
 pub fn log_from_renderer(level: String, scope: String, message: String) {
+    // Renderer input is unbounded: cap it so a looping renderer cannot fill
+    // the disk between rotations.
+    let message: String = message.chars().take(4096).collect();
     match level.as_str() {
         "error" => crate::logging::error(&scope, &message),
         "warn" => crate::logging::warn(&scope, &message),
