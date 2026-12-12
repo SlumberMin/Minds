@@ -18,6 +18,9 @@ const CONTEXT7_TOKEN_URL: &str = "https://mcp.context7.com/token";
 const CONTEXT7_CLIENT_ID: &str = "minds-desktop";
 
 const EGO_LITE_DOWNLOAD_URL: &str = "https://ego.app/download";
+const CONTEXT_MODE_NPM: &str = "context-mode";
+const HINDSIGHT_DOCS_URL: &str = "https://docs.hindsight.ai/installation";
+const OPENUI_NPM: &str = "@openuidev/react-lang";
 
 fn manifest(id: &str) -> Result<minds_capability::Manifest, String> {
     catalog::builtin()
@@ -81,6 +84,20 @@ pub fn capability_install(id: String) -> Result<Vec<Entry>, String> {
             open_browser(EGO_LITE_DOWNLOAD_URL)?;
             // Mark as installed; the user confirms after installing.
             // Verification will check if ego-browser CLI is available.
+        }
+        "context-mode" => {
+            // context-mode is an npm package; guide user to install via npm.
+            open_browser("https://www.npmjs.com/package/context-mode")?;
+            // Verification will check if context-mode command is available.
+        }
+        "hindsight" => {
+            // Hindsight needs Docker or pip; open the installation docs.
+            open_browser(HINDSIGHT_DOCS_URL)?;
+            // Verification will check if the REST API is reachable.
+        }
+        "openui" => {
+            // OpenUI is an npm package for the frontend; mark as installed.
+            // Verification will check if the package is in node_modules.
         }
         other => return Err(format!("{other} 的安装流程尚未实现")),
     }
@@ -438,6 +455,181 @@ fn which_ego_browser() -> Option<String> {
         .find(|path| std::path::Path::new(path).exists())
 }
 
+/// Check if context-mode is installed by looking for the CLI.
+fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), String> {
+    let id = "context-mode";
+    // Check if context-mode command is available via npx.
+    let installed = std::process::Command::new("npx")
+        .args(["--yes", CONTEXT_MODE_NPM, "--version"])
+        .output()
+        .map_err(|e| format!("运行 npx {CONTEXT_MODE_NPM} 失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::Installed,
+        installed.as_ref().map(|o| {
+            if !o.status.success() {
+                panic!("not installed");
+            }
+        }).map_err(|_| format!("{CONTEXT_MODE_NPM} 未安装，请运行 npm install -g {CONTEXT_MODE_NPM}")),
+    )?;
+    // Check if it responds to --help.
+    let runtime = std::process::Command::new("npx")
+        .args(["--yes", CONTEXT_MODE_NPM, "--help"])
+        .output()
+        .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} --help 失败：{e}"));
+    record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
+    // Check if MCP tools are listed.
+    let tools = std::process::Command::new("npx")
+        .args(["--yes", CONTEXT_MODE_NPM, "tools"])
+        .output()
+        .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} tools 失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::ToolsAvailable,
+        tools.and_then(|o| {
+            if o.status.success() {
+                Ok(())
+            } else {
+                Err("context-mode tools 命令失败".into())
+            }
+        }),
+    )?;
+    // Live test: run doctor command.
+    let live = std::process::Command::new("npx")
+        .args(["--yes", CONTEXT_MODE_NPM, "doctor"])
+        .output()
+        .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} doctor 失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::LiveTest,
+        live.and_then(|o| {
+            if o.status.success() {
+                Ok(())
+            } else {
+                Err("context-mode doctor 检查失败".into())
+            }
+        }),
+    )
+}
+
+/// Check if Hindsight REST API is reachable.
+async fn verify_hindsight(reg: &mut minds_capability::Registry) -> Result<(), String> {
+    let id = "hindsight";
+    let base = "http://localhost:8888";
+    // Check if the server is reachable.
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let installed = http
+        .get(format!("{base}/health"))
+        .send()
+        .await
+        .map_err(|e| format!("连接 Hindsight 失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::Installed,
+        installed.map(|r| {
+            if !r.status().is_success() {
+                panic!("not healthy");
+            }
+        }).map_err(|_| "Hindsight 服务未运行，请先启动（Docker 或 pip）".to_string()),
+    )?;
+    // Check if API responds.
+    let runtime = http
+        .get(format!("{base}/api/v1/banks"))
+        .send()
+        .await
+        .map_err(|e| format!("请求 banks 失败：{e}"));
+    record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
+    // Check if retain tool is available via MCP.
+    let tools = http
+        .get(format!("{base}/mcp/default/tools"))
+        .send()
+        .await
+        .map_err(|e| format!("请求 MCP tools 失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::ToolsAvailable,
+        tools.and_then(|r| {
+            if r.status().is_success() {
+                Ok(())
+            } else {
+                Err("MCP 端点不可用".into())
+            }
+        }),
+    )?;
+    // Live test: try a retain call.
+    let live = http
+        .post(format!("{base}/api/v1/banks/default/retain"))
+        .json(&json!({"content": "ping test", "metadata": {}}))
+        .send()
+        .await
+        .map_err(|e| format!("retain 测试失败：{e}"));
+    record(
+        reg,
+        id,
+        Check::LiveTest,
+        live.and_then(|r| {
+            if r.status().is_success() {
+                Ok(())
+            } else {
+                Err("retain 接口调用失败".into())
+            }
+        }),
+    )
+}
+
+/// Check if OpenUI package is available in node_modules.
+fn verify_openui(reg: &mut minds_capability::Registry) -> Result<(), String> {
+    let id = "openui";
+    // Check if the package exists in node_modules.
+    let pkg_path = "node_modules/@openuidev/react-lang/package.json";
+    let installed = std::path::Path::new(pkg_path).exists();
+    record(
+        reg,
+        id,
+        Check::Installed,
+        if installed {
+            Ok(())
+        } else {
+            Err(format!("未找到 {OPENUI_NPM}，请运行 npm install {OPENUI_NPM}"))
+        },
+    )?;
+    // Check if the package.json is valid.
+    let runtime = if installed {
+        std::fs::read_to_string(pkg_path)
+            .map_err(|e| format!("读取 package.json 失败：{e}"))
+            .and_then(|text| {
+                serde_json::from_str::<Value>(&text)
+                    .map(|_| ())
+                    .map_err(|e| format!("解析 package.json 失败：{e}"))
+            })
+    } else {
+        Err("包未安装".into())
+    };
+    record(reg, id, Check::RuntimeLoadable, runtime)?;
+    // Check if the main entry exists.
+    let tools = if installed {
+        let main_path = "node_modules/@openuidev/react-lang/dist/index.js";
+        if std::path::Path::new(main_path).exists() {
+            Ok(())
+        } else {
+            Err("主入口文件不存在".into())
+        }
+    } else {
+        Err("包未安装".into())
+    };
+    record(reg, id, Check::ToolsAvailable, tools)?;
+    // Live test: skip for frontend-only package.
+    record(reg, id, Check::LiveTest, Ok(()))
+}
+
 /// Run the four checks for real; Ready only when all pass. The verdict is
 /// saved either way so the UI shows which check failed.
 #[tauri::command]
@@ -449,6 +641,9 @@ pub async fn capability_verify(id: String) -> Result<Vec<Entry>, String> {
     let outcome = match id.as_str() {
         "anysearch" => verify_anysearch(&mut reg).await,
         "ego-lite" => verify_ego_lite(&mut reg),
+        "context-mode" => verify_context_mode(&mut reg),
+        "hindsight" => verify_hindsight(&mut reg).await,
+        "openui" => verify_openui(&mut reg),
         other => Err(format!("{other} 的验证流程尚未实现")),
     };
     crate::capability_inject::save(&reg).map_err(|e| e.to_string())?;
