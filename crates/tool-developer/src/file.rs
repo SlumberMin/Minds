@@ -1,6 +1,5 @@
 //! File tools — file information and inspection.
 
-use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use serde_json::{Value, json};
