@@ -136,43 +136,52 @@ impl RecipeContext {
 
     /// Resolve a value that may contain step references.
     pub fn resolve_value(&self, value: &Value) -> Value {
-        match value {
-            Value::String(s) => {
-                let mut resolved = s.clone();
-                // Replace $step_id.output references
-                for (step_id, output) in &self.step_outputs {
-                    let pattern = format!("${step_id}.output");
-                    if resolved.contains(&pattern) {
-                        let output_str = serde_json::to_string(output).unwrap_or_default();
-                        resolved = resolved.replace(&pattern, &output_str);
-                    }
+        resolve_references(value, &self.step_outputs, &self.inputs)
+    }
+}
+
+/// Shared `$id.output` / `$input.name` reference resolution for recipes and
+/// pipelines (one implementation; the two shapes differ, the rules do not).
+pub fn resolve_references(
+    value: &Value,
+    outputs: &HashMap<String, Value>,
+    inputs: &HashMap<String, Value>,
+) -> Value {
+    match value {
+        Value::String(s) => {
+            let mut resolved = s.clone();
+            for (id, output) in outputs {
+                let pattern = format!("${id}.output");
+                if resolved.contains(&pattern) {
+                    let output_str = serde_json::to_string(output).unwrap_or_default();
+                    resolved = resolved.replace(&pattern, &output_str);
                 }
-                // Replace $input.name references
-                for (name, value) in &self.inputs {
-                    let pattern = format!("$input.{name}");
-                    if resolved.contains(&pattern) {
-                        let value_str = match value {
-                            Value::String(s) => s.clone(),
-                            _ => serde_json::to_string(value).unwrap_or_default(),
-                        };
-                        resolved = resolved.replace(&pattern, &value_str);
-                    }
+            }
+            for (name, input) in inputs {
+                let pattern = format!("$input.{name}");
+                if resolved.contains(&pattern) {
+                    let value_str = match input {
+                        Value::String(s) => s.clone(),
+                        _ => serde_json::to_string(input).unwrap_or_default(),
+                    };
+                    resolved = resolved.replace(&pattern, &value_str);
                 }
-                Value::String(resolved)
             }
-            Value::Object(map) => {
-                let resolved: HashMap<String, Value> = map
-                    .iter()
-                    .map(|(k, v)| (k.clone(), self.resolve_value(v)))
-                    .collect();
-                Value::Object(resolved.into_iter().collect())
-            }
-            Value::Array(arr) => {
-                let resolved: Vec<Value> = arr.iter().map(|v| self.resolve_value(v)).collect();
-                Value::Array(resolved)
-            }
-            _ => value.clone(),
+            Value::String(resolved)
         }
+        Value::Object(map) => {
+            let resolved: HashMap<String, Value> = map
+                .iter()
+                .map(|(k, v)| (k.clone(), resolve_references(v, outputs, inputs)))
+                .collect();
+            Value::Object(resolved.into_iter().collect())
+        }
+        Value::Array(arr) => Value::Array(
+            arr.iter()
+                .map(|v| resolve_references(v, outputs, inputs))
+                .collect(),
+        ),
+        _ => value.clone(),
     }
 }
 

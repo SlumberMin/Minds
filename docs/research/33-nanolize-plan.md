@@ -55,3 +55,11 @@
 - 工具本体已装（uv tool install，nanolize 1.0），但其重写工作流需要 Claude/Codex/Gemini 插件驱动与 bwrap 沙箱，本会话不可达；采用其工作方法（盘点→冻结→模块级重写→验证）在自有代码上落地。
 - 首轮去重：桥层样板收敛到 `bridge/parse.ts`（asRecord/asStringField/asStringArrayField/asNumberField），迁移 agents、skills、sessions 三文件；错误文案保持不变，桥层测试全过。
 - 分支：`refactor/nanolize-slim`（基线 97e4856 + 计划文档 ae90b37），本轮提交待分支整体验证后由用户决定合并。
+
+## 七、量化进展（同口径 count-tokens）
+
+| 目录               | 基线  | 当前  | 变化                                                      |
+| ------------------ | ----- | ----- | --------------------------------------------------------- |
+| crates/tool-system | 53308 | 53246 | −62（引用解析双实现合一，另 Pipeline 错误结果不再记成功） |
+
+其余目录基线见第三节。婚姻：桥层 token 不单独计（并入 apps/desktop/src）。

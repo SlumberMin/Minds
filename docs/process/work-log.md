@@ -3264,3 +3264,8 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 按 Nanolize 方法（盘点→冻结→模块重写→验证）：基线全绿已冻结，token 基线五目录合计约 69.8 万（同口径 inspect/count-tokens）。
 - 新建 `bridge/parse.ts` 统一字段解析样板，迁移 agents/skills/sessions 三文件（错误文案不变）。
 - 工具边界如实记录：Nanolize 重写流需 bwrap 与 Claude/Codex/Gemini 驱动，本会话不可达；整仓重写与 vendor 逐字节保真红线冲突，明确不做。工作在 `refactor/nanolize-slim` 分支，未合并主干。
+
+## 2026-12-12：Nanolize 第二轮（引用解析合并）
+
+- recipe 与 pipeline 各一份 `$id.output`/`$input.name` 解析合为 `recipe::resolve_references` 单一实现；Pipeline 执行补 is_success 判定（错误结果不再记成功，与 Recipe 一致）。
+- tool-system token 53308→53246；工作仍在 refactor/nanolize-slim 分支。

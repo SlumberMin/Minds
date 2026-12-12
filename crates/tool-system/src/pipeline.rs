@@ -79,46 +79,7 @@ impl PipelineContext {
 
     /// Resolve a value that may contain references.
     pub fn resolve_value(&self, value: &Value) -> Value {
-        match value {
-            Value::String(s) => {
-                let mut resolved = s.clone();
-
-                // Replace $stage.output references
-                for (stage_id, output) in &self.outputs {
-                    let pattern = format!("${stage_id}.output");
-                    if resolved.contains(&pattern) {
-                        let output_str = serde_json::to_string(output).unwrap_or_default();
-                        resolved = resolved.replace(&pattern, &output_str);
-                    }
-                }
-
-                // Replace $input.name references
-                for (name, value) in &self.inputs {
-                    let pattern = format!("$input.{name}");
-                    if resolved.contains(&pattern) {
-                        let value_str = match value {
-                            Value::String(s) => s.clone(),
-                            _ => serde_json::to_string(value).unwrap_or_default(),
-                        };
-                        resolved = resolved.replace(&pattern, &value_str);
-                    }
-                }
-
-                Value::String(resolved)
-            }
-            Value::Object(map) => {
-                let resolved: HashMap<String, Value> = map
-                    .iter()
-                    .map(|(k, v)| (k.clone(), self.resolve_value(v)))
-                    .collect();
-                Value::Object(resolved.into_iter().collect())
-            }
-            Value::Array(arr) => {
-                let resolved: Vec<Value> = arr.iter().map(|v| self.resolve_value(v)).collect();
-                Value::Array(resolved)
-            }
-            _ => value.clone(),
-        }
+        crate::recipe::resolve_references(value, &self.outputs, &self.inputs)
     }
 }
 
@@ -156,6 +117,31 @@ impl<'a> PipelineExecutor<'a> {
 
             // Execute
             match self.executor.execute(tool, resolved_args, ctx) {
+                Ok(result) if !result.is_success() => {
+                    // A returned error result is a failed stage, same rule as
+                    // recipes: never record it as success.
+                    let detail = result
+                        .content
+                        .iter()
+                        .find_map(|c| match c {
+                            crate::result::ToolContent::Text { text } => Some(text.clone()),
+                            _ => None,
+                        })
+                        .unwrap_or_else(|| "tool returned an error".into());
+                    if stage.continue_on_error {
+                        stage_results.push(StageResult {
+                            stage_id: stage.id.clone(),
+                            success: false,
+                            output: None,
+                            error: Some(detail),
+                        });
+                    } else {
+                        return Err(ToolError::Executor(format!(
+                            "pipeline stage {} failed: {detail}",
+                            stage.id
+                        )));
+                    }
+                }
                 Ok(result) => {
                     let output = serde_json::to_value(&result).unwrap_or(Value::Null);
 
