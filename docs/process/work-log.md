@@ -3207,3 +3207,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 ## 2026-12-12：继续修复第十三批（命令超时进函数体）
 
 - build/git 四处命令执行加 `kill_on_drop(true)` 并以 `tokio::time::timeout(ctx.timeout)` 包裹：超时丢弃 future 即杀子进程，不再依赖执行器线程的脱离式放弃。
+
+## 2026-12-12：继续修复第十四批（前端会话切换竞态）
+
+- ensureOpen/attachDirect 增加接管守卫：打开期间已切换会话时，迟到的句柄直接关闭而非装回当前状态；opening 承诺改为身份校验后才清除，避免误清新一代；paintFromDisk 落盘结果按当前会话校验后才写入。
+- runtime-port close 失败后可重试（不再把 #closed 锁死导致宿主会话泄漏）。
+- 树 store 加代次守卫：reset 后旧工作区的在途加载不再写回新树。

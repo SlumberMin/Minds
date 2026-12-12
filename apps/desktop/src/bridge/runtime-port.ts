@@ -169,7 +169,14 @@ class TauriRuntimeHandle implements RuntimeHandle {
 		if (this.#closed) return;
 		this.#closed = true;
 		this.#stream.close();
-		await call<void>("close_session", { sessionId: this.#sessionId });
+		try {
+			await call<void>("close_session", { sessionId: this.#sessionId });
+		} catch (error) {
+			// A failed close must stay retryable: the host may still hold the
+			// session, and latching #closed would leak it permanently.
+			this.#closed = false;
+			throw error;
+		}
 	}
 
 	async *#iterate(signal?: AbortSignal): AsyncGenerator<RuntimeBatch> {

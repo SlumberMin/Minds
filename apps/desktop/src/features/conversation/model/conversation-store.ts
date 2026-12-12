@@ -134,6 +134,9 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		}));
 		const transcript = await readOfflineTranscript(session.sessionId);
 		if (transcript === null) return;
+		// A switch during the read must not be painted over by the older
+		// session's transcript.
+		if (useConversationStore.getState().sessionId !== session.sessionId) return;
 		set({ ...transcript, phase: "opening" });
 	};
 
@@ -172,6 +175,10 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 	const attachDirect = async (session: SessionRef): Promise<void> => {
 		const handle = await getRuntimePort().reattach?.(session.sessionId);
 		if (!handle) throw new Error("runtime 未持有该对话，无法接回");
+		if (activeSession && activeSession.sessionId !== session.sessionId) {
+			await handle.close().catch(() => undefined);
+			throw new Error("会话已切换，放弃接回旧会话");
+		}
 		activeHandle = handle;
 		activeSession = session;
 		activeRuntimeId = "omp";
@@ -203,9 +210,17 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 		if (activeHandle) return;
 		if (opening) return opening;
 
-		opening = (async () => {
+		let pending!: Promise<void>;
+		pending = (async () => {
 			try {
 				const handle = await getRuntimePort().open(session, runtimeId);
+				// Switched away (or closed) while opening: this handle belongs
+				// to a session that is no longer shown. Close it instead of
+				// installing it over the newer session's stream.
+				if (activeSession?.sessionId !== session.sessionId) {
+					await handle.close().catch(() => undefined);
+					return;
+				}
 				activeHandle = handle;
 				activeSession = session;
 				activeRuntimeId = runtimeId;
@@ -246,9 +261,10 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 				});
 				throw error;
 			} finally {
-				opening = null;
+				if (opening === pending) opening = null;
 			}
 		})();
+		opening = pending;
 
 		return opening;
 	};

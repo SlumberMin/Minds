@@ -81,60 +81,71 @@ interface TreeStore extends TreeState {
 	reset: () => void;
 }
 
-export const useTreeStore = create<TreeStore>()((set, get) => ({
-	...initialTreeState,
+export const useTreeStore = create<TreeStore>()((set, get) => {
+	// Bumped by reset(): a load that started before a workspace switch must
+	// not write its listing into the new workspace's tree afterwards.
+	let generation = 0;
 
-	load: async (workspaceId, path) => {
-		set((state) => ({
-			loading: new Set(state.loading).add(path),
-			error: null,
-		}));
-		try {
-			const { isTauriHost, listWorkspaceDir } = await import("../../../bridge");
-			if (!isTauriHost) {
-				// The browser preview has no filesystem; an empty root is honest.
+	return {
+		...initialTreeState,
+
+		load: async (workspaceId, path) => {
+			const myGeneration = generation;
+			set((state) => ({
+				loading: new Set(state.loading).add(path),
+				error: null,
+			}));
+			try {
+				const { isTauriHost, listWorkspaceDir } = await import("../../../bridge");
+				if (!isTauriHost) {
+					// The browser preview has no filesystem; an empty root is honest.
+					set((state) => {
+						const loading = new Set(state.loading);
+						loading.delete(path);
+						return { loading, listings: { ...state.listings, [path]: [] } };
+					});
+					return;
+				}
+				const listing = await listWorkspaceDir(workspaceId, path);
+				if (generation !== myGeneration) return;
 				set((state) => {
 					const loading = new Set(state.loading);
 					loading.delete(path);
-					return { loading, listings: { ...state.listings, [path]: [] } };
+					return {
+						loading,
+						listings: { ...state.listings, [path]: listing.entries },
+					};
 				});
+			} catch (error) {
+				set((state) => {
+					const loading = new Set(state.loading);
+					loading.delete(path);
+					return {
+						loading,
+						error: error instanceof Error ? error.message : String(error),
+					};
+				});
+			}
+		},
+
+		toggle: async (workspaceId, path) => {
+			const expanded = new Set(get().expanded);
+			if (expanded.has(path)) {
+				expanded.delete(path);
+				set({ expanded });
 				return;
 			}
-			const listing = await listWorkspaceDir(workspaceId, path);
-			set((state) => {
-				const loading = new Set(state.loading);
-				loading.delete(path);
-				return {
-					loading,
-					listings: { ...state.listings, [path]: listing.entries },
-				};
-			});
-		} catch (error) {
-			set((state) => {
-				const loading = new Set(state.loading);
-				loading.delete(path);
-				return {
-					loading,
-					error: error instanceof Error ? error.message : String(error),
-				};
-			});
-		}
-	},
-
-	toggle: async (workspaceId, path) => {
-		const expanded = new Set(get().expanded);
-		if (expanded.has(path)) {
-			expanded.delete(path);
+			expanded.add(path);
 			set({ expanded });
-			return;
-		}
-		expanded.add(path);
-		set({ expanded });
-		// Load on first expansion; a cached listing is reused.
-		if (!get().listings[path]) {
-			await get().load(workspaceId, path);
-		}
-	},
+			// Load on first expansion; a cached listing is reused.
+			if (!get().listings[path]) {
+				await get().load(workspaceId, path);
+			}
+		},
 
-	reset: () => set({ ...initialTreeState, expanded: new Set(), loading: new Set() }),
-}));
+		reset: () => {
+			generation += 1;
+			set({ ...initialTreeState, expanded: new Set(), loading: new Set() });
+		},
+	};
+});
