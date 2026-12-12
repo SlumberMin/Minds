@@ -22,64 +22,14 @@ const CONTEXT_MODE_NPM: &str = "context-mode";
 const HINDSIGHT_DOCS_URL: &str = "https://docs.hindsight.ai/installation";
 const OPENUI_NPM: &str = "@openuidev/react-lang";
 
-/// Run a command to completion with a deadline, killing it on expiry.
-///
-/// Verification shells out to `npx`, which can hang on a network fetch; an
-/// unbounded `.output()` would freeze the verify call (and its UI state)
-/// forever. Output is drained on threads so a chatty child cannot block on
-/// a full pipe while we poll.
+/// Run a command to completion with a deadline (shared bounded wait;
+/// this wrapper keeps the String error shape this module's callers use).
 fn output_with_timeout(
     command: &mut std::process::Command,
     timeout: std::time::Duration,
 ) -> Result<std::process::Output, String> {
-    use std::io::Read;
-    command
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    let mut child = command
-        .spawn()
-        .map_err(|e| format!("启动子进程失败：{e}"))?;
-    let mut stdout_pipe = child.stdout.take();
-    let mut stderr_pipe = child.stderr.take();
-    let out_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stdout_pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err_thread = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stderr_pipe.as_mut() {
-            let _ = pipe.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let deadline = std::time::Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("命令超时（{} 秒）", timeout.as_secs()));
-            }
-            Err(e) => {
-                let _ = child.kill();
-                return Err(format!("等待子进程失败：{e}"));
-            }
-        }
-    };
-    Ok(std::process::Output {
-        status,
-        stdout: out_thread.join().unwrap_or_default(),
-        stderr: err_thread.join().unwrap_or_default(),
-    })
+    minds_runtime::console::output_bounded(command, timeout).map_err(|e| e.to_string())
 }
-
 fn manifest(id: &str) -> Result<minds_capability::Manifest, String> {
     catalog::builtin()
         .into_iter()

@@ -101,3 +101,7 @@ token 净减主要来自删无用组件与三处双实现合一；行数口径�
 - 高风险区（vendor 逐字节保真、runtime-omp 协议翻译、审批复核内核）本轮只做缺陷修复，
   不做形态重写；如需继续瘦身，优先处理 hooks/skills 等桥层长尾文件的同类样板，
   但需逐个核对错误文案一致性后迁移。
+- 第六轮：capability 本地输出等待改为共享原语薄封装；bridge/mcp 与 bridge/settings 样板迁移到 parse.ts。
+
+| crates | 307255 → 306578 | −677 |
+| apps/desktop/src | 294618 → 293733 | −885 |

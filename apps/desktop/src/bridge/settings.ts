@@ -1,5 +1,6 @@
 import type { ThinkingLevel } from "@minds/runtime-contract";
 import { invoke } from "@tauri-apps/api/core";
+import { asArrayField, asRecord, asStringField } from "./parse";
 
 /** Mirror of `SettingEntry` in crates/runtime-omp/src/settings.rs. */
 export interface SettingEntry {
@@ -36,19 +37,6 @@ function toError(error: unknown): Error {
 	return new Error(String(error));
 }
 
-function asObject(value: unknown, path: string): Record<string, unknown> {
-	if (typeof value !== "object" || value === null) {
-		throw new Error(`${path}: expected an object`);
-	}
-	return value as Record<string, unknown>;
-}
-
-function asString(record: Record<string, unknown>, key: string, path: string): string {
-	const field = record[key];
-	if (typeof field !== "string") throw new Error(`${path}.${key}: expected a string`);
-	return field;
-}
-
 function optionalNumber(record: Record<string, unknown>, key: string): number | null {
 	const field = record[key];
 	return typeof field === "number" && Number.isFinite(field) ? field : null;
@@ -61,11 +49,11 @@ function stringList(record: Record<string, unknown>, key: string): string[] {
 }
 
 function parseSetting(value: unknown, path: string): SettingEntry {
-	const record = asObject(value, path);
+	const record = asRecord(value, path);
 	const choices = record.choices;
 	return {
-		key: asString(record, "key", path),
-		kind: asString(record, "kind", path),
+		key: asStringField(record, "key", path),
+		kind: asStringField(record, "kind", path),
 		// A setting with no value in any layer arrives as null.
 		value: record.value ?? null,
 		description: typeof record.description === "string" ? record.description : "",
@@ -77,13 +65,13 @@ function parseSetting(value: unknown, path: string): SettingEntry {
 }
 
 function parseModel(value: unknown, path: string): ModelEntry {
-	const record = asObject(value, path);
+	const record = asRecord(value, path);
 	return {
-		provider: asString(record, "provider", path),
-		kind: asString(record, "kind", path),
-		id: asString(record, "id", path),
-		selector: asString(record, "selector", path),
-		name: asString(record, "name", path),
+		provider: asStringField(record, "provider", path),
+		kind: asStringField(record, "kind", path),
+		id: asStringField(record, "id", path),
+		selector: asStringField(record, "selector", path),
+		name: asStringField(record, "name", path),
 		contextWindow: optionalNumber(record, "contextWindow"),
 		maxTokens: optionalNumber(record, "maxTokens"),
 		reasoning: record.reasoning === true,
@@ -107,9 +95,8 @@ export async function settingsSnapshot(): Promise<SettingEntry[]> {
 	} catch (error) {
 		throw toError(error);
 	}
-	const record = asObject(raw, "settings snapshot");
-	const entries = record.entries;
-	if (!Array.isArray(entries)) throw new Error("settings snapshot.entries: expected an array");
+	const record = asRecord(raw, "settings snapshot");
+	const entries = asArrayField(record, "entries", "settings snapshot");
 	return entries.map((entry, index) => parseSetting(entry, `entries[${index}]`));
 }
 
@@ -121,9 +108,8 @@ export async function modelsSnapshot(): Promise<ModelEntry[]> {
 	} catch (error) {
 		throw toError(error);
 	}
-	const record = asObject(raw, "model snapshot");
-	const models = record.models;
-	if (!Array.isArray(models)) throw new Error("model snapshot.models: expected an array");
+	const record = asRecord(raw, "model snapshot");
+	const models = asArrayField(record, "models", "model snapshot");
 	return models.map((entry, index) => parseModel(entry, `models[${index}]`));
 }
 
@@ -199,7 +185,7 @@ export async function listSettings(): Promise<SettingEntry[]> {
 	} catch (error) {
 		throw toError(error);
 	}
-	const record = asObject(raw, "settings snapshot");
+	const record = asRecord(raw, "settings snapshot");
 	const entries = record.entries;
 	if (!Array.isArray(entries)) throw new Error("settings snapshot.entries: expected an array");
 	return entries.map((entry, index) => parseSetting(entry, `entries[${index}]`));

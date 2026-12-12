@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { asArrayField, asRecord, asStringField } from "./parse";
 
 /** Mirror of `McpServer` in crates/runtime-omp/src/mcp.rs. */
 export interface McpServer {
@@ -34,37 +35,22 @@ function toError(error: unknown): Error {
 	return new Error(String(error));
 }
 
-function asObject(value: unknown, path: string): Record<string, unknown> {
-	if (typeof value !== "object" || value === null) {
-		throw new Error(`${path}: expected an object`);
-	}
-	return value as Record<string, unknown>;
-}
-
-function asString(record: Record<string, unknown>, key: string, path: string): string {
-	const field = record[key];
-	if (typeof field !== "string") throw new Error(`${path}.${key}: expected a string`);
-	return field;
-}
-
 function parseServer(value: unknown, path: string): McpServer {
-	const record = asObject(value, path);
+	const record = asRecord(value, path);
 	return {
-		name: asString(record, "name", path),
-		transport: asString(record, "transport", path),
-		target: asString(record, "target", path),
+		name: asStringField(record, "name", path),
+		transport: asStringField(record, "transport", path),
+		target: asStringField(record, "target", path),
 		enabled: record.enabled === true,
 	};
 }
 
 function parseSnapshot(value: unknown): McpSnapshot {
-	const record = asObject(value, "mcp snapshot");
-	const servers = record.servers;
-	if (!Array.isArray(servers)) throw new Error("mcp snapshot.servers: expected an array");
-	if (typeof record.path !== "string") throw new Error("mcp snapshot.path: expected a string");
+	const record = asRecord(value, "mcp snapshot");
+	const servers = asArrayField(record, "servers", "mcp snapshot");
 	return {
 		servers: servers.map((server, index) => parseServer(server, `servers[${index}]`)),
-		path: record.path,
+		path: asStringField(record, "path", "mcp snapshot"),
 		exists: record.exists === true,
 	};
 }
