@@ -49,6 +49,9 @@ pub const APPROVAL_PREFIX: &str = "Allow tool: ";
 pub struct PendingToolCall {
     pub call_id: ToolCallId,
     pub tool: String,
+    /// Announcement order across both pending lists; approvals bind in this
+    /// order so parallel same-name calls cannot cross-bind.
+    pub seq: u64,
     /// Arguments as reported by the runtime, when it announced them.
     pub input: Option<Value>,
 }
@@ -268,6 +271,7 @@ mod tests {
 
     fn pending(tool: &str, call_id: &str, input: Value) -> PendingToolCall {
         PendingToolCall {
+            seq: 0,
             call_id: call_id.into(),
             tool: tool.into(),
             input: Some(input),

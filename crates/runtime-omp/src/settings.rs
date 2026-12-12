@@ -291,17 +291,11 @@ pub fn validate(entry: &SettingEntry, value: &str) -> Result<(), SettingsError> 
                 key: entry.key.clone(),
                 reason: "需要一个数字".into(),
             }),
-        "enum" => match &entry.choices {
-            // Only enforce when the options are known; a guessed list would
-            // reject a value the runtime accepts.
-            Some(choices) if !choices.iter().any(|choice| choice == value) => {
-                Err(SettingsError::InvalidValue {
-                    key: entry.key.clone(),
-                    reason: format!("可选项：{}", choices.join(", ")),
-                })
-            }
-            _ => Ok(()),
-        },
+        // Choices are recovered by guessing from description prose, so they
+        // are UI suggestions only. Enforcing them would reject values the
+        // runtime accepts (e.g. `always-ask-cached`) while passing invented
+        // ones; the CLI remains the validator for enums.
+        "enum" => Ok(()),
         _ => Ok(()),
     }
 }
@@ -392,11 +386,14 @@ mod tests {
 
     /// The reason this validation exists: the CLI accepts any enum value.
     #[test]
-    fn rejects_an_enum_value_outside_the_known_choices() {
+    fn guessed_enum_choices_do_not_reject_values() {
+        // Choices are recovered from description prose by guessing; enforcing
+        // them rejected real values like `always-ask-cached`. Suggestions
+        // only — the CLI validates enums.
         let approval = entry("tools.approvalMode");
         assert!(validate(&approval, "always-ask").is_ok());
-        let error = validate(&approval, "definitely-not-a-mode").expect_err("must reject");
-        assert!(error.to_string().contains("always-ask"));
+        assert!(validate(&approval, "always-ask-cached").is_ok());
+        assert!(validate(&approval, "definitely-not-a-mode").is_ok());
     }
 
     /// With no recovered choices, any value passes: guessing a list would reject

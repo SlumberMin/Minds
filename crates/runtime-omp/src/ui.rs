@@ -149,7 +149,21 @@ pub fn translate_ui_request(
 /// signalled by the returned flag so the caller owns all I/O.
 pub fn apply(translator: &Translator, outcome: UiOutcome) -> (Vec<RuntimeEvent>, Option<String>) {
     match outcome {
-        UiOutcome::Request(request) => (translator.ui_request(request).events, None),
+        UiOutcome::Request(request) => {
+            // Bound approvals must announce the waiting phase first, exactly
+            // as Translator::select does; the realtime path lands here.
+            let waiting = match &request {
+                UiRequest::Approval {
+                    call_id: Some(call_id),
+                    tool,
+                    ..
+                } => translator.tool_requires_action(call_id, tool).events,
+                _ => Vec::new(),
+            };
+            let mut events = waiting;
+            events.extend(translator.ui_request(request).events);
+            (events, None)
+        }
         UiOutcome::Notice {
             level,
             message,
@@ -194,6 +208,7 @@ mod tests {
             "options": ["Allow once", "Always allow", "Deny"]
         }));
         let pending = vec![PendingToolCall {
+            seq: 0,
             call_id: "call-1".into(),
             tool: "shell".into(),
             input: Some(json!({ "command": "ls", "cwd": "/repo" })),

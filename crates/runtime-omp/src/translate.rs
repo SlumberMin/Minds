@@ -50,6 +50,8 @@ pub struct Translator {
     /// call from `pending` on start would make every real approval `Partial`.
     /// The list is cleared when the tool actually finishes.
     awaiting_approval: Vec<PendingToolCall>,
+    /// Announcement counter giving every pending call its stable order.
+    next_seq: u64,
 }
 
 impl Translator {
@@ -80,10 +82,13 @@ impl Translator {
         if known {
             return;
         }
+        self.next_seq += 1;
+        let seq = self.next_seq;
         self.pending.push(PendingToolCall {
             call_id,
             tool,
             input,
+            seq,
         });
     }
 
@@ -94,7 +99,7 @@ impl Translator {
     /// the card is pending; the request itself follows as `UiRequested`.
     /// Unbound approvals (partial confidence) emit no phase event — there is
     /// no call to attach the wait to.
-    pub fn select(&self, frame: &SelectFrame) -> Translated {
+    pub fn select(&mut self, frame: &SelectFrame) -> Translated {
         // Both lists: OMP starts the tool before asking for approval.
         let pending = self.pending_calls();
         let classified = approval::classify_select(frame, &pending);
@@ -110,22 +115,34 @@ impl Translator {
                     .map(|call| (call_id, call.tool.clone()))
             })
         {
-            events.push(RuntimeEvent::ToolCall {
-                event: ToolCallEvent {
-                    call_id: bound.0,
-                    phase: ToolCallPhase::RequiresAction,
-                    tool: bound.1,
-                    input: None,
-                    output: None,
-                    exit_code: None,
-                    error: None,
-                },
-            });
+            // Consume the binding: this approval now owns the call, so a
+            // later approval for a parallel same-name tool binds the next one
+            // instead of re-binding this call.
+            self.awaiting_approval.retain(|c| c.call_id != bound.0);
+            self.pending.retain(|c| c.call_id != bound.0);
+            events.extend(self.tool_requires_action(&bound.0, &bound.1).events);
         }
         events.push(RuntimeEvent::UiRequested {
             request: classified.request,
         });
         Translated { events }
+    }
+
+    /// A call paused awaiting approval/input, reported before its request.
+    pub fn tool_requires_action(&self, call_id: &str, tool: &str) -> Translated {
+        Translated {
+            events: vec![RuntimeEvent::ToolCall {
+                event: ToolCallEvent {
+                    call_id: call_id.to_owned(),
+                    phase: ToolCallPhase::RequiresAction,
+                    tool: tool.to_owned(),
+                    input: None,
+                    output: None,
+                    exit_code: None,
+                    error: None,
+                },
+            }],
+        }
     }
 
     /// Any other UI request, forwarded with its structured shape preserved.
@@ -233,6 +250,10 @@ impl Translator {
         self.started.retain(|id| id != call_id);
         self.awaiting_approval
             .retain(|call| call.call_id != call_id);
+        // A denied approval never starts the tool, so its finish (if any)
+        // must also clear the not-yet-started list or the stale call would
+        // bind the next approval as an Exact match.
+        self.pending.retain(|call| call.call_id != call_id);
         let (output, exit_code) = summarise_tool_result(result);
         Translated {
             events: vec![RuntimeEvent::ToolCall {
@@ -315,6 +336,7 @@ impl Translator {
     pub fn pending_calls(&self) -> Vec<PendingToolCall> {
         let mut all = self.awaiting_approval.clone();
         all.extend(self.pending.iter().cloned());
+        all.sort_by_key(|call| call.seq);
         all
     }
 }

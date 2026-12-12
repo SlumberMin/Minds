@@ -58,13 +58,26 @@ fn inject_provider_env_vars(command: &mut Command) {
         return;
     };
     let models_path = config_dir.join("models.yml");
-    if let Ok(text) = std::fs::read_to_string(&models_path)
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&text)
-        && let Some(providers) = value.get("providers").and_then(|p| p.as_object())
-    {
-        for name in providers.keys() {
-            if let Some((env_name, env_value)) = providers::inject_provider_env_var(name) {
-                command.env(env_name, env_value);
+    if let Ok(text) = std::fs::read_to_string(&models_path) {
+        // models.yml is YAML (providers::insert_provider writes block YAML);
+        // JSON is valid YAML subset-wise but flow style parses only as JSON,
+        // so try JSON first and fall back to the YAML reader.
+        let providers = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .and_then(|value| value.get("providers").and_then(|p| p.as_object().cloned()))
+            .or_else(|| {
+                config_file::parse(&text).and_then(|parsed| {
+                    parsed
+                        .to_json()
+                        .get("providers")
+                        .and_then(|p| p.as_object().cloned())
+                })
+            });
+        if let Some(providers) = providers {
+            for name in providers.keys() {
+                if let Some((env_name, env_value)) = providers::inject_provider_env_var(name) {
+                    command.env(env_name, env_value);
+                }
             }
         }
     }
@@ -145,6 +158,12 @@ impl OmpLaunch {
         // unless this is set; the runtime is spawned often, so it was visible.
         minds_runtime::console::hide_window(&mut command);
         command.args(["--mode", "rpc-ui"]);
+        // User extras go before every host-owned flag below, after passing
+        // the deny filter here as well as at the host boundary: if a denied
+        // flag ever slipped through, the host's own flags later on the same
+        // command line still win.
+        let (user_args, _) = filter_user_arguments(&self.extra_args);
+        command.args(&user_args);
         // Inject provider API keys from the credential store as environment
         // variables. The config file references them by name (e.g.
         // MINDS_PROVIDER_OPENAI_KEY); OMP reads the env var first.
@@ -172,7 +191,6 @@ impl OmpLaunch {
         command.args(["--approval-mode", self.approval_mode.as_str()]);
         // Title generation costs an extra model call and the host shows its own.
         command.arg("--no-title");
-        command.args(&self.extra_args);
         if let Some(cwd) = &self.cwd {
             command.current_dir(cwd);
         }
@@ -630,6 +648,8 @@ fn run_session(
                 for event in history {
                     if events.send(event).is_err() {
                         let _ = client.close();
+                        let _ = child.kill();
+                        let _ = child.wait();
                         return;
                     }
                 }
@@ -716,10 +736,12 @@ fn run_session(
         }
     }
     let _ = client.close();
-    if !exited_normally {
-        // Nothing to reap twice, but a detached child would leak.
-        let _ = child.try_wait();
-    }
+    // Dropping a Child does not stop it: kill and reap so a detached runtime
+    // can never outlive the session that spawned it. On an already-exited
+    // child both calls simply error and are ignored.
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = exited_normally;
 }
 
 /// Classify why the runtime stopped after its event stream ended.
@@ -1281,6 +1303,28 @@ pub const DENIED_ARGUMENTS: &[&str] = &[
     "--continue",
     "--resume",
     "--config",
+    // Host-owned flags: letting extras repeat them would override the
+    // adapter's own choices (most importantly the approval mode).
+    "--approval-mode",
+    "--provider",
+    "--model",
+    "--session-id",
+    "--append-system-prompt",
+    "--cwd",
+];
+
+/// Denied flags that take the following token as their value. Dropping only
+/// the flag would leave an orphan value (`--mode json` -> `json`) behind,
+/// which the runtime would read as a prompt.
+const DENIED_WITH_VALUE: &[&str] = &[
+    "--mode",
+    "--config",
+    "--approval-mode",
+    "--provider",
+    "--model",
+    "--session-id",
+    "--append-system-prompt",
+    "--cwd",
 ];
 
 /// Drop denied arguments from user-supplied extras, reporting what was removed
@@ -1288,15 +1332,27 @@ pub const DENIED_ARGUMENTS: &[&str] = &[
 pub fn filter_user_arguments(extra: &[String]) -> (Vec<String>, Vec<String>) {
     let mut kept = Vec::new();
     let mut removed = Vec::new();
-    for argument in extra {
+    let mut index = 0;
+    while index < extra.len() {
+        let argument = &extra[index];
         // Both `--flag value` and `--flag=value` forms are caught by checking
         // the part before `=`.
         let name = argument.split('=').next().unwrap_or(argument);
         if DENIED_ARGUMENTS.contains(&name) {
             removed.push(argument.clone());
+            let has_inline_value = argument.contains('=');
+            if !has_inline_value
+                && DENIED_WITH_VALUE.contains(&name)
+                && let Some(next) = extra.get(index + 1)
+                && !next.starts_with('-')
+            {
+                removed.push(next.clone());
+                index += 1;
+            }
         } else {
             kept.push(argument.clone());
         }
+        index += 1;
     }
     (kept, removed)
 }
@@ -1603,10 +1659,14 @@ mod tests {
             "--verbose".into(),
             "--config=/etc/x".into(),
         ]);
-        assert_eq!(kept, vec!["json".to_string(), "--verbose".to_string()]);
+        assert_eq!(kept, vec!["--verbose".to_string()]);
         assert_eq!(
             removed,
-            vec!["--mode".to_string(), "--config=/etc/x".to_string()]
+            vec![
+                "--mode".to_string(),
+                "json".to_string(),
+                "--config=/etc/x".to_string()
+            ]
         );
     }
 

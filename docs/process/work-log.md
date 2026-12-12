@@ -3139,3 +3139,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 截图尝试区 `width*height*4` 改 checked_mul 并设 256 MiB 上限（此前 u32 回绕可致堆溢出）；工具包 id、产物文件名做单分量净化，堵路径穿越删除/覆盖；`run_tests`/`check_types` 去掉只读标注（执行仓库脚本不得自动放行），同步更新清单断言。
 - `ErrorCategory` 补 kebab-case 序列化（此前前端按 kebab 查表恒 undefined）；脱敏的已知令牌前缀改为替换全部匹配（此前只替换第一个）。
 - 能力验证两处 panic 改为返回 Err；人格样式名拒绝路径分隔符；设置保存临时名加时间戳后缀避免固定名冲突。
+
+## 2026-12-12：全面审计第二批修复（runtime-omp High）
+
+- 凭证注入改用 YAML 解析（此前 JSON 解析恒失败、密钥永不注入）；extra 参数先过滤后前置，拒绝列表补齐宿主自有 flag 并连同值一并剔除（此前留孤儿值、`--approval-mode yolo` 可覆盖宿主审批模式）；子进程退出统一 kill+wait（含重播失败路径）。
+- 设置枚举校验取消执法：选项由描述文本猜测，只做 UI 建议（此前拒绝真实值如 always-ask-cached）。
+- 翻译层：待审批绑定即消费、finish 清两表、pending 按宣告序号排序（此前同名并行审批全绑第一个、拒绝后残留误绑）；实时 UI 路径补发 RequiresAction（此前只有离线 select 路径有）。
