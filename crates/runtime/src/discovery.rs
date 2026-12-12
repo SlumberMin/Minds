@@ -40,6 +40,12 @@ pub fn set_downloaded_runtime(path: Option<PathBuf>) {
     if let Ok(mut slot) = DOWNLOADED.lock() {
         *slot = path;
     }
+    // A scan that already ran (e.g. the warm-up thread) may have memoized a
+    // result computed without the downloaded runtime; drop it so the next
+    // locate() rescans with the new preference in effect.
+    if let Ok(mut memo) = CACHE.lock() {
+        memo.invalidate();
+    }
 }
 
 fn downloaded_runtime() -> Option<PathBuf> {
@@ -176,10 +182,13 @@ pub fn locate_with(
             None
         };
     }
+    // Probe every existing candidate in order: the first file present may
+    // be a broken install, and giving up there would hide a working one
+    // further down the list.
     candidates
         .iter()
-        .find(|(path, _)| path.is_file())
-        .and_then(|(path, source)| probe(path, *source))
+        .filter(|(path, _)| path.is_file())
+        .find_map(|(path, source)| probe(path, *source))
 }
 
 /// Ordered candidate list: `PATH` entries first, then well-known locations.

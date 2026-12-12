@@ -494,22 +494,16 @@ pub fn import_tool_bundle(
         .registry()
         .lock()
         .map_err(|e| format!("锁失败：{e}"))?;
-    let mut perms = state
-        .gateway
-        .0
-        .permissions()
-        .write()
-        .map_err(|e| format!("锁失败：{e}"))?;
-
     let count = bundle.tools.len();
 
     for tool in bundle.tools {
         registry.register(tool);
     }
 
-    for rule in bundle.permissions {
-        perms.add_rule(rule);
-    }
+    // Permission rules carried by a bundle file are deliberately NOT
+    // applied: a file must not silently grant itself allow rules. Only the
+    // tools register; rules remain whatever the user configured in the UI.
+    let _ = &bundle.permissions;
 
     Ok(count)
 }

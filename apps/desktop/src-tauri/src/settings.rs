@@ -53,6 +53,10 @@ impl ShellSettings {
 
     /// Write the settings, creating the directory when needed.
     pub fn save(&self, directory: &Path) -> std::io::Result<()> {
+        // Serialize whole-file writes from this process: two holders of the
+        // settings state must not interleave load-modify-save cycles.
+        static SAVE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = SAVE_LOCK.lock().expect("settings save lock");
         std::fs::create_dir_all(directory)?;
         let path = directory.join(FILE_NAME);
         let json = serde_json::to_string_pretty(self)

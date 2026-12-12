@@ -85,14 +85,25 @@ impl EvidenceObserver {
                     return None;
                 }
                 let now = now_unix();
-                let mut all: Vec<Evidence> = inner.evidence.values().flatten().cloned().collect();
+                // Snapshot and clear under the lock, then release it BEFORE
+                // running git subprocesses below: the pump thread must not
+                // stall behind a slow diff.
+                let claims_snapshot = inner.claims.clone();
+                let workspace_snapshot = inner.workspace_root.clone();
+                let mut all: Vec<Evidence> = std::mem::take(&mut inner.evidence)
+                    .into_values()
+                    .flatten()
+                    .collect();
+                let results_snapshot: Vec<_> = inner.check_results.clone().into_iter().collect();
+                inner.check_results.clear();
+                drop(inner);
                 // Reuse check results already produced this turn (zero extra execution).
-                for (id, result) in &inner.check_results {
+                for (id, result) in &results_snapshot {
                     if let Some(claim) = claim_for_check_id(id) {
                         all.push(Evidence::from_check(claim, result, now));
                     }
                 }
-                if let Some(root) = &inner.workspace_root {
+                if let Some(root) = &workspace_snapshot {
                     all.push(gate::git_diff_evidence(root, ClaimKind::FileChanged, now));
                     all.push(gate::git_diff_evidence(
                         root,
@@ -111,15 +122,13 @@ impl EvidenceObserver {
                     .flatten()
                     .collect::<Vec<_>>();
                 let spec = ContractSpec {
-                    claims: inner.claims.clone(),
+                    claims: claims_snapshot,
                     context: GateContext {
                         claimed_at_unix: now,
                         target_files: touched,
                     },
                 };
                 let report = gate::judge(&spec, &all);
-                inner.evidence.clear();
-                inner.check_results.clear();
                 Some(Notice {
                     level: if report.overall == minds_verification::gate::GateStatus::Satisfied {
                         NoticeLevel::Info

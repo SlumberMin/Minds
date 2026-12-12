@@ -34,17 +34,6 @@ mod warm_runtime;
 use tauri::Manager;
 
 pub fn run() {
-    // Warm discovery while the window is still being created. The probe spawns
-    // `omp --version`, which costs about 0.6 s because it boots Node; doing it
-    // here rather than on the first command keeps that latency off the path
-    // that the renderer waits on when it opens a conversation.
-    std::thread::Builder::new()
-        .name("omp-warmup".into())
-        .spawn(|| {
-            let _ = minds_runtime::locate();
-        })
-        .ok();
-
     let builder = tauri::Builder::default();
     // Issue #9: the window draws its own title area; this keeps the Win11 Snap
     // Layout flyout on the custom maximize button (third-party, see notices).
@@ -149,6 +138,17 @@ pub fn run() {
                 // session exists.
                 minds_runtime::set_downloaded_runtime(downloaded);
             }
+
+            // Warm discovery now that the downloaded-runtime preference is
+            // set: the probe spawns `omp --version` (~0.6s of Node boot), and
+            // doing it on a side thread keeps that latency off the path the
+            // renderer waits on when it opens a conversation.
+            std::thread::Builder::new()
+                .name("omp-warmup".into())
+                .spawn(|| {
+                    let _ = minds_runtime::locate();
+                })
+                .ok();
 
             // The approval policy is read before anything can start a runtime, so
             // neither a review nor a launch runs against defaults the user did

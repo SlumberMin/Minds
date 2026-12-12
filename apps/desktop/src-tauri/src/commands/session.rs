@@ -373,6 +373,15 @@ pub fn delete_session(
         sessions
             .close(&session_id)
             .map_err(|e| format!("无法关闭会话：{e}"))?;
+        // close() only sends the stop control; the session thread releases
+        // its slot asynchronously. Deleting the file first would race the
+        // dying runtime rewriting it (resurrection) or holding it open on
+        // Windows (spurious failure). Wait briefly for the slot to go.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while sessions.open_sessions().contains(&session_id) && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
     }
     let file = index
         .with_report(|report| {
@@ -383,7 +392,16 @@ pub fn delete_session(
                 .map(|session| session.path.clone())
         })
         .ok_or_else(|| "会话不存在".to_string())?;
-    std::fs::remove_file(&file).map_err(|e| format!("删除失败：{e}"))
+    // One retry: a just-stopped runtime may still hold the file handle for
+    // a moment on Windows.
+    match std::fs::remove_file(&file) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::fs::remove_file(&file)
+                .map_err(|_| format!("删除失败：{first}；会话文件仍在，可能仍被运行时占用"))
+        }
+    }
 }
 
 /// Sessions the shell still holds open, so the renderer can reconcile its view

@@ -3197,3 +3197,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - Cancel 方向修正：运行时主动关闭对话框只出通知、不回取消响应帧。
 - 启动失败的 VersionMismatch 不再把 stderr 塞进 expected 版本位（安装命令里是乱码），改为独立 detail 字段保留原文。
 - config/skills/agents 的 omp CLI 调用统一 30 秒有界等待；删除 providers 空存根、pending_by_tool、ui::request_id、PlainUiRequest 与 classify_ask/form 及其测试。
+
+## 2026-12-12：继续修复第十二批（观察者锁与检查收尾）
+
+- 证据观察者改为快照后释放锁再跑 git/判定；检查运行器排空改通道+500ms 宽限回收，孙进程占管不再拖死超时收尾。
+- 宿主：删除会话先等槽位释放并重试删文件；设置保存加进程内串行锁；工具包导入不再自动应用包内权限规则。
+- 发现：Memo 在下载运行时设置时失效；locate 逐候选探测（首个存在但不可用不再放弃后续）；预热探测移到下载偏好设置之后。

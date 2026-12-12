@@ -181,14 +181,19 @@ pub fn run_preset(root: &Path, preset: &CheckPreset, timeout: Duration) -> Check
             };
         }
     };
+    // Readers report over a channel so collection after exit/kill can time
+    // out gracefully: a killed shell's grandchild may hold the pipe open,
+    // and an unbounded join would hang well past the check timeout.
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
         std::thread::spawn(move || {
             let mut buffer = Vec::new();
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_end(&mut buffer);
             }
-            buffer
-        })
+            let _ = tx.send(buffer);
+        });
+        rx
     };
     let out = drain(
         child
@@ -218,8 +223,12 @@ pub fn run_preset(root: &Path, preset: &CheckPreset, timeout: Duration) -> Check
             Err(_) => break ("failed", None),
         }
     };
-    let mut bytes = out.join().unwrap_or_default();
-    bytes.extend(err.join().unwrap_or_default());
+    let collect = |rx: &std::sync::mpsc::Receiver<Vec<u8>>| {
+        rx.recv_timeout(Duration::from_millis(500))
+            .unwrap_or_default()
+    };
+    let mut bytes = collect(&out);
+    bytes.extend(collect(&err));
     CheckResult {
         id: preset.id.clone(),
         status: status.into(),
