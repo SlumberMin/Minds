@@ -3269,3 +3269,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 
 - recipe 与 pipeline 各一份 `$id.output`/`$input.name` 解析合为 `recipe::resolve_references` 单一实现；Pipeline 执行补 is_success 判定（错误结果不再记成功，与 Recipe 一致）。
 - tool-system token 53308→53246；工作仍在 refactor/nanolize-slim 分支。
+
+## 2026-12-12：Nanolize 第五轮与分支量化
+
+- 删除无调用方的 file-viewer.tsx（92 行）。
+- 四轮累计（分支 refactor/nanolize-slim vs 基线 97e4856）：token 五目录合计 697703→696572（−1131），其余目录零变化（如实记录：本仓去重天花板低，整仓重写与 vendor 红线冲突已在 33 号计划说明）。
+- 分支未合并、未推送，等确认。构建/启动耗时未测。
