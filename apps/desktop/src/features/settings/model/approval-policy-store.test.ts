@@ -4,7 +4,8 @@ import { useApprovalPolicyStore } from "./approval-policy-store";
 
 const mock = vi.hoisted(() => ({
 	approvalPolicy: vi.fn<() => Promise<ApprovalPolicy | null>>(),
-	setApprovalPolicy: vi.fn<(policy: ApprovalPolicy) => Promise<ApprovalPolicy | null>>(),
+	setApprovalPolicy:
+		vi.fn<(policy: ApprovalPolicy, migrateOnly?: boolean) => Promise<ApprovalPolicy | null>>(),
 	resetApprovalPresets: vi.fn<() => Promise<ApprovalPolicy | null>>(),
 }));
 
@@ -54,10 +55,58 @@ function answerWithSaved(): void {
 beforeEach(() => {
 	vi.resetAllMocks();
 	localStorage.clear();
-	useApprovalPolicyStore.setState({ policy: EMPTY, loaded: false, hosted: true, error: null });
+	useApprovalPolicyStore.setState({
+		policy: EMPTY,
+		loaded: false,
+		hosted: true,
+		saving: false,
+		error: null,
+	});
 });
 
 describe("approval policy store", () => {
+	it("shares a first read and serializes mode changes without publishing unconfirmed access", async () => {
+		mock.approvalPolicy.mockResolvedValue(HOSTED);
+		const store = useApprovalPolicyStore.getState;
+		await Promise.all([store().ensureLoaded(), store().ensureLoaded()]);
+		expect(mock.approvalPolicy).toHaveBeenCalledTimes(1);
+		let release!: (value: ApprovalPolicy) => void;
+		mock.setApprovalPolicy.mockReturnValueOnce(
+			new Promise((resolve) => {
+				release = resolve;
+			}),
+		);
+		answerWithSaved();
+		const first = store().setMode("yolo");
+		const second = store().setMode("read-only");
+		expect(store().saving).toBe(true);
+		expect(store().policy.mode).toBe("ask-before-write");
+		expect(mock.setApprovalPolicy).toHaveBeenCalledTimes(1);
+		release({ ...HOSTED, mode: "yolo", hooks: [hook] });
+		await Promise.all([first, second]);
+		expect(store().saving).toBe(false);
+		expect(store().policy.mode).toBe("read-only");
+		expect(mock.setApprovalPolicy.mock.calls[1]?.[0].hooks).toEqual([hook]);
+	});
+
+	it("does not carry a rejected mode into another edit, and can reload", async () => {
+		const store = useApprovalPolicyStore.getState;
+		mock.approvalPolicy.mockResolvedValue(HOSTED);
+		await store().ensureLoaded();
+		mock.setApprovalPolicy.mockRejectedValueOnce(new Error("disk full"));
+		const write = store().setMode("yolo");
+		store().add("~/folder/");
+		await write;
+		expect(store().policy).toEqual(HOSTED);
+		expect(store().error).toContain("没能保存");
+		expect(mock.setApprovalPolicy).toHaveBeenCalledTimes(1);
+		await store().reload();
+		expect(store().error).toBeNull();
+		answerWithSaved();
+		await store().setMode("read-only");
+		expect(store().policy.mode).toBe("read-only");
+	});
+
 	it("takes the policy the host holds", async () => {
 		mock.approvalPolicy.mockResolvedValue(HOSTED);
 		await useApprovalPolicyStore.getState().ensureLoaded();
@@ -157,6 +206,23 @@ describe("approval policy store", () => {
 		mock.resetApprovalPresets.mockResolvedValue(HOSTED);
 		await useApprovalPolicyStore.getState().resetPresets();
 		expect(useApprovalPolicyStore.getState().policy).toEqual(HOSTED);
+	});
+
+	it("never replaces the host's policy with a stale local mode or imports half a policy", async () => {
+		localStorage.setItem("minds.setup.approvalMode", "yolo");
+		mock.approvalPolicy.mockResolvedValue(HOSTED);
+		mock.setApprovalPolicy.mockResolvedValue(HOSTED);
+		const store = useApprovalPolicyStore.getState;
+		await store().ensureLoaded();
+		expect(mock.setApprovalPolicy).toHaveBeenCalledWith({ ...HOSTED, mode: "yolo" }, true);
+		expect(store().policy).toEqual(HOSTED);
+
+		localStorage.removeItem("minds.settings.approvalMigrated");
+		localStorage.setItem("minds.settings.hooks", JSON.stringify([hook, {}]));
+		mock.setApprovalPolicy.mockClear();
+		await store().reload();
+		expect(mock.setApprovalPolicy).not.toHaveBeenCalled();
+		expect(store().policy).toEqual(HOSTED);
 	});
 
 	it("removes a hook by id and keeps the rest", async () => {

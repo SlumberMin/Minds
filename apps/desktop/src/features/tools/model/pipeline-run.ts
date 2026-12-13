@@ -42,7 +42,7 @@ export async function runPipeline(
 	onStatus: (nodeId: string, status: NodeRunStatus, detail?: string) => void,
 ): Promise<{ ok: boolean; message: string }> {
 	const order = topoOrder(nodes, edges);
-	if (!order) return { ok: false, message: "管道里有环，无法确定执行顺序。" };
+	if (!order) return { ok: false, message: "步骤之间形成了循环，请移除重复连接的步骤后重试。" };
 	const outputs = new Map<string, unknown>();
 	const byId = new Map(nodes.map((n) => [n.id, n]));
 	for (const id of order) onStatus(id, "pending");
@@ -64,8 +64,8 @@ export async function runPipeline(
 			const message = error instanceof Error ? error.message : String(error);
 			onStatus(id, "failed", message);
 			for (const rest of order.slice(i + 1)) onStatus(rest, "skipped");
-			return { ok: false, message: `节点 ${node.toolId} 失败：${message}` };
+			return { ok: false, message: `第 ${i + 1} 步运行失败。${message}` };
 		}
 	}
-	return { ok: true, message: `已完成 ${order.length} 个节点。` };
+	return { ok: true, message: `已完成 ${order.length} 个步骤。` };
 }

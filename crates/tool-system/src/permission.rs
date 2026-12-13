@@ -5,12 +5,7 @@
 //! load-bearing metadata, not documentation. `readOnlyHint` causes auto-approve;
 //! `destructiveHint` forces explicit confirmation.
 //!
-//! Priority order (highest first):
-//! 1. Hardcoded security rules (path traversal, dangerous commands)
-//! 2. Annotation-driven policy (readOnlyHint → Allow, destructiveHint → Ask)
-//! 3. User-persisted rules (allow/deny patterns per tool)
-//! 4. Global policy mode (ReadOnly / AskBeforeWrite / Smart / Yolo)
-//! 5. Session-level overrides (temporary allows for this session)
+//! The shared decision table (ADR-0018) considers the mode last.
 
 use serde::{Deserialize, Serialize};
 
@@ -186,6 +181,15 @@ impl ToolPermissionManager {
     /// Path arguments take part: a path rule matched by any path the call
     /// names is judged right after the hardcoded rules.
     pub fn check(&self, tool: &ToolManifest, args: &serde_json::Value) -> PermissionDecision {
+        self.check_in_mode(tool, args, self.mode)
+    }
+
+    pub(crate) fn check_in_mode(
+        &self,
+        tool: &ToolManifest,
+        args: &serde_json::Value,
+        mode: PolicyMode,
+    ) -> PermissionDecision {
         // Every source becomes one row of the shared table and the single
         // decision function decides (S8, ADR-0018); see `EVALUATION_ORDER`.
         let session = if self.session.denied.contains(&tool.id) {
@@ -216,7 +220,7 @@ impl ToolPermissionManager {
             session,
             tool_rule: self.check_rules(tool).map(opinion_of),
             annotation: self.check_annotations(&tool.annotations).map(opinion_of),
-            mode: Some(opinion_of(self.check_mode(tool))),
+            mode: Some(opinion_of(Self::check_mode(tool, mode))),
         };
         let verdict = decide(&input);
         match verdict.decision {
@@ -297,8 +301,8 @@ impl ToolPermissionManager {
     }
 
     /// Global policy mode decision.
-    fn check_mode(&self, tool: &ToolManifest) -> PermissionDecision {
-        match self.mode {
+    fn check_mode(tool: &ToolManifest, mode: PolicyMode) -> PermissionDecision {
+        match mode {
             PolicyMode::ReadOnly => {
                 if tool.is_read_only() {
                     PermissionDecision::Allow

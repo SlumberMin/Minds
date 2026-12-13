@@ -1,136 +1,93 @@
-/**
- * Span detail panel: shows full information about a selected span.
- */
-
-import type { ErrorCategory, RecoveryAction, SpanData, SpanKind } from "../../../bridge/trace";
+import { useState } from "react";
+import type { RecoveryAction, SpanData } from "../../../bridge/trace";
+import { ERRORS, localTime, stepName } from "../model/trace-display";
 import "./span-detail.css";
 
-function kindLabel(kind: SpanKind): string {
-	return kind.kind;
-}
-
-const CATEGORY_LABELS: Record<ErrorCategory, string> = {
-	"invalid-arguments": "A 参数无效",
-	"tool-not-found": "B 工具不存在",
-	"permission-denied": "C 权限拒绝",
-	timeout: "D 超时",
-	cancelled: "E 已取消",
-	"execution-failure": "F 执行失败",
-	"dependency-unavailable": "G 依赖不可用",
-	"provider-failure": "H 模型服务失败",
-	"environment-missing": "I 环境缺失",
-	unknown: "J 未知",
-};
-
-function categoryLabel(category: ErrorCategory): string {
-	return CATEGORY_LABELS[category];
-}
-
-const RECOVERY_LABELS: Record<RecoveryAction, string> = {
+const RECOVERY: Record<RecoveryAction, string> = {
 	none: "无",
 	retry: "自动重试",
-	"corrected-arguments": "修正参数后重试",
+	"corrected-arguments": "修正输入后重试",
 	"repaired-environment": "修复环境后重试",
-	"approved-after-denial": "批准后执行",
-	"escalated-to-user": "已转交用户",
+	"approved-after-denial": "获得允许后执行",
+	"escalated-to-user": "已转交给你处理",
 };
 
-function recoveryLabel(action: RecoveryAction): string {
-	return RECOVERY_LABELS[action];
-}
-
-function formatDurationUs(startUs: number, endUs: number | null): string {
-	if (endUs === null) return "进行中";
-	const ms = (endUs - startUs) / 1000;
-	if (ms < 1000) return `${ms.toFixed(0)}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	return `${(ms / 60_000).toFixed(1)}m`;
-}
-
-function formatTimestamp(us: number): string {
-	return new Date(us / 1000).toISOString();
-}
-
-function JsonBlock({ label, value }: { label: string; value: unknown }) {
+function DataBlock({ label, value }: { label: string; value: unknown }) {
 	if (value === null || value === undefined) return null;
-	const json = typeof value === "string" ? value : JSON.stringify(value, null, 2);
 	return (
-		<div className="span-detail__block">
-			<div className="span-detail__block-label">{label}</div>
-			<pre className="span-detail__block-content">{json}</pre>
+		<div>
+			<p className="mb-1 text-muted-foreground">{label}</p>
+			<pre>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</pre>
 		</div>
 	);
 }
 
 export function SpanDetailPanel({ span }: { span: SpanData }) {
+	const [technical, setTechnical] = useState(false);
+	const { input, output, error } = span;
+	const recovery = error?.recoveryAction ?? span.recoveryAction;
+	const category = error?.category ?? span.errorCategory;
 	return (
 		<div className="span-detail">
-			<header className="span-detail__header">
-				<h4>{span.name}</h4>
-				<span className={`span-row__kind span-kind--${span.kind.kind}`}>
-					{kindLabel(span.kind)}
-				</span>
-				<span className={`span-row__status span-row__status--${span.status}`}>{span.status}</span>
-			</header>
-
-			<div className="span-detail__section">
-				<div className="span-detail__row">
-					<span className="span-detail__label">ID</span>
-					<span className="span-detail__value">{span.id}</span>
-				</div>
-				{span.parentId && (
-					<div className="span-detail__row">
-						<span className="span-detail__label">Parent</span>
-						<span className="span-detail__value">{span.parentId}</span>
-					</div>
-				)}
-				<div className="span-detail__row">
-					<span className="span-detail__label">Duration</span>
-					<span className="span-detail__value">
-						{formatDurationUs(span.startedAt, span.finishedAt)}
-					</span>
-				</div>
-				<div className="span-detail__row">
-					<span className="span-detail__label">Started</span>
-					<span className="span-detail__value">{formatTimestamp(span.startedAt)}</span>
-				</div>
-				{span.finishedAt && (
-					<div className="span-detail__row">
-						<span className="span-detail__label">Finished</span>
-						<span className="span-detail__value">{formatTimestamp(span.finishedAt)}</span>
-					</div>
-				)}
-			</div>
-
-			<JsonBlock label="Input" value={span.input?.value} />
-			<JsonBlock label="Output" value={span.output?.value} />
-
-			{span.error && (
-				<div className="span-detail__section span-detail__section--error">
-					<div className="span-detail__row">
-						<span className="span-detail__label">Error</span>
-						<span className="span-detail__value">{span.error.kind}</span>
-					</div>
-					<div className="span-detail__row">
-						<span className="span-detail__label">Message</span>
-						<span className="span-detail__value">{span.error.message}</span>
-					</div>
-					{span.error.category && (
-						<div className="span-detail__row">
-							<span className="span-detail__label">分类</span>
-							<span className="span-detail__value">{categoryLabel(span.error.category)}</span>
-						</div>
-					)}
-					{span.error.recoveryAction && span.error.recoveryAction !== "none" && (
-						<div className="span-detail__row">
-							<span className="span-detail__label">恢复</span>
-							<span className="span-detail__value">{recoveryLabel(span.error.recoveryAction)}</span>
-						</div>
-					)}
-				</div>
+			<p>
+				{stepName(span)}，开始于 {localTime(span.startedAt)}
+			</p>
+			{(span.kind.kind === "tool" || span.kind.kind === "approval") && span.kind.toolName && (
+				<p className="text-muted-foreground">
+					工具名称　<code>{span.kind.toolName}</code>
+				</p>
 			)}
-
-			{span.events.length > 0 && <JsonBlock label="Events" value={span.events} />}
+			{category && <p className="text-destructive">{ERRORS[category]}</p>}
+			{error?.message && <DataBlock label="错误信息" value={error.message} />}
+			{recovery && recovery !== "none" && <p>后续处理　{RECOVERY[recovery]}</p>}
+			{input && (
+				<DataBlock
+					label={input.source === "ref" ? "输入内容的引用" : "输入内容"}
+					value={input.value}
+				/>
+			)}
+			{output && (
+				<DataBlock
+					label={output.source === "ref" ? "输出内容的引用" : "输出内容"}
+					value={output.value}
+				/>
+			)}
+			{!input && !output && !error && (
+				<p className="text-muted-foreground">这一步没有记录输入或输出。</p>
+			)}
+			<details onToggle={(event) => setTechnical(event.currentTarget.open)}>
+				<summary>技术详情</summary>
+				{technical && (
+					<div className="flex flex-col gap-2">
+						<dl className="trace-facts">
+							<dt>步骤名称</dt>
+							<dd>{span.name}</dd>
+							<dt>步骤编号</dt>
+							<dd>{span.id}</dd>
+							{span.parentId && (
+								<>
+									<dt>上级步骤</dt>
+									<dd>{span.parentId}</dd>
+								</>
+							)}
+							{span.finishedAt !== null && (
+								<>
+									<dt>结束时间</dt>
+									<dd>{localTime(span.finishedAt)}</dd>
+								</>
+							)}
+							{error && (
+								<>
+									<dt>错误类型</dt>
+									<dd>{error.kind}</dd>
+								</>
+							)}
+						</dl>
+						<DataBlock label="步骤属性" value={span.kind} />
+						{span.events.length > 0 && <DataBlock label="相关事件" value={span.events} />}
+					</div>
+				)}
+			</details>
 		</div>
 	);
 }

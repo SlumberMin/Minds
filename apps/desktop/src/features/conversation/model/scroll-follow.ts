@@ -4,14 +4,13 @@
  * Streaming makes this subtle: new content keeps arriving while the user may
  * have scrolled up to read something. Two rules, both checked by tests:
  *
- * 1. follow only while the user is within `STICK_THRESHOLD_PX` of the bottom;
- * 2. once the user scrolls up, stop following until they either scroll back
- *    down or press "back to latest".
+ * 1. preserve the reader's intent across resizes, including a large append;
+ * 2. scrolling up pauses immediately, scrolling back near the end resumes.
  *
  * The decision is a pure function so the behaviour is testable without a DOM.
  */
 
-/** Distance from the bottom within which auto-follow stays on. */
+/** Distance from the bottom within which scrolling down resumes following. */
 export const STICK_THRESHOLD_PX = 40;
 
 export interface ScrollMetrics {
@@ -47,14 +46,16 @@ export const initialFollowState: FollowState = { following: true, showJump: fals
  * must not re-enable following if the user scrolled up, and must not turn it off
  * if they are at the bottom.
  */
-export function updateFollow(metrics: ScrollMetrics): FollowState {
-	const nearBottom = shouldStick(metrics);
-	return {
-		following: nearBottom,
-		// Offer the jump button whenever we are not following and there is
-		// actually something below to jump to.
-		showJump: !nearBottom && distanceFromBottom(metrics) > STICK_THRESHOLD_PX,
-	};
+export function updateFollow(
+	metrics: ScrollMetrics,
+	reason: FollowReason = "user-scrolled-down",
+	previous: FollowState = initialFollowState,
+): FollowState {
+	// A collapse can clamp the scroll position to the end. Allow fractional pixels.
+	if (distanceFromBottom(metrics) <= 1) return initialFollowState;
+	if (reason === "content-grew") return previous;
+	const following = reason === "user-scrolled-down" && shouldStick(metrics);
+	return { following, showJump: !following };
 }
 
 /** The state after the user explicitly asks to jump to the latest message. */

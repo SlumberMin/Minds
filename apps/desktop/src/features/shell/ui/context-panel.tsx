@@ -14,7 +14,7 @@
  */
 
 import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
-import { cn, IconButton } from "@minds/ui";
+import { IconButton } from "@minds/ui";
 import { Activity, Gauge, Inbox, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useCapability } from "../../conversation/model/capability-store";
@@ -26,16 +26,12 @@ import { SubagentPanel } from "../../conversation/ui/subagent-panel";
 import { ToolCallList } from "../../conversation/ui/tool-call-list";
 import { UsagePanel } from "../../conversation/ui/usage-panel";
 import { useShellStore } from "../model/shell-store";
+import { panelVisible } from "../model/use-workbench-layout";
 import { TurnInspector } from "./turn-inspector";
 
 type PanelView = "pending" | "execution" | "usage";
 
-export interface ContextPanelProps {
-	/** The window is too narrow for a fourth column: float over the content. */
-	overlay: boolean;
-}
-
-export function ContextPanel({ overlay }: ContextPanelProps) {
+export function ContextPanel() {
 	const panelMode = useShellStore((state) => state.panelMode);
 	const setPanelMode = useShellStore((state) => state.setPanelMode);
 	const pending = useConversationStore((state) => state.pendingRequests);
@@ -44,38 +40,23 @@ export function ContextPanel({ overlay }: ContextPanelProps) {
 	// A request the user has not seen yet reopens a panel they closed: a blocked
 	// agent is the one thing that must not be missed. The header's pending badge
 	// is what stays visible if they close it again.
-	const seen = useRef(pending.length);
+	const seen = useRef(new Set(pending.map((request) => request.requestId)));
 	useEffect(() => {
-		if (pending.length > seen.current && panelMode === "hidden") setPanelMode("auto");
-		seen.current = pending.length;
-	}, [panelMode, pending.length, setPanelMode]);
+		if (panelMode !== "auto" && pending.some((request) => !seen.current.has(request.requestId)))
+			setPanelMode("auto");
+		seen.current = new Set(pending.map((request) => request.requestId));
+	}, [panelMode, pending, setPanelMode]);
 
-	const view: PanelView | null =
-		panelMode === "hidden"
-			? null
-			: panelMode === "execution"
-				? "execution"
-				: panelMode === "usage"
-					? "usage"
-					: "pending";
-	// `auto` is the pending view, and it disappears on its own once the queue
-	// is empty — that is what "nothing needs you" should look like. A runtime
-	// that cannot raise requests never shows the queue at all.
-	const visible = view === "pending" ? requests.enabled && pending.length > 0 : view !== null;
-
-	if (!visible) return null;
+	if (!panelVisible(panelMode, requests.enabled && pending.length > 0)) return null;
+	const view: PanelView =
+		panelMode === "execution" || panelMode === "usage" ? panelMode : "pending";
 
 	return (
 		<section
-			aria-label="上下文面板"
-			className={cn(
-				"flex h-full w-[336px] shrink-0 flex-col border-l border-border",
-				// Too narrow for four columns: float over the content rather than
-				// squeeze the transcript it is supposed to sit beside.
-				overlay && "absolute inset-y-0 right-0 z-20 bg-background shadow-popover",
-			)}
+			aria-label="任务详情"
+			className="flex h-full w-[336px] shrink-0 flex-col border-l border-border bg-background"
 		>
-			<div className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+			<div className="flex h-11 shrink-0 items-center gap-1 border-b border-border px-2">
 				<PanelTab
 					active={view === "pending"}
 					icon={<Inbox size={13} strokeWidth={1.5} aria-hidden="true" />}
@@ -86,7 +67,7 @@ export function ContextPanel({ overlay }: ContextPanelProps) {
 				<PanelTab
 					active={view === "execution"}
 					icon={<Activity size={13} strokeWidth={1.5} aria-hidden="true" />}
-					label="执行"
+					label="执行步骤"
 					onClick={() => setPanelMode("execution")}
 				/>
 				<PanelTab
@@ -97,7 +78,7 @@ export function ContextPanel({ overlay }: ContextPanelProps) {
 				/>
 				<IconButton
 					className="ml-auto"
-					label="收起上下文面板"
+					label="收起任务详情"
 					size="sm"
 					onClick={() => setPanelMode("hidden")}
 				>
@@ -133,8 +114,8 @@ function PanelTab({
 			aria-pressed={active}
 			className={
 				active
-					? "minds-pressable inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-2xs font-medium text-foreground"
-					: "minds-pressable inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground"
+					? "minds-pressable inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1.5 text-xs font-medium text-foreground"
+					: "minds-pressable inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
 			}
 			onClick={onClick}
 		>

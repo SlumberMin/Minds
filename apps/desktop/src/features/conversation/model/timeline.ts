@@ -29,6 +29,8 @@ export type TimelineItem =
 	  };
 
 export interface TimelineTurn {
+	/** First entry stays stable when history is prepended or a turn id arrives late. */
+	key: string;
 	/** `null` for items the runtime never placed inside a turn. */
 	turn: TurnEntry | null;
 	/** Position among the turns the runtime started, 1-based; 0 when unknown. */
@@ -50,7 +52,7 @@ export function isFailedCall(call: ToolCallEntry): boolean {
  * as success.
  */
 export function isGroupable(call: ToolCallEntry): boolean {
-	return call.phase === "finished" && !isFailedCall(call);
+	return call.phase === "finished" && call.pendingRequestId === null && !isFailedCall(call);
 }
 
 /** Observed duration of one call, or `null` when the host did not measure it. */
@@ -129,28 +131,36 @@ function groupItems(entries: readonly TimelineEntry[]): TimelineItem[] {
 /**
  * Cut an ordered stream into turn blocks.
  *
- * Items the runtime never placed in a turn (a transcript read from disk before
- * any `turn-started`, a message that arrived outside a turn) keep their own
- * block with no header rather than being invented into a turn.
+ * History may have no turn ids, or share one id after a live turn adopts it.
+ * Always start a block at a user message. Only the last block for an id owns
+ * its timing, usage and status, so older questions don't appear to be live.
  */
 export function groupIntoTurns(
 	entries: readonly TimelineEntry[],
 	turns: readonly TurnEntry[],
 ): TimelineTurn[] {
 	const known = new Map(turns.map((turn, index) => [turn.id, { turn, number: index + 1 }]));
-	const blocks: Array<{ turnId: string | null; entries: TimelineEntry[] }> = [];
+	const blocks: { key: string; turnId: string | null; entries: TimelineEntry[] }[] = [];
+	const owners = new Map<string, string>();
 	for (const entry of entries) {
 		const turnId = entry.kind === "message" ? entry.message.turnId : entry.call.turnId;
 		const last = blocks.at(-1);
-		if (last && last.turnId === turnId) last.entries.push(entry);
-		else blocks.push({ turnId, entries: [entry] });
+		const question = entry.kind === "message" && entry.message.role === "user";
+		if (last && last.turnId === turnId && !question) {
+			last.entries.push(entry);
+			continue;
+		}
+		const key = entry.kind === "message" ? `message:${entry.message.id}` : `tool:${entry.call.id}`;
+		blocks.push({ key, turnId, entries: [entry] });
+		if (turnId !== null) owners.set(turnId, key);
 	}
-	return blocks.map((block) => {
-		const found = block.turnId === null ? undefined : known.get(block.turnId);
+	return blocks.map(({ key, turnId, entries }) => {
+		const found = turnId !== null && owners.get(turnId) === key ? known.get(turnId) : undefined;
 		return {
+			key,
 			turn: found?.turn ?? null,
 			number: found?.number ?? 0,
-			items: groupItems(block.entries),
+			items: groupItems(entries),
 		};
 	});
 }

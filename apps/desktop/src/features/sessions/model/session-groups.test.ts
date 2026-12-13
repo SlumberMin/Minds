@@ -1,71 +1,89 @@
 import { describe, expect, it } from "vitest";
 import type { SessionSummaryDto } from "../../../bridge";
-import { bucketOf, groupSessions } from "./session-groups";
+import { filterSessionGroups, groupSessions, sessionPathKey } from "./session-groups";
 
-const NOW = new Date(2026, 11, 8, 15, 30);
-
-function session(id: string, timestamp: string): SessionSummaryDto {
+function session(id: string, cwd: string): SessionSummaryDto {
 	return {
 		id,
 		title: id,
-		timestamp,
-		cwd: "C:/work/minds",
+		timestamp: "2026-12-08T10:00:00Z",
+		cwd,
 		entryCount: 3,
 		malformedLines: 0,
 		degraded: false,
 	};
 }
 
-describe("bucketOf", () => {
-	it("puts the same calendar day in today, whatever the clock time", () => {
-		expect(bucketOf(new Date(2026, 11, 8, 0, 5).toISOString(), NOW)).toBe("today");
-		expect(bucketOf(new Date(2026, 11, 8, 23, 55).toISOString(), NOW)).toBe("today");
+describe("workspace groups", () => {
+	it("keeps index order and the original paths, separating same-name folders", () => {
+		const first = session("first", "D:\\Work\\Demo\\");
+		const last = session("last", "d:/work/demo");
+		const groups = groupSessions([first, session("other", "C:/Work/Demo"), last]);
+		expect(groups.map((group) => group.path)).toEqual([first.cwd, "C:/Work/Demo"]);
+		expect(groups.map((group) => group.pathHint)).toEqual([first.cwd, "C:/Work/Demo"]);
+		expect(groups[0]?.sessions).toEqual([first, last]);
+		expect(groups[0]?.key).toBe(groupSessions([last])[0]?.key);
+		expect(groupSessions([])).toEqual([]);
 	});
 
-	it("puts the previous calendar day in yesterday", () => {
-		expect(bucketOf(new Date(2026, 11, 7, 23, 59).toISOString(), NOW)).toBe("yesterday");
+	it("shows the differing parent even with a long common prefix", () => {
+		const groups = groupSessions([
+			session("a", "/home/projects/long-parent/one/demo"),
+			session("b", "/home/projects/long-parent/two/demo"),
+		]);
+		expect(groups.map((group) => group.pathHint)).toEqual(["…/one/demo", "…/two/demo"]);
 	});
 
-	it("puts anything older in earlier", () => {
-		expect(bucketOf(new Date(2026, 11, 6, 10, 0).toISOString(), NOW)).toBe("earlier");
+	it("folds Windows extended and network paths but respects POSIX case and roots", () => {
+		expect(sessionPathKey("\\\\?\\C:\\Work\\Demo")).toBe(sessionPathKey("c:/work/demo/"));
+		expect(sessionPathKey("\\\\?\\UNC\\NAS\\Share")).toBe(sessionPathKey("//nas/share/"));
+		expect(sessionPathKey("\\\\NAS\\Share")).toBe(sessionPathKey("//nas/Share"));
+		expect(sessionPathKey("/Home/A/")).not.toBe(sessionPathKey("/home/A"));
+		expect(sessionPathKey("/home//a/")).toBe("/home/a");
+		expect(sessionPathKey("/")).toBe("/");
 	});
 
-	it("treats an unparseable timestamp as the oldest bucket", () => {
-		expect(bucketOf("not a date", NOW)).toBe("earlier");
-	});
-
-	it("treats a clock ahead of the reader as today rather than a negative age", () => {
-		expect(bucketOf(new Date(2026, 11, 9, 1, 0).toISOString(), NOW)).toBe("today");
-	});
-});
-
-describe("groupSessions", () => {
-	it("returns buckets in reading order and drops the empty ones", () => {
+	it("uses the registered identity for subdirectories and never infers one from a name", () => {
+		const workspace = { id: "one", name: "Demo" };
 		const groups = groupSessions(
 			[
-				session("old", new Date(2026, 10, 1).toISOString()),
-				session("now", new Date(2026, 11, 8, 9).toISOString()),
-				session("yest", new Date(2026, 11, 7, 9).toISOString()),
+				session("one", "/work/Demo"),
+				session("two", "/copy/Demo"),
+				session("child", "/work/Demo/src"),
+				session("outside", "/archive/Demo"),
 			],
-			NOW,
+			new Map([
+				["/work/Demo", workspace],
+				["/work/Demo/src", workspace],
+				["/copy/Demo", { id: "two", name: "Demo" }],
+			]),
 		);
-		expect(groups.map((group) => group.label)).toEqual(["今天", "昨天", "更早"]);
-		expect(groups[0]?.sessions.map((entry) => entry.id)).toEqual(["now"]);
+		expect(groups.map((group) => group.sessions.map((row) => row.id))).toEqual([
+			["one", "child"],
+			["two"],
+			["outside"],
+		]);
+		expect(groups.every((group) => group.pathHint)).toBe(true);
 	});
 
-	it("keeps the input order inside a bucket", () => {
-		const groups = groupSessions(
-			[
-				session("a", new Date(2026, 11, 8, 9).toISOString()),
-				session("b", new Date(2026, 11, 8, 10).toISOString()),
-			],
-			NOW,
-		);
-		expect(groups).toHaveLength(1);
-		expect(groups[0]?.sessions.map((entry) => entry.id)).toEqual(["a", "b"]);
+	it("keeps blank historical directories separate even from a real folder with that label", () => {
+		const groups = groupSessions([
+			session("old", ""),
+			session("real", "/未关联工作区"),
+			session("blank", "  "),
+		]);
+		expect(groups).toHaveLength(2);
+		expect(groups[0]).toMatchObject({ label: "未关联工作区", path: "" });
+		expect(groups[0]?.sessions.map((row) => row.id)).toEqual(["old", "blank"]);
 	});
 
-	it("returns nothing for an empty list", () => {
-		expect(groupSessions([], NOW)).toEqual([]);
+	it("filters by title, name and full path without losing same-name context", () => {
+		const groups = groupSessions([session("ReadMe", "D:\\Work\\Demo"), session("笔记", "C:/Demo")]);
+		expect(filterSessionGroups(groups, "  DEMO ", new Map())).toEqual(groups);
+		expect(filterSessionGroups(groups, "readme", new Map())).toEqual([groups[0]]);
+		expect(filterSessionGroups(groups, "d:/work", new Map())).toEqual([groups[0]]);
+		expect(filterSessionGroups(groups, "C:\\Demo\\", new Map())).toEqual([groups[1]]);
+		expect(filterSessionGroups(groups, "笔记", new Map())).toEqual([groups[1]]);
+		expect(filterSessionGroups(groups, "未知", new Map())).toEqual([]);
 	});
 });

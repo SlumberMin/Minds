@@ -1,10 +1,13 @@
-import { Check, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { Fragment } from "react";
 import { useConversationStore } from "../model/conversation-store";
-import type { TimelineItem, TimelineTurn } from "../model/timeline";
+import type { TimelineTurn } from "../model/timeline";
 import { formatDuration, toolDuration } from "../model/tool-target";
+import { type TurnPhase, turnActivity } from "../model/turn-activity";
 import { turnChangedFiles, turnGoal } from "../model/turn-changes";
 import { MessageItem } from "./message-item";
 import { type OpenPathHandler, ToolCallItem } from "./tool-call-item";
+import { useDisclosure } from "./transcript-disclosure";
 import { TurnResultCard } from "./turn-result-card";
 import { formatTokens } from "./usage-panel";
 
@@ -12,36 +15,59 @@ export type { OpenPathHandler };
 
 interface TurnBlockProps {
 	block: TimelineTurn;
-	/** The session is still working, so an unfinished turn reads as running. */
-	live: boolean;
+	phase: TurnPhase;
 	onOpenPath?: OpenPathHandler;
 }
 
-/**
- * One turn: what the user asked, what the agent did, and what it cost.
- *
- * The header is the anchor a reader scans for — turn number, how it ended, how
- * long it took, how much it used. Everything the runtime did not report is left
- * out; a turn whose timing was never observed shows no duration rather than a
- * zero that would read as "instant".
- */
-export function TurnBlock({ block, live, onOpenPath }: TurnBlockProps) {
+/** Keep the original order when expanded, including errors and requests that
+ * remain visible in the compact view. Hidden rows don't mount Markdown or JSON. */
+export function TurnBlock({ block, phase, onOpenPath }: TurnBlockProps) {
 	const cwd = useConversationStore((state) => state.cwd);
+	const [expanded, toggle] = useDisclosure(`turn:${block.key}`);
+	const active = block.turn?.status ? null : phase;
+	const { rows, first, summary, current, caretId } = turnActivity(block.items, active);
+
 	return (
 		<section
 			aria-label={block.turn ? `第 ${block.number} 回合` : undefined}
-			className="flex flex-col gap-3"
-			style={{
-				contentVisibility: "auto",
-				containIntrinsicSize: "auto 300px",
-			}}
+			className="flex min-w-0 flex-col gap-2"
 		>
-			{block.turn && <TurnHeader turn={block.turn} number={block.number} live={live} />}
-			{block.items.map((item) => (
-				<TimelineRow key={rowKey(item)} item={item} onOpenPath={onOpenPath} />
-			))}
-			{block.turn?.status && (
+			{block.turn && <TurnHeader turn={block.turn} number={block.number} />}
+			{rows.map((row, index) => {
+				if (row.folded && !expanded && index !== first) return null;
+				const id = row.kind === "tool" ? row.call.id : row.message.id;
+				return (
+					<Fragment key={`${row.kind}:${id}`}>
+						{index === first && (
+							<ActivitySummary
+								summary={summary}
+								current={current}
+								expanded={expanded}
+								toggle={toggle}
+							/>
+						)}
+						{(!row.folded || expanded) &&
+							(row.kind === "tool" ? (
+								<ToolCallItem call={row.call} live={phase !== null} onOpenPath={onOpenPath} />
+							) : row.kind === "reasoning" ? (
+								<p className="max-h-60 overflow-auto py-1 pl-5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+									<span className="mr-2 font-medium">思考</span>
+									{row.message.reasoning}
+								</p>
+							) : (
+								<MessageItem message={row.message} active={row.message.id === caretId} />
+							))}
+					</Fragment>
+				);
+			})}
+			{first === -1 && current && (
+				<p role="status" className="text-xs text-muted-foreground">
+					{current}
+				</p>
+			)}
+			{!active && (
 				<TurnResultCard
+					turnKey={block.key}
 					files={turnChangedFiles(block.items)}
 					goal={turnGoal(block.items)}
 					cwd={cwd}
@@ -52,16 +78,45 @@ export function TurnBlock({ block, live, onOpenPath }: TurnBlockProps) {
 	);
 }
 
-function rowKey(item: TimelineItem): string {
-	if (item.kind === "message") return `message:${item.message.id}`;
-	if (item.kind === "tool") return `tool:${item.call.id}`;
-	return item.id;
-}
-
-function TimelineRow({ item, onOpenPath }: { item: TimelineItem; onOpenPath?: OpenPathHandler }) {
-	if (item.kind === "message") return <MessageItem message={item.message} />;
-	if (item.kind === "tool") return <ToolCallItem call={item.call} onOpenPath={onOpenPath} />;
-	return <ToolCallGroup group={item} onOpenPath={onOpenPath} />;
+function ActivitySummary({
+	summary,
+	current,
+	expanded,
+	toggle,
+}: {
+	summary: string | null;
+	current: string | null;
+	expanded: boolean;
+	toggle: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			aria-expanded={expanded}
+			aria-label={`${expanded ? "收起" : "展开"}活动详情，${[summary, current].filter(Boolean).join("，")}`}
+			onClick={toggle}
+			className="group flex min-h-8 max-w-full min-w-0 cursor-pointer items-center gap-1.5 self-start rounded-md px-1 py-1 text-left text-xs text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-muted"
+		>
+			<ChevronRight
+				size={14}
+				strokeWidth={1.5}
+				aria-hidden="true"
+				className="shrink-0 transition-transform duration-(--motion-fast) group-aria-expanded:rotate-90 motion-reduce:transition-none"
+			/>
+			<span className="min-w-0">
+				{current && (
+					<span role="status" className="block truncate text-foreground" title={current}>
+						{current}
+					</span>
+				)}
+				{summary && (
+					<span className="block truncate" title={summary}>
+						{summary}
+					</span>
+				)}
+			</span>
+		</button>
+	);
 }
 
 const STATUS_LABEL = {
@@ -70,88 +125,22 @@ const STATUS_LABEL = {
 	failed: "失败",
 } as const;
 
-function TurnHeader({
-	turn,
-	number,
-	live,
-}: {
-	turn: NonNullable<TimelineTurn["turn"]>;
-	number: number;
-	live: boolean;
-}) {
+function TurnHeader({ turn, number }: { turn: NonNullable<TimelineTurn["turn"]>; number: number }) {
 	const duration = toolDuration(turn.startedAt, turn.finishedAt);
-	const status = turn.status ? STATUS_LABEL[turn.status] : live ? "进行中" : null;
-
 	return (
-		<header className="flex items-center gap-2 border-b border-border/60 pb-1.5 text-2xs text-muted-foreground tabular-nums">
-			<span className="font-medium text-foreground">回合 {number}</span>
-			{status && (
-				<span className={turn.status === "failed" ? "text-destructive" : undefined}>{status}</span>
-			)}
-			{duration !== null && (
-				<span className="font-mono" title="由本机观测到的耗时，不是 AI 引擎上报的">
-					{formatDuration(duration)}
+		<header className="flex flex-wrap items-center gap-2 text-2xs text-muted-foreground tabular-nums">
+			<span>回合 {number}</span>
+			{turn.status && (
+				<span className={turn.status === "failed" ? "text-destructive" : undefined}>
+					{STATUS_LABEL[turn.status]}
 				</span>
 			)}
+			{duration !== null && <span title="本机记录的耗时">{formatDuration(duration)}</span>}
 			{turn.usage && (
-				<span
-					className="font-mono"
-					title={`输入 ${turn.usage.inputTokens} / 输出 ${turn.usage.outputTokens}`}
-				>
+				<span title={`输入 ${turn.usage.inputTokens} / 输出 ${turn.usage.outputTokens}`}>
 					用量 {formatTokens(turn.usage.totalTokens)}
 				</span>
 			)}
 		</header>
-	);
-}
-
-/**
- * Several consecutive calls of one tool, folded into a single row.
- *
- * A turn that reads nine files should not be nine rows of the same sentence.
- * The group only ever contains finished, successful calls — a failure stays
- * visible on its own — so a collapsed group never hides something the user has
- * to see.
- */
-function ToolCallGroup({
-	group,
-	onOpenPath,
-}: {
-	group: Extract<TimelineItem, { kind: "tool-group" }>;
-	onOpenPath?: OpenPathHandler;
-}) {
-	return (
-		<details className="group minds-enter rounded-lg border border-border/70 bg-card/60 transition-colors open:bg-card hover:border-border">
-			<summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-2xs tabular-nums select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-				<ChevronRight
-					size={12}
-					strokeWidth={2}
-					aria-hidden="true"
-					className="shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
-				/>
-				<Check
-					size={12}
-					strokeWidth={2}
-					aria-hidden="true"
-					className="shrink-0 text-muted-foreground"
-				/>
-				<span className="shrink-0 font-mono text-foreground">{group.tool}</span>
-				<span className="min-w-0 flex-1 truncate text-muted-foreground">
-					{group.calls.length} 次调用
-				</span>
-				{group.durationMs !== null && (
-					<span className="shrink-0 font-mono text-muted-foreground" title="由本机观测到的耗时合计">
-						{formatDuration(group.durationMs)}
-					</span>
-				)}
-			</summary>
-			<ul className="space-y-1 border-t border-border px-3 py-2">
-				{group.calls.map((call) => (
-					<li key={call.id}>
-						<ToolCallItem call={call} onOpenPath={onOpenPath} />
-					</li>
-				))}
-			</ul>
-		</details>
 	);
 }

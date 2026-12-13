@@ -50,11 +50,11 @@
 	}
 }
 
-/* ui-moments pill language on the shell's own buttons (motion.md §8). */
+/* Keep the sidebar actions aligned with the session list. */
 .workbench-shell .workbench-new,
 .workbench-shell .workbench-retry,
 .workbench-shell .workbench-starters button {
-	border-radius: 999px;
+	border-radius: var(--radius-lg);
 	transition:
 		scale var(--motion-normal) var(--ease-spring),
 		opacity var(--motion-instant) var(--ease-standard),
@@ -70,9 +70,9 @@
 	scale: 0.95;
 	opacity: 0.82;
 }
-/* Leaf-tab style: the current nav item is a raised capsule. */
+/* Selected navigation stays in place. */
 .workbench-shell .workbench-nav-item {
-	border-radius: 999px;
+	border-radius: var(--radius-lg);
 	transition:
 		background-color var(--motion-fast) var(--ease-standard),
 		color var(--motion-fast) var(--ease-standard),
@@ -88,21 +88,35 @@
 	}
 }
 
-/* §25.8: one primary action per state. The heading names that action at a
-   reading size instead of a 49px banner, and the starters become a compact
-   secondary row. */
+/* The empty conversation is an entry point. Keep examples readable
+   without making them compete with the draft. */
 .workbench-shell .workbench-intro h1 {
-	font-size: var(--text-xl);
+	font-size: var(--text-3xl);
 	letter-spacing: -0.02em;
 }
 .workbench-shell .workbench-starters-compact button {
-	min-height: 36px;
+	min-height: 62px;
 	box-shadow: none;
-	background: transparent;
+	background: var(--card);
 	border: 1px solid var(--border);
+	border-radius: var(--radius-xl);
+	padding: 10px 12px;
 }
-.workbench-shell .workbench-starters-compact small {
-	display: none;
+.workbench-shell .workbench-starters-compact button:hover {
+	background: var(--accent);
+}
+.workbench-starters-compact svg {
+	color: var(--muted-foreground);
+	flex: none;
+}
+.workbench-starters-compact small {
+	margin-top: 3px;
+}
+.workbench-shell .workbench-starters-compact button:hover svg {
+	color: var(--tint);
+}
+.workbench-shell .workbench-starters-compact button:active {
+	scale: 0.985;
 }
 
 /* Apple-style chrome without native glass (2026-12-09).
@@ -183,23 +197,6 @@ body,
 	.workbench-shell .minds-thinking i {
 		animation: none;
 	}
-}
-
-/* Header status pill: neutral at rest, tinted while the agent runs. */
-.workbench-status {
-	padding: 3px 9px;
-	border-radius: 999px;
-	background: color-mix(in oklab, var(--muted-foreground) 10%, transparent);
-	transition:
-		background-color var(--motion-fast) var(--ease-standard),
-		color var(--motion-fast) var(--ease-standard);
-}
-.workbench-status[data-live="true"] {
-	background: var(--tint-soft);
-	color: var(--tint);
-}
-.workbench-status[data-live="true"]::before {
-	animation: minds-dot 900ms var(--ease-standard) infinite;
 }
 
 /* Session rows: hover surface, tinted active row with a leading bar,
@@ -292,13 +289,11 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.workbench-status,
 	.session-row,
 	.session-row-actions,
 	.palette-row {
 		transition: none;
 	}
-	.workbench-status[data-live="true"]::before,
 	.session-row-live::before {
 		animation: none;
 	}

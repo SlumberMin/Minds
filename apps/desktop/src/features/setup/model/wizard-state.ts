@@ -8,7 +8,7 @@
  *
  * Steps:
  *   detecting → (found | missing | version-mismatch) → obtaining? → verifying
- *             → installed? → configuring → choosing-mode → done
+ *             → installed? → configuring → preferences → capabilities → choosing-mode → done
  *
  * `found` short-circuits to `configuring`: a machine that already has OMP
  * installed is never asked to install it again. A download this wizard performed
@@ -26,6 +26,8 @@ export type WizardStep =
 	| "verifying"
 	| "installed"
 	| "configuring"
+	| "preferences"
+	| "capabilities"
 	| "choosing-mode"
 	| "done"
 	| "error";
@@ -48,6 +50,9 @@ export interface WizardState {
 	/** Whether a provider is already configured in the runtime's own config. */
 	providerConfigured: boolean;
 	approvalMode: ApprovalMode;
+	/** Keep the host's choice unless the user explicitly changes it. */
+	originalMode: ApprovalMode | null;
+	approvalPhase: "loading" | "ready" | "saving" | "failed";
 	/** The step to return to when the user retries after an error. */
 	failedStep: WizardStep | null;
 	error: string | null;
@@ -60,6 +65,8 @@ export const initialWizardState: WizardState = {
 	detected: null,
 	providerConfigured: false,
 	approvalMode: "ask-before-write",
+	originalMode: null,
+	approvalPhase: "loading",
 	failedStep: null,
 	error: null,
 	progress: null,
@@ -87,8 +94,10 @@ export function effectFor(state: WizardState): WizardEffect | null {
 			return { kind: "detect" };
 		case "obtaining":
 			return { kind: "download-runtime" };
-		case "done":
-			return { kind: "write-approval-mode", mode: state.approvalMode };
+		case "choosing-mode":
+			return state.approvalPhase === "saving"
+				? { kind: "write-approval-mode", mode: state.approvalMode }
+				: null;
 		default:
 			return null;
 	}
@@ -156,15 +165,29 @@ export function acceptInstalled(state: WizardState): WizardState {
 
 /** The provider step: either it is configured, or the user must do it. */
 export function providerResolved(state: WizardState, configured: boolean): WizardState {
-	return { ...state, providerConfigured: configured, step: "choosing-mode" };
+	return { ...state, providerConfigured: configured, step: "preferences" };
+}
+
+/** Advancing past an optional step never installs, verifies or saves anything. */
+export function advanceOptionalStep(state: WizardState): WizardState {
+	if (state.step === "preferences") return { ...state, step: "capabilities" };
+	if (state.step === "capabilities") return { ...state, step: "choosing-mode" };
+	return state;
 }
 
 export function chooseApprovalMode(state: WizardState, mode: ApprovalMode): WizardState {
+	if (state.step !== "choosing-mode" || state.approvalPhase !== "ready") return state;
 	return { ...state, approvalMode: mode };
 }
 
+/** A changed mode must be acknowledged before the workbench opens its first session. */
 export function finishChoosingMode(state: WizardState): WizardState {
-	return { ...state, step: "done" };
+	if (state.step !== "choosing-mode" || state.approvalPhase !== "ready" || !state.originalMode) {
+		return state;
+	}
+	return state.approvalMode === state.originalMode
+		? { ...state, step: "done" }
+		: { ...state, approvalPhase: "saving" };
 }
 
 /** Any failure keeps the originating step so retry is exact. */
@@ -189,8 +212,14 @@ export function goBack(state: WizardState): WizardState {
 	switch (state.step) {
 		case "configuring":
 			return { ...state, step: "detecting" };
-		case "choosing-mode":
+		case "preferences":
 			return { ...state, step: "configuring" };
+		case "capabilities":
+			return { ...state, step: "preferences" };
+		case "choosing-mode":
+			return state.approvalPhase === "saving"
+				? state
+				: { ...state, step: "capabilities", error: null };
 		case "missing":
 		case "version-mismatch":
 		case "obtaining":
@@ -204,6 +233,7 @@ export function goBack(state: WizardState): WizardState {
 
 /** Can the user go back from here? */
 export function canGoBack(state: WizardState): boolean {
+	if (state.step === "choosing-mode" && state.approvalPhase === "saving") return false;
 	return [
 		"missing",
 		"version-mismatch",
@@ -211,11 +241,15 @@ export function canGoBack(state: WizardState): boolean {
 		"verifying",
 		"installed",
 		"configuring",
+		"preferences",
+		"capabilities",
 		"choosing-mode",
 	].includes(state.step);
 }
 
-/** Progress indicator: 1-based step number out of the four user-visible steps. */
+/** Completion hands control straight to the workbench, with no extra step. */
+export const TOTAL_STEPS = 5;
+
 export function stepOrdinal(state: WizardState): number {
 	switch (state.step) {
 		case "detecting":
@@ -227,10 +261,13 @@ export function stepOrdinal(state: WizardState): number {
 			return 1;
 		case "configuring":
 			return 2;
-		case "choosing-mode":
+		case "preferences":
 			return 3;
-		case "done":
+		case "capabilities":
 			return 4;
+		case "choosing-mode":
+		case "done":
+			return TOTAL_STEPS;
 		case "error":
 			return state.failedStep
 				? stepOrdinal({ ...state, step: state.failedStep, failedStep: null })

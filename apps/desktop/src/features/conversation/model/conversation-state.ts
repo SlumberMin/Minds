@@ -196,12 +196,6 @@ function updateMessage(
 	return [...messages, updated];
 }
 
-/** Does this event end the current turn's "busy" phase? */
-function phaseAfterTurn(phase: ConversationPhase, status: TurnStatus): ConversationPhase {
-	if (status === "failed") return "failed";
-	return phase === "awaiting-input" ? phase : "settled";
-}
-
 /**
  * Attribute items the runtime had not yet placed to the turn that just started.
  *
@@ -313,7 +307,14 @@ export function reduceConversation(
 		case "turn-yielded":
 			return {
 				...state,
-				phase: phaseAfterTurn(state.phase, event.status),
+				// A failed reply leaves the engine usable. Only transport failures
+				// should disable sending and offer a new connection.
+				phase:
+					state.phase === "failed"
+						? "failed"
+						: state.pendingRequests.length
+							? "awaiting-input"
+							: "settled",
 				currentTurnId: state.currentTurnId === event.turnId ? null : state.currentTurnId,
 				messages: finishStreaming(state.messages, event.turnId, event.status === "failed"),
 				lastTurnStatus: event.status,
@@ -327,6 +328,7 @@ export function reduceConversation(
 				),
 			};
 		case "session-settled":
+			if (state.phase === "failed") return state;
 			return {
 				...state,
 				phase: state.pendingRequests.length > 0 ? "awaiting-input" : "settled",
@@ -350,6 +352,7 @@ export function reduceConversation(
 				...state,
 				phase: "failed",
 				stopReason: event.reason,
+				pendingRequests: [],
 				messages: finishStreaming(state.messages, null, true),
 				currentTurnId: null,
 			};
@@ -381,7 +384,11 @@ export function removeRequest(state: ConversationState, requestId: UiRequestId):
 		...state,
 		pendingRequests,
 		phase:
-			pendingRequests.length === 0 && state.phase === "awaiting-input" ? "streaming" : state.phase,
+			pendingRequests.length === 0 && state.phase === "awaiting-input"
+				? state.lastTurnStatus && !state.currentTurnId
+					? "settled"
+					: "streaming"
+				: state.phase,
 	};
 }
 

@@ -2,7 +2,11 @@ import { memo, useMemo, useRef } from "react";
 import { useContextMenu } from "../../../components/context-menu";
 import type { ConversationMessage } from "../model/conversation-state";
 import { parseMarkdownBlocks } from "../model/markdown-blocks";
-import type { StreamingMarkdownSegments } from "../model/markdown-model";
+import type {
+	MarkdownBlock,
+	StreamingBlock,
+	StreamingMarkdownSegments,
+} from "../model/markdown-model";
 import { segmentStreamingMarkdown } from "../model/streaming-markdown";
 import { CopyButton } from "./copy-button";
 import { MarkdownBody } from "./markdown-block";
@@ -30,15 +34,15 @@ const segmentationCache = new WeakMap<object, StreamingMarkdownSegments>();
  * The cache is keyed on the message object, so a re-render that does not
  * change the text reuses the previous segmentation untouched.
  */
-function AssistantBody({ message }: { message: ConversationMessage }) {
+function AssistantBody({ message, active }: { message: ConversationMessage; active: boolean }) {
 	const previous = useRef<StreamingMarkdownSegments | null>(null);
+	const stable = useMemo(() => new WeakMap<StreamingBlock, MarkdownBlock[]>(), []);
 
 	const segments = useMemo(() => {
 		const cached = segmentationCache.get(message);
-		if (cached) return cached;
-		const next = segmentStreamingMarkdown(message.text, previous.current);
+		const next = cached ?? segmentStreamingMarkdown(message.text, previous.current);
 		previous.current = next;
-		segmentationCache.set(message, next);
+		if (!cached) segmentationCache.set(message, next);
 		return next;
 	}, [message]);
 
@@ -46,22 +50,23 @@ function AssistantBody({ message }: { message: ConversationMessage }) {
 		const parsed = [];
 		let offset = 0;
 		for (const block of segments.blocks) {
-			const start = block.end - block.content.length;
-			parsed.push(...parseMarkdownBlocks(block.content, start));
+			let blocks = stable.get(block);
+			if (!blocks) {
+				blocks = parseMarkdownBlocks(block.content, block.end - block.content.length);
+				stable.set(block, blocks);
+			}
+			parsed.push(...blocks);
 			offset = block.end;
 		}
 		if (segments.tail.length > 0) {
 			parsed.push(...parseMarkdownBlocks(segments.tail, offset));
 		}
 		return parsed;
-	}, [segments]);
+	}, [segments, stable]);
 
 	return (
 		<div className="relative">
-			<MarkdownBody blocks={blocks} />
-			{/* Only while this message is still arriving: a caret on finished text
-			    reads as "still working" for a reply that is already done. */}
-			{message.status === "streaming" && <Caret />}
+			<MarkdownBody blocks={blocks} tail={active ? <Caret /> : undefined} />
 		</div>
 	);
 }
@@ -74,22 +79,26 @@ function AssistantBody({ message }: { message: ConversationMessage }) {
  */
 export const MessageItem = memo(function MessageItem({
 	message,
+	active = false,
 }: {
 	message: ConversationMessage;
+	/** Only the live tail may draw a caret, even if older patches still say streaming. */
+	active?: boolean;
 }) {
 	const isUser = message.role === "user";
 	const isSystem = message.role === "system";
-	const streaming = message.status === "streaming";
+	const showReasoning = isUser || isSystem || message.status === "error";
 	const label = isUser ? "你的消息" : isSystem ? "系统消息" : "助手的消息";
 	const menu = useContextMenu();
 
 	return (
 		<article
 			aria-label={label}
+			aria-busy={active || undefined}
 			className="group minds-enter flex flex-col gap-1"
 			onContextMenu={(event) => {
 				// Selected text keeps the WebView's own copy menu.
-				if (window.getSelection()?.toString()) return;
+				if (!message.text || window.getSelection()?.toString()) return;
 				menu.openAt(event, [
 					{ label: "复制消息", run: () => void navigator.clipboard?.writeText(message.text) },
 				]);
@@ -108,7 +117,7 @@ export const MessageItem = memo(function MessageItem({
 						: "min-w-0 text-base leading-[1.6]"
 				}
 			>
-				{message.reasoning.length > 0 && (
+				{showReasoning && message.reasoning.length > 0 && (
 					<details className="mb-2 text-2xs text-muted-foreground">
 						<summary className="w-fit cursor-pointer rounded-sm select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
 							查看思考过程
@@ -118,29 +127,24 @@ export const MessageItem = memo(function MessageItem({
 						</p>
 					</details>
 				)}
-				{isUser ? (
-					<>
-						{message.text}
-						{streaming && <Caret />}
-					</>
-				) : (
-					<AssistantBody message={message} />
-				)}
+				{isUser ? message.text : <AssistantBody message={message} active={active} />}
 			</div>
 			{/* Hover-only, but reachable by keyboard: `focus-within` keeps it
 			    available without a pointer, and it never takes layout space. */}
-			<div
-				className={`flex h-5 items-center gap-2 opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none ${isUser ? "self-end" : ""}`}
-			>
-				<CopyButton
-					text={message.text}
-					label="复制"
-					className="minds-pressable rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-				/>
-			</div>
+			{message.text && (
+				<div
+					className={`flex h-5 items-center gap-2 opacity-0 transition-opacity duration-(--motion-fast) group-hover:opacity-100 focus-within:opacity-100 motion-reduce:transition-none ${isUser ? "self-end" : ""}`}
+				>
+					<CopyButton
+						text={message.text}
+						label="复制"
+						className="minds-pressable rounded-md px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					/>
+				</div>
+			)}
 			{message.status === "error" && (
 				<p role="alert" className="text-2xs text-destructive">
-					这条消息未能完成，上面的内容是它已经写出的部分。
+					{message.text ? "回复中断，已保留上面的内容。" : "回复中断，未收到正文。"}
 				</p>
 			)}
 		</article>

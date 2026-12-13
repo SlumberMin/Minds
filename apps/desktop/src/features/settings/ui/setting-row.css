@@ -1,0 +1,126 @@
+.preference-list {
+	container: preferences / inline-size;
+	min-width: 0;
+}
+.preference-row {
+	display: flex;
+	gap: 16px;
+	align-items: center;
+	justify-content: space-between;
+	padding-block: 13px;
+}
+.preference-row:last-child {
+	padding-bottom: 4px;
+}
+.preference-copy {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.preference-copy h3 {
+	font-size: var(--text-sm);
+	font-weight: 550;
+	line-height: 1.5;
+}
+.preference-copy p,
+.preference-copy code,
+.preference-control [role="status"] {
+	margin-block-start: 3px;
+	font-size: var(--text-xs);
+	line-height: 1.65;
+	color: var(--muted-foreground);
+}
+.preference-row [role="alert"] {
+	color: var(--destructive);
+	font-size: var(--text-xs);
+}
+.preference-control,
+.preference-control form,
+.preference-control button:not([role="switch"]) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: end;
+	gap: 6px;
+}
+.preference-control {
+	min-width: 0;
+	max-width: min(48%, 300px);
+	flex-wrap: wrap;
+	font-size: var(--text-sm);
+	overflow-wrap: anywhere;
+	font-variant-numeric: tabular-nums;
+}
+.preference-control form {
+	flex-wrap: wrap;
+	gap: 4px;
+	min-width: 0;
+}
+.preference-control form small {
+	flex-basis: 100%;
+	text-align: right;
+}
+.preference-control input,
+.preference-control select,
+.preference-control button:not([role="switch"]) {
+	border-radius: var(--radius-lg);
+	min-height: 32px;
+	padding-inline: 9px;
+	max-width: 100%;
+	cursor: pointer;
+}
+.preference-control :is(input, select) {
+	border: 1px solid var(--border);
+	background: var(--background);
+}
+.preference-control input {
+	min-width: 0;
+	width: 128px;
+	cursor: text;
+}
+.preference-control input[type="number"] {
+	width: 82px;
+}
+.preference-control select {
+	min-width: min(118px, 100%);
+}
+.preference-control button.preference-value {
+	background: var(--secondary);
+	gap: 10px;
+}
+.preference-value span {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.preference-value svg {
+	flex: none;
+	color: var(--muted-foreground);
+}
+.preference-control :is(button:not([role="switch"]), select):enabled:hover {
+	color: var(--tint);
+	background: var(--tint-soft);
+}
+.preference-control button:not([role="switch"]):enabled:active {
+	background: var(--accent);
+}
+.preference-control :is(button, select, input):focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+.preference-control button[type="submit"]:enabled {
+	color: var(--tint);
+}
+.preference-control :disabled {
+	cursor: not-allowed;
+	opacity: 0.55;
+}
+@container preferences (max-width: 440px) {
+	.preference-row:not(:has([role="switch"])) {
+		flex-direction: column;
+		align-items: start;
+		gap: 8px;
+	}
+	.preference-control {
+		max-width: 100%;
+	}
+}

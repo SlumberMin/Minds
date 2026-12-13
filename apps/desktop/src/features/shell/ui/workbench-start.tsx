@@ -16,19 +16,19 @@ const TASKS = [
 	{
 		icon: ScanSearch,
 		label: "了解项目",
-		hint: "定位入口与关键目录",
+		hint: "找出入口和主要文件",
 		draft: "请梳理这个项目的入口、目录与本地启动方式。先阅读，再给出结论。",
 	},
 	{
 		icon: GitBranch,
 		label: "审阅改动",
-		hint: "查看差异与待验证项",
+		hint: "检查还没提交的修改",
 		draft: "请审阅这个项目的当前 Git 改动，列出重要问题与需要运行的检查。",
 	},
 	{
 		icon: ListTodo,
 		label: "制定计划",
-		hint: "整理下一步与验收",
+		hint: "把想法拆成具体步骤",
 		draft: "请帮我把任务拆成可验证的步骤，并列出验收条件：",
 	},
 ] as const;
@@ -69,11 +69,13 @@ export function WorkbenchStart({
 						{workspaceName ?? "工作台"}
 					</span>
 				</div>
-				<h1>{workspaceName ? "继续这个项目" : recent ? "回到最近的项目" : "先打开一个项目"}</h1>
+				<h1>
+					{workspaceName ? "想在这里做什么？" : recent ? "从上次的文件夹继续" : "从一个文件夹开始"}
+				</h1>
 				<p>
 					{workspaceName
-						? "描述你想完成的事，或从下面选一个起点。"
-						: "选择一个文件夹，让任务在你的项目里进行。"}
+						? "选一个常用任务填入草稿，也可以直接写下你的需求。"
+						: "让助手查看和处理这里的文件。只想提个问题，也可以直接输入。"}
 				</p>
 			</header>
 			{!workspaceName && (
@@ -85,7 +87,7 @@ export function WorkbenchStart({
 						<h2 className="truncate" title={recent?.name}>
 							{recent ? recent.name : "打开工作区"}
 						</h2>
-						<p>{recent ? "在此项目中开始一个新任务" : "使用本地项目的文件和上下文"}</p>
+						<p>{recent ? "在此项目中开始一个新任务" : "选择要一起处理的文件夹"}</p>
 					</div>
 					{recent ? (
 						<>

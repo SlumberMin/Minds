@@ -6,7 +6,9 @@
  * settings rather than falling into a catch-all, and a key nobody placed stays
  * out of the default view instead of being filed somewhere arbitrary.
  */
+
 import type { SettingEntry } from "../../../bridge";
+import { hintFor, labelFor } from "./curated";
 
 export type SettingsGroupId =
 	| "general"
@@ -27,13 +29,13 @@ export interface SettingsGroup {
 
 /** The groups in navigation order: what people reach for first comes first. */
 export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
-	{ id: "general", label: "常规", summary: "默认工作区、更新、快捷键" },
+	{ id: "general", label: "常规", summary: "默认工作区、新手教程与更新" },
 	{ id: "appearance", label: "外观", summary: "主题、材质、玻璃程度" },
 	{ id: "models", label: "模型与连接", summary: "连接服务商，为当前任务选择模型" },
-	{ id: "extensions", label: "工具扩展", summary: "扩展服务器、连接状态、权限范围" },
+	{ id: "extensions", label: "工具扩展", summary: "能力中心、工具连接与权限范围" },
 	{ id: "skills", label: "技能", summary: "已安装技能、启用状态、来源" },
-	{ id: "assistants", label: "自定义助手", summary: "助手定义、可用工具、说明" },
-	{ id: "permissions", label: "权限", summary: "修改文件的权限、审批模式" },
+	{ id: "assistants", label: "自定义助手", summary: "回复风格、自定义助手与可用工具" },
+	{ id: "permissions", label: "权限", summary: "哪些操作要先问你，哪些文件可以修改" },
 	{ id: "diagnostics", label: "诊断", summary: "AI 引擎状态、日志、版本" },
 ];
 
@@ -93,9 +95,10 @@ export interface SettingsHit {
 export function searchGroups(entries: readonly SettingEntry[], query: string): SettingsHit[] {
 	const needle = query.trim().toLowerCase();
 	if (needle.length === 0) return [];
-	const matched = entries.filter(
-		(entry) =>
-			entry.key.toLowerCase().includes(needle) || entry.description.toLowerCase().includes(needle),
+	const matched = entries.filter((entry) =>
+		[entry.key, entry.description, labelFor(entry.key), hintFor(entry.key)].some((text) =>
+			text?.toLowerCase().includes(needle),
+		),
 	);
 
 	const hits: SettingsHit[] = [];

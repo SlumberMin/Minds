@@ -1,5 +1,5 @@
 import { useThemeSync } from "@minds/ui";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from "react";
 import { isTauriHost, windowMaterial } from "../bridge";
 import { NavRail, type View } from "../components/nav-rail";
 import { ViewBoundary } from "../components/view-boundary";
@@ -10,12 +10,13 @@ import { ConversationView } from "../features/conversation/ui/conversation-view"
 import { RequestModalHost } from "../features/conversation/ui/request-modal";
 import { useEngineStore } from "../features/engine/model/engine-store";
 import { useGlassOverlay } from "../features/glass/model/use-glass-overlay";
+import { useTourReplayStore } from "../features/onboarding/model/tour-replay-store";
 import { applyAppearance, readAppearance } from "../features/settings/model/appearance";
 import { useSettingsFocusStore } from "../features/settings/model/settings-focus";
 import { setupCompleted, useWizardStore } from "../features/setup/model/wizard-store";
 import { useShellStore } from "../features/shell/model/shell-store";
-import { useLayoutTier } from "../features/shell/model/use-layout-tier";
 import { useSidebarResize } from "../features/shell/model/use-sidebar-resize";
+import { useWorkbenchLayout } from "../features/shell/model/use-workbench-layout";
 import { AppHeader } from "../features/shell/ui/app-header";
 import { ContextPanel } from "../features/shell/ui/context-panel";
 import { SessionSidebar, type SidebarMode } from "../features/shell/ui/session-sidebar";
@@ -29,15 +30,7 @@ import { SetupShell } from "./setup-shell";
 import { useShellCommands } from "./use-shell-commands";
 import { useShellShortcuts } from "./use-shell-shortcuts";
 
-/**
- * The workbench is loaded on demand.
- *
- * Its view imports Monaco and xterm, which together are most of the bundle.
- * Importing it eagerly made the entry chunk 3.5 MB, so every launch parsed the
- * editor before it could paint the conversation — the single biggest cost in
- * startup. Splitting it keeps the conversation path small and pays for the
- * editor only when the user opens a workspace.
- */
+// Keep Monaco and xterm out of the conversation startup bundle.
 const WorkspaceView = lazy(async () => {
 	const module = await import("../features/workspace/ui/workspace-view");
 	return { default: module.WorkspaceView };
@@ -61,6 +54,11 @@ const ToolsView = lazy(async () => {
 const CommandPalette = lazy(async () => {
 	const module = await import("../features/palette/ui/command-palette");
 	return { default: module.CommandPalette };
+});
+
+const WelcomeTour = lazy(async () => {
+	const module = await import("../features/onboarding/ui/welcome-tour");
+	return { default: module.WelcomeTour };
 });
 
 /** A fresh UUID — OMP refuses non-UUID session ids. */
@@ -105,6 +103,32 @@ function useHasCompletedSetup(): boolean {
 	return completed;
 }
 
+function WorkbenchPage({
+	show,
+	title,
+	children,
+}: {
+	show: boolean;
+	title: string;
+	children: ReactNode;
+}) {
+	return (
+		<div className={show ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
+			<ViewBoundary title={`${title}加载失败。`}>
+				<Suspense
+					fallback={
+						<p className="m-auto text-sm text-muted-foreground" role="status">
+							正在加载{title}…
+						</p>
+					}
+				>
+					{children}
+				</Suspense>
+			</ViewBoundary>
+		</div>
+	);
+}
+
 export function App() {
 	useThemeSync();
 
@@ -113,6 +137,7 @@ export function App() {
 	applyAppearance(readAppearance());
 
 	const completed = useHasCompletedSetup();
+	const tourReplayRequested = useTourReplayStore((state) => state.requested);
 	const open = useConversationStore((state) => state.open);
 	const recoverExisting = useConversationStore((state) => state.recoverExisting);
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
@@ -132,14 +157,13 @@ export function App() {
 		if (view === "traces") setTracesVisited(true);
 		if (view === "tools") setToolsVisited(true);
 	}, [view]);
-	// Two ways to read the sidebar: the list of sessions, or the current one's
-	// branches. The tree only makes sense for the session that is open.
 	const [sidebarMode, setSidebarMode] = useState<SidebarMode>("list");
 
-	const tier = useLayoutTier();
 	const sidebarWidth = useShellStore((state) => state.sidebarWidth);
-	const sidebarCollapsed = useShellStore((state) => state.sidebarCollapsed);
-	const toggleSidebar = useShellStore((state) => state.toggleSidebar);
+	const { sidebarCollapsed, toggleSidebar } = useWorkbenchLayout(
+		view === "conversation",
+		pendingRequests.length,
+	);
 	const setPanelMode = useShellStore((state) => state.setPanelMode);
 	const { onPointerDown: onResizePointerDown } = useSidebarResize();
 	const openTarget = useOpenTargetStore((state) => state.open);
@@ -200,8 +224,14 @@ export function App() {
 	}, []);
 
 	useGlassOverlay({ runtimeId, switchTo });
-	useShellCommands({ runtimeId, setPaletteOpen, setView, startNewTask });
-	useShellShortcuts({ paletteOpen, setPaletteOpen, setView });
+	useShellCommands({ runtimeId, setPaletteOpen, setView, startNewTask, toggleSidebar, view });
+	useShellShortcuts({
+		enabled: completed && !tourReplayRequested,
+		paletteOpen,
+		setPaletteOpen,
+		setView,
+		toggleSidebar,
+	});
 
 	useEffect(() => {
 		document.addEventListener("contextmenu", shellContextMenu);
@@ -261,6 +291,7 @@ export function App() {
 			</NavRail>
 			<div className="workbench-stage flex min-w-0 flex-1 flex-col">
 				<AppHeader
+					setup={!completed}
 					view={view}
 					cwd={cwd}
 					sessionTitle={completed ? sessionTitle : null}
@@ -271,10 +302,13 @@ export function App() {
 					onOpenPalette={() => setPaletteOpen(true)}
 					onOpenWorkspace={handleOpenWorkspace}
 					pendingCount={pendingRequests.length}
-					onShowPending={() => setPanelMode("auto")}
+					onShowPending={() => {
+						setView("conversation");
+						setPanelMode("auto");
+					}}
 				/>
 
-				{/* Context panel floats beside the active view. */}
+				{/* Task details share this row with the transcript, never cover it. */}
 				<div className="relative flex min-h-0 flex-1">
 					{!completed ? (
 						<main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -283,49 +317,19 @@ export function App() {
 					) : null}
 					{/* Kept mounted once visited for handoff. */}
 					{completed && workspaceVisited && (
-						<div className={view === "workspace" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
-							<ViewBoundary title="工作区加载失败。">
-								<Suspense
-									fallback={
-										<div className="flex flex-1 items-center justify-center" aria-busy="true">
-											<span className="text-2xs text-muted-foreground">正在加载工作区…</span>
-										</div>
-									}
-								>
-									<WorkspaceView />
-								</Suspense>
-							</ViewBoundary>
-						</div>
+						<WorkbenchPage title="工作区" show={view === "workspace"}>
+							<WorkspaceView />
+						</WorkbenchPage>
 					)}
 					{completed && tracesVisited && (
-						<div className={view === "traces" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
-							<ViewBoundary title="追踪加载失败。">
-								<Suspense
-									fallback={
-										<div className="flex flex-1 items-center justify-center" aria-busy="true">
-											<span className="text-2xs text-muted-foreground">正在加载追踪…</span>
-										</div>
-									}
-								>
-									<TraceView />
-								</Suspense>
-							</ViewBoundary>
-						</div>
+						<WorkbenchPage title="运行记录" show={view === "traces"}>
+							<TraceView />
+						</WorkbenchPage>
 					)}
 					{completed && toolsVisited && (
-						<div className={view === "tools" ? "flex min-h-0 min-w-0 flex-1" : "hidden"}>
-							<ViewBoundary title="工具加载失败。">
-								<Suspense
-									fallback={
-										<div className="flex flex-1 items-center justify-center" aria-busy="true">
-											<span className="text-2xs text-muted-foreground">正在加载工具…</span>
-										</div>
-									}
-								>
-									<ToolsView />
-								</Suspense>
-							</ViewBoundary>
-						</div>
+						<WorkbenchPage title="工具箱" show={view === "tools"}>
+							<ToolsView />
+						</WorkbenchPage>
 					)}
 					{!completed ||
 					view === "workspace" ||
@@ -357,7 +361,25 @@ export function App() {
 							/>
 						</main>
 					)}
-					<ContextPanel overlay={tier !== "wide"} />
+					{completed && view === "conversation" && <ContextPanel />}
+					{completed && tourReplayRequested && (
+						<div className="absolute inset-0 z-30 flex flex-col overflow-y-auto bg-background">
+							<ViewBoundary title="新手教程加载失败。">
+								<Suspense
+									fallback={
+										<div className="flex flex-1 items-center justify-center" aria-busy="true">
+											<span className="text-2xs text-muted-foreground">正在加载教程…</span>
+										</div>
+									}
+								>
+									<WelcomeTour
+										doneLabel="完成"
+										onDone={() => useTourReplayStore.getState().clear()}
+									/>
+								</Suspense>
+							</ViewBoundary>
+						</div>
+					)}
 				</div>
 			</div>
 		</div>

@@ -1,117 +1,89 @@
 import { Button, cn } from "@minds/ui";
 import { ChevronLeft } from "lucide-react";
+import { type ReactNode, useEffect, useRef } from "react";
 
-/** Slots are positional by design: slot N is the Nth step marker. */
-const PROGRESS_SLOTS = [1, 2, 3, 4, 5, 6] as const;
+const STEPS = ["AI 引擎", "模型", "回复偏好", "可选能力", "操作权限"];
 
 interface WizardFrameProps {
 	step: number;
-	total: number;
 	title: string;
 	description: string;
-	children: React.ReactNode;
-	/** Back navigation, omitted on the first step. */
+	children: ReactNode;
 	onBack?: () => void;
-	backLabel?: string;
+	actions?: ReactNode;
 }
 
-/**
- * Shared chrome for every wizard step: a slim step indicator, the heading, the
- * body, and a single back affordance. Forward actions belong to each step so
- * they can be disabled based on that step's own validity.
- */
+/** A single, scrollable column keeps the first and last actions reachable on short windows. */
 export function WizardFrame({
 	step,
-	total,
 	title,
 	description,
 	children,
 	onBack,
-	backLabel = "返回",
+	actions,
 }: WizardFrameProps) {
-	const slots = PROGRESS_SLOTS.slice(0, total);
-	const stateOf = (slot: number): "done" | "current" | "todo" =>
-		slot < step ? "done" : slot === step ? "current" : "todo";
+	const heading = useRef<HTMLHeadingElement>(null);
+	useEffect(() => {
+		heading.current?.focus({ preventScroll: true });
+	}, []);
 
 	return (
-		<div className="wizard-card flex flex-col">
-			<ol className="wizard-steps" aria-label={`第 ${step} 步，共 ${total} 步`}>
-				{slots.map((slot) => (
+		<div className="mx-auto my-auto w-full max-w-xl shrink-0">
+			<ol
+				className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+				aria-label={`第 ${step} 步，共 ${STEPS.length} 步`}
+			>
+				{STEPS.map((name, index) => (
 					<li
-						key={slot}
-						className="flex flex-1 items-center gap-1.5 last:flex-none"
-						aria-current={slot === step ? "step" : undefined}
-					>
-						<span className="wizard-step" data-state={stateOf(slot)}>
-							{slot}
-						</span>
-						{slot < total && (
-							<span
-								className="wizard-step-line"
-								data-state={slot < step ? "done" : "todo"}
-								aria-hidden="true"
-							/>
+						key={name}
+						className={cn(
+							"flex flex-1 items-center gap-3 whitespace-nowrap last:flex-none",
+							step === index + 1 && "font-medium text-foreground",
 						)}
+						aria-current={step === index + 1 ? "step" : undefined}
+					>
+						{name}
+						{index + 1 < STEPS.length && <span className="h-px flex-1 bg-border" aria-hidden />}
 					</li>
 				))}
 			</ol>
-
-			<div key={title} className="minds-enter">
-				<p className="mt-6 text-2xs font-medium text-muted-foreground">
-					步骤 {step} / {total}
-				</p>
-				<h1 className="mt-1 text-xl font-semibold tracking-tight">{title}</h1>
-				<p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
-
-				<div className="mt-6">{children}</div>
-			</div>
-
-			{onBack && (
-				<Button
-					variant="ghost"
-					size="sm"
-					className={cn("mt-6 self-start text-muted-foreground")}
-					onClick={onBack}
+			<div className="minds-enter mt-6">
+				<h1
+					ref={heading}
+					tabIndex={-1}
+					className="text-xl font-semibold tracking-tight outline-none"
 				>
-					<ChevronLeft className="size-3.5" aria-hidden="true" />
-					{backLabel}
-				</Button>
+					{title}
+				</h1>
+				<p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p>
+				<div className="mt-5">{children}</div>
+			</div>
+			{(onBack || actions) && (
+				<div className="mt-6 flex flex-wrap items-center gap-2">
+					{onBack && (
+						<Button
+							variant="ghost"
+							className="text-muted-foreground"
+							icon={<ChevronLeft className="size-3.5" aria-hidden />}
+							onClick={onBack}
+						>
+							返回
+						</Button>
+					)}
+					{actions && <div className="ml-auto flex flex-wrap gap-2">{actions}</div>}
+				</div>
 			)}
 		</div>
 	);
 }
 
 interface WizardButtonProps {
-	children: React.ReactNode;
+	children: ReactNode;
 	onClick: () => void;
 	disabled?: boolean;
 	variant?: "primary" | "secondary" | "danger";
 }
 
-export function WizardButton({
-	children,
-	onClick,
-	disabled,
-	variant = "primary",
-}: WizardButtonProps) {
-	const styles = {
-		primary: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
-		secondary: "border border-border hover:bg-accent disabled:opacity-40",
-		danger:
-			"border border-destructive text-destructive hover:bg-destructive/10 disabled:opacity-40",
-	} as const;
-
-	return (
-		<button
-			type="button"
-			disabled={disabled}
-			className={cn(
-				"rounded-md px-3.5 py-2 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-				styles[variant],
-			)}
-			onClick={onClick}
-		>
-			{children}
-		</button>
-	);
+export function WizardButton({ variant = "primary", ...props }: WizardButtonProps) {
+	return <Button variant={variant} size="lg" {...props} />;
 }

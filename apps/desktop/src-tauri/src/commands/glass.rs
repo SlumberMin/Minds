@@ -57,16 +57,21 @@ pub fn dismiss_glass_overlay(app: AppHandle) {
 
 /// What `dismiss_glass_overlay` does, for the hotkey to call directly.
 pub fn dismiss(app: &AppHandle) {
+    hide_overlay(app);
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+}
+
+/// Hiding to the tray also hides the floating panel, without activating main.
+pub(crate) fn hide_overlay(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(crate::glass_overlay::LABEL) {
         let _ = window.hide();
     }
     if let Some(surfaces) = app.try_state::<crate::native_glass::Surfaces>() {
         surfaces.hide_all();
-    }
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.unminimize();
-        let _ = main.show();
-        let _ = main.set_focus();
     }
 }
 

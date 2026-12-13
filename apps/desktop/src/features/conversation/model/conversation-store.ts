@@ -10,7 +10,11 @@ import type {
 	UiAnswer,
 } from "@minds/runtime-contract";
 import { create } from "zustand";
-import { expressionAnswered, feedExpression } from "../../expression/model/expression.store";
+import {
+	expressionAnswered,
+	feedExpression,
+	resetExpression,
+} from "../../expression/model/expression.store";
 import { useCapabilityStore } from "./capability-store";
 import { armConnectWatchdog, clearConnectWatchdog, phaseFromSnapshot } from "./connect-watchdog";
 import {
@@ -27,6 +31,7 @@ import {
 	readOfflineTranscript,
 	resolveOpenSession,
 } from "./session-stream";
+import { finishStreaming } from "./turn-lifecycle";
 
 interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
@@ -73,6 +78,17 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
 		if (!current(owner)) return;
 		set((state) => {
 			const next = reduceConversation(state, event, Date.now());
+			// A rejected prompt can finish without ever receiving a turn id.
+			// An error notice during a real turn is not a terminal event.
+			if (
+				event.type === "notice" &&
+				event.notice.level === "error" &&
+				state.phase === "streaming" &&
+				state.currentTurnId === null &&
+				state.messages.at(-1)?.role === "user"
+			) {
+				return { ...next, phase: "settled", lastTurnStatus: "failed" };
+			}
 			return event.type === "bound" && event.session.cwd !== null
 				? { ...next, cwd: event.session.cwd }
 				: next;
@@ -83,7 +99,13 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
 	const fail = (owner: SessionConnection, error: unknown) => {
 		if (!current(owner)) return;
 		clearConnectWatchdog();
-		set({ phase: "failed", error: messageOf(error) });
+		set((state) => ({
+			phase: "failed",
+			error: messageOf(error),
+			pendingRequests: [],
+			messages: finishStreaming(state.messages, null, true),
+			currentTurnId: null,
+		}));
 	};
 
 	const refresh = async (owner: SessionConnection, branchChanged = false): Promise<void> => {
@@ -113,7 +135,9 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
 			() => {
 				if (!live()) return;
 				owner.handle = null;
-				if (get().phase === "opening") fail(owner, "连接已中断，请重新打开会话。");
+				if (get().phase === "opening" || canAbort(get())) {
+					fail(owner, "连接已中断，请重新打开对话。");
+				}
 			},
 			() => refresh(owner),
 		).catch((error: unknown) => {
@@ -191,15 +215,18 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
 			sessionCache.evictState(id);
 		}
 		const closing = previous.close();
+		resetExpression();
 		useCapabilityStore.getState().setCapabilities(null);
 		return closing;
 	};
 
 	const select = (
-		session: SessionRef,
+		ref: SessionRef,
 		runtimeId: string,
 		mode: "open" | "retry" | "recover" = "open",
 	): Promise<void> => {
+		// Older entries without a working folder can also arrive via search or the quick launcher.
+		const session = ref.cwd !== null && !ref.cwd.trim() ? { ...ref, cwd: null } : ref;
 		if (mode === "open" && active?.matches(session, runtimeId) && get().phase !== "failed") {
 			return active.painted;
 		}
@@ -283,6 +310,15 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
 				patch: { appendText: text, status: "complete" },
 			});
 			if (!current(owner) || owner.handle !== handle) return;
+			// Show the wait immediately, without inventing a turn id. Slash commands
+			// can complete without a reply, so wait for their actual engine events.
+			if (
+				!text.trimStart().startsWith("/") &&
+				(get().phase === "ready" || get().phase === "settled")
+			) {
+				set({ phase: "streaming", lastTurnStatus: null });
+			}
+			if (!current(owner) || owner.handle !== handle) return;
 			owner.submissions += 1;
 			try {
 				await handle.submit({ kind: "prompt", text, images });
@@ -294,7 +330,22 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
 		},
 
 		abort: async () => {
-			if (owner && current(owner)) await owner.handle?.submit({ kind: "abort" });
+			if (!owner || !current(owner)) return;
+			const handle = owner.handle;
+			try {
+				await handle?.submit({ kind: "abort" });
+			} catch (error) {
+				if (owner.handle === handle && canAbort(get())) {
+					apply(owner, {
+						type: "notice",
+						notice: {
+							level: "error",
+							message: `停止请求没有送达，请重试。${messageOf(error)}`,
+							code: "stop.failed",
+						},
+					});
+				}
+			}
 		},
 
 		answer: async (answer) => {

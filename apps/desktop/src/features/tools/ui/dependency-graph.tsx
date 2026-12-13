@@ -4,12 +4,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { type DependencyGraph, getToolDependencyGraph } from "../api/tools-api";
 
-import { Badge, EmptyState, Page, PageHeader, Section, Skeleton } from "./kit";
+import { CATEGORY_LABELS, toolCopy } from "../model/tool-display";
+import { readTools, type ToolCategory, useToolsStore } from "../model/tools-store";
+import {
+	Badge,
+	EmptyState,
+	Page,
+	PageHeader,
+	Section,
+	SkeletonList,
+	TechnicalDetails,
+} from "./kit";
 
 interface LayoutNode {
 	id: string;
 	name: string;
-	category: string;
+	category: ToolCategory;
 	x: number;
 	y: number;
 }
@@ -39,6 +49,11 @@ function layoutGraph(graph: DependencyGraph): LayoutNode[] {
 }
 
 export function DependencyGraphView() {
+	const tools = useToolsStore((s) => s.tools);
+	const labels = useMemo(
+		() => new Map(tools.map((tool) => [tool.id, toolCopy(tool).name])),
+		[tools],
+	);
 	const [graph, setGraph] = useState<DependencyGraph | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
@@ -47,7 +62,7 @@ export function DependencyGraphView() {
 		setLoading(true);
 		setError(null);
 		try {
-			setGraph(await getToolDependencyGraph());
+			setGraph(await readTools(getToolDependencyGraph()));
 		} catch (err) {
 			setError(String(err));
 		} finally {
@@ -72,7 +87,7 @@ export function DependencyGraphView() {
 			size="sm"
 			variant="ghost"
 			disabled={loading}
-			icon={<RefreshCw size={13} aria-hidden="true" />}
+			icon={<RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />}
 			onClick={() => void refresh()}
 		>
 			刷新
@@ -82,25 +97,31 @@ export function DependencyGraphView() {
 	if (loading && !graph) {
 		return (
 			<Page>
-				<PageHeader title="依赖" description="工具之间的依赖关系。" />
-				<div role="status" aria-busy="true" aria-label="加载中" className="flex flex-col gap-3">
-					<Skeleton className="h-72 w-full rounded-xl" />
-					<div className="grid grid-cols-2 gap-3">
-						<Skeleton className="h-32 rounded-xl" />
-						<Skeleton className="h-32 rounded-xl" />
-					</div>
-				</div>
+				<PageHeader title="查看工具依赖" description="工具之间的依赖关系。" />
+				<SkeletonList />
 			</Page>
 		);
 	}
 
-	if (error) {
+	if (error !== null) {
 		return (
 			<EmptyState
-				icon={<AlertTriangle size={18} aria-hidden="true" className="text-destructive" />}
-				title="依赖图加载失败"
-				description={error}
-				action={refreshButton}
+				icon={
+					<AlertTriangle
+						size={20}
+						strokeWidth={1.5}
+						aria-hidden="true"
+						className="text-destructive"
+					/>
+				}
+				title="无法读取工具依赖"
+				description="请刷新后重试。"
+				action={
+					<div role="alert">
+						<TechnicalDetails label="错误详情" value={error} />
+						{refreshButton}
+					</div>
+				}
 			/>
 		);
 	}
@@ -108,9 +129,9 @@ export function DependencyGraphView() {
 	if (!graph || graph.nodes.length === 0) {
 		return (
 			<EmptyState
-				icon={<Network size={18} aria-hidden="true" />}
+				icon={<Network size={20} strokeWidth={1.5} aria-hidden="true" />}
 				title="暂无依赖关系"
-				description="工具声明 dependencies 后，会在这里绘制成图。"
+				description="添加工具后，可在这里查看它们需要的其他工具。"
 				action={refreshButton}
 			/>
 		);
@@ -119,75 +140,79 @@ export function DependencyGraphView() {
 	return (
 		<Page>
 			<PageHeader
-				title="依赖"
-				description={`${graph.nodes.length} 个节点，${graph.edges.length} 条依赖`}
+				title="查看工具依赖"
+				description={`共 ${graph.nodes.length} 个工具，记录了 ${graph.edges.length} 条依赖。箭头指向运行时需要的工具。`}
 				actions={refreshButton}
 			/>
 
-			<div className="flex justify-center rounded-xl border bg-card p-4">
-				<svg
-					viewBox="0 0 500 360"
-					className="h-auto w-full max-w-xl"
-					role="img"
-					aria-label="工具依赖关系图"
-				>
-					<defs>
-						<marker
-							id="dep-arrow"
-							markerWidth="7"
-							markerHeight="5"
-							refX="7"
-							refY="2.5"
-							orient="auto"
+			{graph.edges.length > 0 && (
+				<details className="text-xs">
+					<summary>展开关系图</summary>
+					<div className="flex justify-center overflow-auto p-3">
+						<svg
+							viewBox="0 0 500 360"
+							className="h-auto w-full max-w-xl"
+							role="img"
+							aria-label="工具依赖关系图"
 						>
-							<polygon points="0 0, 7 2.5, 0 5" className="fill-muted-foreground" />
-						</marker>
-					</defs>
-					{graph.edges.map((edge) => {
-						const from = nodeById.get(edge.from);
-						const to = nodeById.get(edge.to);
-						if (!from || !to) return null;
-						return (
-							<line
-								key={`${edge.from}-${edge.to}`}
-								x1={from.x}
-								y1={from.y}
-								x2={to.x}
-								y2={to.y}
-								className="stroke-muted-foreground"
-								strokeWidth="1"
-								strokeOpacity={0.6}
-								markerEnd="url(#dep-arrow)"
-							/>
-						);
-					})}
-					{layoutNodes.map((node) => (
-						<g key={node.id}>
-							<circle
-								cx={node.x}
-								cy={node.y}
-								r={18}
-								className="fill-card stroke-ring"
-								strokeWidth="1.5"
-							/>
-							<text
-								x={node.x}
-								y={node.y + 32}
-								textAnchor="middle"
-								className="fill-foreground"
-								fontSize="10"
-							>
-								{node.name}
-							</text>
-						</g>
-					))}
-				</svg>
-			</div>
+							<defs>
+								<marker
+									id="dep-arrow"
+									markerWidth="7"
+									markerHeight="5"
+									refX="7"
+									refY="2.5"
+									orient="auto"
+								>
+									<polygon points="0 0, 7 2.5, 0 5" className="fill-muted-foreground" />
+								</marker>
+							</defs>
+							{graph.edges.map((edge) => {
+								const from = nodeById.get(edge.from);
+								const to = nodeById.get(edge.to);
+								if (!from || !to) return null;
+								return (
+									<line
+										key={`${edge.from}-${edge.to}`}
+										x1={from.x}
+										y1={from.y}
+										x2={to.x}
+										y2={to.y}
+										className="stroke-muted-foreground"
+										strokeWidth="1"
+										strokeOpacity={0.6}
+										markerEnd="url(#dep-arrow)"
+									/>
+								);
+							})}
+							{layoutNodes.map((node) => (
+								<g key={node.id}>
+									<circle
+										cx={node.x}
+										cy={node.y}
+										r={18}
+										className="fill-card stroke-muted-foreground"
+										strokeWidth="1.5"
+									/>
+									<text
+										x={node.x}
+										y={node.y + 32}
+										textAnchor="middle"
+										className="fill-foreground text-2xs"
+									>
+										{labels.get(node.id) ?? node.name}
+									</text>
+								</g>
+							))}
+						</svg>
+					</div>
+				</details>
+			)}
 
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 				<Section
-					title={`节点 ${graph.nodes.length}`}
-					icon={<Network size={13} aria-hidden="true" />}
+					title={`全部工具（${graph.nodes.length}）`}
+					icon={<Network size={14} strokeWidth={1.5} aria-hidden="true" />}
 				>
 					<ul className="flex max-h-56 flex-col overflow-y-auto">
 						{graph.nodes.map((node) => (
@@ -195,18 +220,22 @@ export function DependencyGraphView() {
 								key={node.id}
 								className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
 							>
-								<span className="min-w-0 flex-1 truncate font-medium">{node.name}</span>
-								<Badge tone="muted">{node.category}</Badge>
+								<span className="min-w-0 flex-1 truncate font-medium">
+									{labels.get(node.id) ?? node.name}
+								</span>
+								<Badge tone="muted">{CATEGORY_LABELS[node.category]}</Badge>
 							</li>
 						))}
 					</ul>
 				</Section>
 				<Section
-					title={`依赖 ${graph.edges.length}`}
-					icon={<GitBranch size={13} aria-hidden="true" />}
+					title={`需要的工具（${graph.edges.length}）`}
+					icon={<GitBranch size={14} strokeWidth={1.5} aria-hidden="true" />}
 				>
 					{graph.edges.length === 0 ? (
-						<p className="py-4 text-center text-xs text-muted-foreground">工具之间没有依赖</p>
+						<p className="py-4 text-center text-xs text-muted-foreground">
+							这些工具没有声明依赖其他工具。
+						</p>
 					) : (
 						<ul className="flex max-h-56 flex-col overflow-y-auto">
 							{graph.edges.map((edge) => (
@@ -214,13 +243,19 @@ export function DependencyGraphView() {
 									key={`${edge.from}-${edge.to}`}
 									className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
 								>
-									<span className="min-w-0 truncate font-medium">{edge.from}</span>
+									<span className="min-w-0 truncate font-medium">
+										{labels.get(edge.from) ?? edge.from}
+									</span>
 									<ArrowRight
-										size={12}
+										size={14}
+										strokeWidth={1.5}
 										aria-hidden="true"
 										className="shrink-0 text-muted-foreground"
 									/>
-									<span className="min-w-0 truncate">{edge.to}</span>
+									<span className="min-w-0 truncate">
+										{labels.get(edge.to) ?? edge.to}
+										{!nodeById.has(edge.to) && "（未找到）"}
+									</span>
 								</li>
 							))}
 						</ul>

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useExpressionStore } from "../../expression/model/expression.store";
 import { useConversationStore } from "./conversation-store";
 import {
 	deferred,
@@ -227,4 +228,74 @@ describe("switching sessions", () => {
 		expect(state.cwd).toBe("/b");
 		expect(state.error).toBeNull();
 	});
+});
+
+it("does not stay busy when a live stream ends without a terminal event", async () => {
+	const handle = new FakeHandle(readySnapshot);
+	setRuntimePort(port({ open: async () => handle }));
+	const store = useConversationStore.getState;
+	await store().open(session("s1"), "omp");
+	await settle();
+	handle.push({ seq: 1, events: [{ type: "turn-started", turnId: "t" }] });
+	await settle();
+	expect(store().phase).toBe("streaming");
+	await handle.close();
+	await settle();
+	expect(store()).toMatchObject({ phase: "failed", currentTurnId: null });
+});
+
+it("drops the previous expression immediately and opens an unassigned session without a cwd", async () => {
+	const first = new FakeHandle(readySnapshot);
+	const open = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(new FakeHandle());
+	setRuntimePort(port({ open }));
+	const store = useConversationStore.getState;
+	await store().open(session(readySnapshot.sessionId), "omp");
+	await settle();
+	first.push({
+		seq: 1,
+		events: [
+			{ type: "turn-started", turnId: "t" },
+			{
+				type: "ui-requested",
+				request: {
+					kind: "confirm",
+					requestId: "confirm",
+					title: "继续吗？",
+					message: null,
+					timeoutMs: null,
+				},
+			},
+		],
+	});
+	await settle();
+	const baseline = useExpressionStore.getInitialState().active.expression;
+	expect(useExpressionStore.getState().active.expression).toBe("attention");
+	await store().switchTo({ ...session("no-path"), cwd: " " }, "omp");
+	await settle();
+	expect(useExpressionStore.getState().active.expression).toBe(baseline);
+	expect(store().cwd).toBeNull();
+	expect(open).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: null }), "omp");
+});
+
+it("shows the wait before a turn starts and recovers a prompt refused before it ran", async () => {
+	const handle = new FakeHandle(readySnapshot);
+	setRuntimePort(port({ open: async () => handle }));
+	const store = useConversationStore.getState;
+	await store().open(session(readySnapshot.sessionId), "omp");
+	await settle();
+	await store().send("查看文件");
+	expect(store()).toMatchObject({ phase: "streaming", currentTurnId: null, lastTurnStatus: null });
+	const refusal = {
+		type: "notice",
+		notice: { level: "error", message: "无法开始", code: "runtime.command-rejected" },
+	} as const;
+	handle.push({ seq: 1, events: [refusal] });
+	await settle();
+	expect(store()).toMatchObject({ phase: "settled", lastTurnStatus: "failed" });
+	await store().send("/help");
+	expect(store().phase).toBe("settled");
+	await store().send("再次查看");
+	handle.push({ seq: 2, events: [{ type: "turn-started", turnId: "t" }, refusal] });
+	await settle();
+	expect(store()).toMatchObject({ phase: "streaming", currentTurnId: "t" });
 });

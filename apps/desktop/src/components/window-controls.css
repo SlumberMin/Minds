@@ -1,0 +1,39 @@
+.window-tray {
+	position: relative;
+	display: inline-flex;
+}
+
+.window-tray .workbench-caption-button {
+	width: 32px;
+}
+
+.window-tray .workbench-caption-button:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: -2px;
+}
+
+.window-tray .workbench-caption-button:disabled {
+	pointer-events: none;
+	opacity: 0.45;
+}
+
+.window-tray .workbench-caption-button:active:not(:disabled) {
+	background: var(--muted);
+	color: var(--foreground);
+}
+
+.window-tray-error {
+	position: absolute;
+	inset-block-start: calc(100% + 8px);
+	inset-inline-end: 0;
+	width: max-content;
+	max-width: 24em;
+	padding: 6px 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--popover);
+	color: var(--popover-foreground);
+	font-size: var(--text-xs);
+	line-height: 1.5;
+	pointer-events: none;
+}

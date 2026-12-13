@@ -4,7 +4,6 @@ import type { View } from "../components/nav-rail";
 import { gateOf, useCapabilityStore } from "../features/conversation/model/capability-store";
 import { canAbort, useConversationStore } from "../features/conversation/model/conversation-store";
 import { commands } from "../features/palette/model/command-registry";
-import { useShellStore } from "../features/shell/model/shell-store";
 
 /** Open the native-glass palette; `false` means fall back to the CSS one. */
 async function openNativePalette(): Promise<boolean> {
@@ -15,8 +14,8 @@ async function openNativePalette(): Promise<boolean> {
 	}
 }
 
-/** The views in shortcut order: Ctrl 1 / 2 / 3. */
-const SHORTCUT_VIEWS: readonly View[] = ["conversation", "workspace", "settings"];
+/** The views in shortcut order: Ctrl 1 through 4. */
+const SHORTCUT_VIEWS: readonly View[] = ["conversation", "workspace", "traces", "tools"];
 
 /**
  * Every keyboard shortcut the shell owns, in one place.
@@ -26,14 +25,16 @@ const SHORTCUT_VIEWS: readonly View[] = ["conversation", "workspace", "settings"
  * tries the shortcut and sees nothing happen assumes the feature is broken.
  */
 export function useShellShortcuts(options: {
+	enabled: boolean;
+	toggleSidebar: () => void;
 	paletteOpen: boolean;
 	setPaletteOpen: Dispatch<SetStateAction<boolean>>;
 	setView: (view: View) => void;
 }): void {
-	const { paletteOpen, setPaletteOpen, setView } = options;
-	const toggleSidebar = useShellStore((state) => state.toggleSidebar);
+	const { enabled, paletteOpen, setPaletteOpen, setView, toggleSidebar } = options;
 
 	useEffect(() => {
+		if (!enabled) return;
 		const onKey = (event: KeyboardEvent): void => {
 			if (
 				event.defaultPrevented ||
@@ -50,6 +51,15 @@ export function useShellShortcuts(options: {
 						setPaletteOpen(false);
 						return;
 					}
+					// Let the foreground menu consume Escape. Closing a picker or
+					// leaving a settings form must never cancel a background task.
+					if (
+						!document.getElementById("conversation-input") ||
+						document.querySelector(
+							'.workbench-toolbar [aria-expanded="true"], [role="dialog"], [role="menu"], [role="listbox"]',
+						)
+					)
+						return;
 					// Escape aborts a running turn, which is the muscle memory every
 					// terminal agent trains — but only while one is running, and only
 					// when the engine says it can be interrupted.
@@ -101,7 +111,7 @@ export function useShellShortcuts(options: {
 				setView("settings");
 				return;
 			}
-			const index = ["1", "2", "3"].indexOf(key);
+			const index = ["1", "2", "3", "4"].indexOf(key);
 			if (index !== -1) {
 				event.preventDefault();
 				const target = SHORTCUT_VIEWS[index];
@@ -110,5 +120,5 @@ export function useShellShortcuts(options: {
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [paletteOpen, setPaletteOpen, setView, toggleSidebar]);
+	}, [enabled, paletteOpen, setPaletteOpen, setView, toggleSidebar]);
 }

@@ -73,6 +73,26 @@ describe("ordering", () => {
 });
 
 describe("turn blocks", () => {
+	it("separates questions in history before and after one turn adopts them", () => {
+		const history = replay([
+			{ type: "message-updated", messageId: "q1", role: "user", patch: { appendText: "一" } },
+			{ type: "tool-call", event: { callId: "read1", phase: "finished", tool: "read" } },
+			{
+				type: "message-updated",
+				messageId: "a1",
+				role: "assistant",
+				patch: { appendText: "答一" },
+			},
+			{ type: "message-updated", messageId: "q2", role: "user", patch: { appendText: "二" } },
+		]);
+		const before = buildTimeline(history.messages, history.toolCalls, history.turns);
+		expect(before.map((block) => block.items.length)).toEqual([3, 1]);
+		const live = replay([{ type: "turn-started", turnId: "t" }], history);
+		const after = buildTimeline(live.messages, live.toolCalls, live.turns);
+		expect(after.map((block) => block.key)).toEqual(before.map((block) => block.key));
+		expect(after.map((block) => block.turn?.id)).toEqual([undefined, "t"]);
+	});
+
 	it("numbers turns by the order the runtime started them", () => {
 		const state = replay([
 			{ type: "turn-started", turnId: "t1" },

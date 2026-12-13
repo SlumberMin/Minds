@@ -6,12 +6,18 @@
  * session cannot hold different opinions about whether an engine is usable.
  */
 import { create } from "zustand";
-import { downloadRuntime, type EngineStatus, pinnedRuntimeVersion } from "../../../bridge";
+import {
+	downloadRuntime,
+	type EngineStatus,
+	isTauriHost,
+	pinnedRuntimeVersion,
+} from "../../../bridge";
 import { useEngineStore } from "../../engine/model/engine-store";
 import { useApprovalPolicyStore } from "../../settings/model/approval-policy-store";
 import {
 	type ApprovalMode,
 	acceptInstalled,
+	advanceOptionalStep,
 	beginObtaining,
 	beginVerifying,
 	chooseApprovalMode,
@@ -43,9 +49,14 @@ export function savedApprovalMode(): ApprovalMode {
 	return useApprovalPolicyStore.getState().policy.mode;
 }
 
-function saveApprovalMode(mode: ApprovalMode): void {
-	useApprovalPolicyStore.getState().setMode(mode);
+/** A browser preview intentionally holds the policy in memory. A desktop must have a host. */
+function confirmedMode(): ApprovalMode | null {
+	const { loaded, hosted, saving, error, policy } = useApprovalPolicyStore.getState();
+	return loaded && (hosted || !isTauriHost) && !saving && !error ? policy.mode : null;
 }
+
+const READ_ERROR = "无法确认当前操作权限。请重新读取，确认后再继续。";
+const SAVE_ERROR = "未能确认权限已保存。请重新读取并核对你的选择。";
 
 export function setupCompleted(): boolean {
 	try {
@@ -116,8 +127,10 @@ interface WizardStore extends WizardState {
 	beginDownload: () => void;
 	acceptInstalled: () => void;
 	resolveProvider: (configured: boolean) => void;
+	advanceOptional: () => void;
+	readApproval: (reload: boolean) => Promise<void>;
 	setApprovalMode: (mode: ApprovalMode) => void;
-	finish: () => void;
+	finish: () => Promise<void>;
 	retry: () => void;
 	goBack: () => void;
 	copyInstallCommand: (command: string) => void;
@@ -165,7 +178,7 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 				// The pinned version, not "latest": the RPC client is matched to a
 				// range and the service's latest has already moved past it.
 				const version = await pinnedRuntimeVersion();
-				if (!version) throw new Error("无法确定要下载的 Runtime 版本");
+				if (!version) throw new Error("无法确定要下载的 AI 引擎版本。");
 				await downloadRuntime(version);
 				set((state) => beginVerifying(state));
 				// Detection re-runs so the wizard shows the runtime it just got,
@@ -191,18 +204,68 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 		set((state) => providerResolved(state, configured));
 	},
 
+	advanceOptional: () => {
+		set(advanceOptionalStep);
+		if (get().step === "choosing-mode") void get().readApproval(get().approvalPhase === "failed");
+	},
+
+	readApproval: async (reload) => {
+		if (get().step !== "choosing-mode" || get().approvalPhase === "saving") return;
+		set({ approvalPhase: "loading", error: null });
+		const reading = get();
+		try {
+			const store = useApprovalPolicyStore.getState();
+			if (reload) await store.reload();
+			else await store.ensureLoaded();
+			if (get() !== reading) return;
+			const mode = confirmedMode();
+			if (!mode) throw new Error(READ_ERROR);
+			const edited = reading.originalMode && reading.approvalMode !== reading.originalMode;
+			set({
+				originalMode: mode,
+				approvalMode: edited ? reading.approvalMode : mode,
+				approvalPhase: "ready",
+			});
+		} catch {
+			if (get() === reading) set({ approvalPhase: "failed", error: READ_ERROR });
+		}
+	},
+
 	setApprovalMode: (mode) => {
 		set((state) => chooseApprovalMode(state, mode));
 	},
 
-	finish: () => {
-		const mode = get().approvalMode;
-		set((state) => finishChoosingMode(state));
+	finish: async () => {
+		const before = get();
+		const next = finishChoosingMode(before);
+		if (next === before) return;
+		if (confirmedMode() !== before.originalMode) {
+			set({ approvalPhase: "failed", error: READ_ERROR });
+			return;
+		}
+		const effect = effectFor(next);
+		if (effect?.kind === "write-approval-mode") {
+			set(next);
+			const saving = get();
+			try {
+				await useApprovalPolicyStore.getState().setMode(effect.mode);
+				if (get() !== saving) return;
+				// The store also reports failed writes via error without rejecting.
+				if (confirmedMode() !== effect.mode) throw new Error(SAVE_ERROR);
+			} catch {
+				if (get() === saving) set({ approvalPhase: "failed", error: SAVE_ERROR });
+				return;
+			}
+		}
 		markCompleted();
-		saveApprovalMode(mode);
+		set({ step: "done", approvalPhase: "ready", originalMode: next.approvalMode });
 	},
 
 	retry: () => {
+		if (get().step === "choosing-mode" && get().approvalPhase === "failed") {
+			void get().readApproval(true);
+			return;
+		}
 		const next = retryState(get());
 		set(next);
 		// Retrying detection is the only automatic effect; everything else waits

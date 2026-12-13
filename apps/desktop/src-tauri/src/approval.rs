@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use minds_runtime::approval::{
-    ApprovalPolicy, ApprovalPreview, MatchOptions, PendingApproval, Refusal, preview,
+    ApprovalPolicy, ApprovalPreview, MatchOptions, PendingApproval, PolicyMode, Refusal, preview,
 };
 use minds_runtime::domain::RuntimeEvent;
 use tauri::{AppHandle, Manager};
@@ -120,9 +120,52 @@ impl PendingApprovals {
     }
 }
 
+#[derive(Debug)]
+struct Policy {
+    saved: ApprovalPolicy,
+    has_saved_policy: bool,
+    // While full access is pending, an asking process keeps its last
+    // protection, including read-only. A new process gets the saved mode.
+    protected_mode: PolicyMode,
+}
+
+/// Bound to the same process as the session, including warm takeovers and
+/// supervisor restarts. The engine cannot change its launch flag over RPC.
+#[derive(Clone, Debug)]
+pub struct SessionApproval {
+    pub launch_mode: PolicyMode,
+    options: MatchOptions,
+    policy: Arc<Mutex<Policy>>,
+}
+
+impl SessionApproval {
+    pub fn current_mode(&self) -> PolicyMode {
+        if self.launch_mode == PolicyMode::Yolo {
+            PolicyMode::Yolo
+        } else {
+            self.policy
+                .lock()
+                .expect("approval policy lock")
+                .protected_mode
+        }
+    }
+
+    /// A pending change must never relax a live process's review. Tightening
+    /// still covers requests that reach the host, even if the engine itself
+    /// can keep executing without asking.
+    pub fn review_policy(&self) -> ApprovalPolicy {
+        let policy = self.policy.lock().expect("approval policy lock");
+        let mut review = policy.saved.clone();
+        if self.launch_mode != PolicyMode::Yolo {
+            review.mode = policy.protected_mode;
+        }
+        review
+    }
+}
+
 /// The user's approval policy, persisted in Minds' own settings file.
 pub struct ApprovalPolicyState {
-    policy: Mutex<ApprovalPolicy>,
+    policy: Arc<Mutex<Policy>>,
     directory: Option<PathBuf>,
 }
 
@@ -134,6 +177,7 @@ impl ApprovalPolicyState {
             .as_deref()
             .map(ShellSettings::load)
             .and_then(|settings| settings.approval_policy);
+        let has_saved_policy = stored.is_some();
         let policy = match stored {
             Some(policy) => ApprovalPolicy {
                 mode: policy.mode,
@@ -142,39 +186,77 @@ impl ApprovalPolicyState {
             },
             None => ApprovalPolicy::default(),
         };
+        let protected_mode = match policy.mode {
+            PolicyMode::Yolo => PolicyMode::AskBeforeWrite,
+            mode => mode,
+        };
         Self {
-            policy: Mutex::new(policy),
+            policy: Arc::new(Mutex::new(Policy {
+                saved: policy,
+                has_saved_policy,
+                protected_mode,
+            })),
             directory,
         }
     }
 
     pub fn get(&self) -> ApprovalPolicy {
-        self.policy.lock().expect("approval policy lock").clone()
+        self.policy
+            .lock()
+            .expect("approval policy lock")
+            .saved
+            .clone()
     }
 
-    /// Replace the policy and write it back, keeping every other setting.
-    pub fn replace(&self, policy: ApprovalPolicy) -> std::io::Result<()> {
-        {
-            let mut current = self.policy.lock().expect("approval policy lock");
-            *current = policy.clone();
+    pub fn bind(&self, options: MatchOptions) -> SessionApproval {
+        SessionApproval {
+            launch_mode: self.policy.lock().expect("approval policy lock").saved.mode,
+            policy: self.policy.clone(),
+            options,
         }
-        let Some(directory) = self.directory.as_deref() else {
-            // No config directory means no file to write; the policy still
-            // applies for this run, which is what the user just asked for.
-            return Ok(());
-        };
-        ShellSettings::update(directory, |settings| {
-            settings.approval_policy = Some(policy.clone());
-        })
-        .map(|_| ())
+    }
+
+    pub fn for_session(
+        &self,
+        sessions: &crate::session::SessionManager,
+        id: &str,
+    ) -> ApprovalPolicy {
+        sessions
+            .approval(id)
+            .map_or_else(|| self.get(), |s| s.review_policy())
+    }
+
+    /// Publish only after persistence succeeds. A failed save must not
+    /// accidentally grant full access to the next session.
+    pub fn save(
+        &self,
+        policy: ApprovalPolicy,
+        migrate_only: bool,
+    ) -> std::io::Result<ApprovalPolicy> {
+        let mut current = self.policy.lock().expect("approval policy lock");
+        // A lost renderer migration marker must not replace an existing
+        // host choice, even when two windows start at the same time.
+        if migrate_only && current.has_saved_policy {
+            return Ok(current.saved.clone());
+        }
+        if let Some(directory) = self.directory.as_deref() {
+            ShellSettings::update(directory, |settings| {
+                settings.approval_policy = Some(policy.clone());
+            })?;
+        }
+        if policy.mode != PolicyMode::Yolo {
+            current.protected_mode = policy.mode;
+        }
+        current.saved = policy.clone();
+        current.has_saved_policy = true;
+        Ok(policy)
     }
 
     /// Back to the shipped presets; the user's own rules stay in front.
     pub fn reset_presets(&self) -> std::io::Result<ApprovalPolicy> {
         let mut policy = self.get();
         policy.rules = minds_runtime::approval::reset_presets(&policy.rules);
-        self.replace(policy.clone())?;
-        Ok(policy)
+        self.save(policy, false)
     }
 }
 
@@ -270,3 +352,4 @@ pub fn snapshot_before_write(
 
 #[cfg(test)]
 mod tests;
+mod tool_mode;

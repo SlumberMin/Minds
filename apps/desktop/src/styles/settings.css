@@ -196,8 +196,8 @@
 	overflow-x: hidden;
 	overflow-wrap: anywhere;
 }
-.settings-content li p,
-.settings-content li .text-muted-foreground {
+.settings-content li:where(:not(.preference-row)) p:where(:not([role="alert"])),
+.settings-content li:where(:not(.preference-row)) .text-muted-foreground {
 	display: -webkit-box;
 	-webkit-line-clamp: 2;
 	-webkit-box-orient: vertical;

@@ -14,6 +14,7 @@ import { registerDynamicCommands } from "../features/palette/model/dynamic-comma
 import { useSessionListStore } from "../features/sessions/model/session-list-store";
 import { useSettingsFocusStore } from "../features/settings/model/settings-focus";
 import { useShellStore } from "../features/shell/model/shell-store";
+import { panelVisible } from "../features/shell/model/use-workbench-layout";
 import { useWorkspaceStore } from "../features/workspace/model/workspace-store";
 
 /**
@@ -29,11 +30,13 @@ export function useShellCommands(options: {
 	setPaletteOpen: (open: boolean) => void;
 	setView: (view: View) => void;
 	startNewTask: () => void;
+	toggleSidebar: () => void;
+	view: View;
 }): void {
-	const { runtimeId, setPaletteOpen, setView, startNewTask } = options;
+	const { runtimeId, setPaletteOpen, setView, startNewTask, toggleSidebar, view } = options;
 
 	const setTheme = useThemeStore((state) => state.setMode);
-	const toggleSidebar = useShellStore((state) => state.toggleSidebar);
+
 	const switchTo = useConversationStore((state) => state.switchTo);
 	const setActiveWorkspace = useWorkspaceStore((state) => state.setActive);
 	// `null` until the shell has asked: the palette must not claim the overlay
@@ -64,9 +67,8 @@ export function useShellCommands(options: {
 			toggleContextPanel: () => {
 				const { panelMode, setPanelMode: setMode } = useShellStore.getState();
 				const blocked = useConversationStore.getState().pendingRequests.length > 0;
-				// `auto` with an empty queue shows nothing, so it counts as closed.
-				const open =
-					panelMode === "execution" || panelMode === "usage" || (panelMode === "auto" && blocked);
+				const open = view === "conversation" && panelVisible(panelMode, blocked);
+				setView("conversation");
 				setMode(open ? "hidden" : blocked ? "auto" : "execution");
 			},
 			openSettings: (group) => {
@@ -86,7 +88,7 @@ export function useShellCommands(options: {
 				return glassAvailable.current === false ? "需要以 MINDS_NATIVE_GLASS=1 启动 Minds" : null;
 			},
 		});
-	}, [setPaletteOpen, setTheme, setView, startNewTask, toggleSidebar]);
+	}, [setPaletteOpen, setTheme, setView, startNewTask, toggleSidebar, view]);
 
 	useEffect(() => {
 		return registerDynamicCommands({

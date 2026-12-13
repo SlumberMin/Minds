@@ -1,0 +1,43 @@
+.session-list .session-search-field {
+	background: var(--background);
+	color: var(--muted-foreground);
+}
+
+.session-list .session-search-field:hover {
+	color: var(--foreground);
+}
+
+.session-list .session-search-field:focus-within {
+	outline: 2px solid var(--ring);
+	outline-offset: 1px;
+}
+
+.session-list .session-group-toggle[aria-expanded="true"] > svg {
+	transform: rotate(90deg);
+}
+
+/* Keep the active row clear of the sticky folder heading, including its path. */
+.session-list .session-row {
+	scroll-margin-block-start: 52px;
+}
+
+.session-list .session-row[data-active="true"] {
+	background: var(--sidebar-accent);
+	color: var(--sidebar-accent-foreground);
+}
+
+.session-list .session-row[data-active="true"]::before {
+	content: none;
+}
+
+.session-list .session-row-live {
+	color: var(--muted-foreground);
+}
+
+.session-list .group:is(:hover, :focus-within) .session-row-heading {
+	padding-inline-end: 76px;
+}
+
+.session-list .group:is(:hover, :focus-within) .session-row-time {
+	display: none;
+}

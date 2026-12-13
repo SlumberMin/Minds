@@ -95,8 +95,8 @@
 }
 
 /* Ink switch: the track fills from the knob outward, the knob springs over. */
-.minds-switch-track {
-	clip-path: inset(0 round 999px);
+.minds-switch-track:enabled {
+	cursor: pointer;
 }
 .minds-switch-thumb {
 	box-shadow:

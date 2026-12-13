@@ -170,7 +170,8 @@ export function paintFrame(ctx: CanvasRenderingContext2D, f: FrameInput): void {
 	}
 
 	dots.sort((p, q) => p.z - q.z);
-	const scale = Math.max(0.6, size / 110);
+	// Keep individual particles legible at title-bar scale.
+	const scale = Math.max(0.92, size / 110);
 	for (const dot of dots) {
 		const depth = clamp01((dot.z + 1) / 2);
 		ctx.globalAlpha = clamp01((0.22 + 0.62 * depth) * dot.a);

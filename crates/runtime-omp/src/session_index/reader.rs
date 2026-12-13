@@ -33,7 +33,9 @@ pub fn parse_header(line: &str) -> Option<SessionHeader> {
         id: wire.id?,
         title: wire.title.map(|title| original(&title).to_owned()),
         timestamp: wire.timestamp?,
-        cwd: wire.cwd?,
+        // Older exports may lack a working directory. Keep them separate
+        // from every workspace instead of attributing them to the current one.
+        cwd: wire.cwd.unwrap_or_default(),
     })
 }
 

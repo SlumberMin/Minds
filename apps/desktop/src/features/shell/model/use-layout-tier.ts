@@ -2,11 +2,11 @@ import { useSyncExternalStore } from "react";
 
 /**
  * How much window there is, in the three tiers the layout is designed for
- * (design doc §17).
+ * (design doc §12).
  *
- * - `wide`   (≥1440px) — four columns: rail, sidebar, transcript, panel.
- * - `medium` (1200–1439px) — the context panel floats over the transcript.
- * - `narrow` (960–1199px) — the session sidebar starts collapsed.
+ * - `wide`   (≥1440px) — full sidebar, transcript and task details.
+ * - `medium` (1200–1439px) — the transcript shares space with both panels.
+ * - `narrow` (960–1199px) — a visible context panel takes the sidebar’s place.
  *
  * Below 960px the window is not supported; the shell sets a minimum size rather
  * than squeezing the transcript into something unreadable.

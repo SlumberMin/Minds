@@ -1,0 +1,71 @@
+.task-indicator,
+.task-indicator button {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: 4px;
+	color: var(--foreground);
+	white-space: nowrap;
+}
+.task-indicator {
+	padding-inline-end: 8px;
+}
+.task-avatar,
+.task-avatar > span {
+	display: grid;
+	place-items: center;
+	flex: none;
+}
+.task-indicator-copy {
+	display: grid;
+	gap: 2px;
+	text-align: left;
+}
+.task-indicator strong {
+	font-size: var(--text-sm);
+	line-height: 1.25;
+	font-weight: 650;
+}
+.task-indicator small {
+	color: var(--muted-foreground);
+	font-size: var(--text-xs);
+	line-height: 1.3;
+}
+.task-indicator[data-state="running"] strong,
+.task-indicator[data-state="connecting"] strong {
+	color: var(--tint);
+}
+.task-indicator[data-state="error"] strong {
+	color: var(--destructive);
+}
+.task-indicator button {
+	cursor: pointer;
+	padding: 4px 6px 4px 8px;
+	background: var(--tint-soft);
+	color: var(--tint);
+	border-radius: var(--radius-lg);
+}
+.task-indicator button:hover {
+	background: color-mix(in oklab, var(--tint) 16%, transparent);
+}
+.task-indicator button:active {
+	background: color-mix(in oklab, var(--tint) 22%, transparent);
+}
+.task-indicator button:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+@container toolbar (max-width: 790px) {
+	.task-indicator {
+		padding-inline-end: 0;
+		gap: 1px;
+	}
+	.task-indicator button small {
+		display: none;
+	}
+}
+@container toolbar (max-width: 640px) {
+	.task-indicator-copy small {
+		display: none;
+	}
+}

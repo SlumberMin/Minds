@@ -18,7 +18,6 @@ import {
 	type PathDecision,
 	type PolicyMode,
 	parseApprovalPolicy,
-	parseHookSpec,
 	resetApprovalPresets,
 	setApprovalPolicy,
 } from "../../../bridge";
@@ -30,8 +29,8 @@ const EMPTY: ApprovalPolicy = {
 	hooks: [],
 };
 
-const UNREADABLE = "宿主里的审批策略读不出来，这次运行按空表处理。";
-const UNSAVED = "审批策略没能保存，刷新后会回到宿主里已有的那份。";
+const UNREADABLE = "权限设置读不出来。请重新读取后再试。";
+const UNSAVED = "权限设置没能保存。请重新读取后再试。";
 
 /** Marks the one-time move of the pre-ADR-0012 renderer copies into the host. */
 const MIGRATED_KEY = "minds.settings.approvalMigrated";
@@ -45,24 +44,6 @@ function newRuleId(): string {
 	return `${Date.now().toString(36)}-${ruleCounter}`;
 }
 
-function readLegacy(key: string): unknown {
-	try {
-		const raw = localStorage.getItem(key);
-		return raw === null ? null : JSON.parse(raw);
-	} catch {
-		return null;
-	}
-}
-
-function legacyMode(): PolicyMode | null {
-	try {
-		const value = localStorage.getItem(LEGACY_MODE_KEY);
-		return value === "read-only" || value === "ask-before-write" || value === "yolo" ? value : null;
-	} catch {
-		return null;
-	}
-}
-
 /**
  * What an install kept in the renderer before the host owned the policy, or
  * null when there is nothing to carry over.
@@ -70,23 +51,17 @@ function legacyMode(): PolicyMode | null {
  * A copy that cannot be read is left behind rather than half-migrated: writing
  * a table with one rule missing would drop a protection the user set up.
  */
-function legacyPolicy(): ApprovalPolicy | null {
-	const rules = readLegacy(LEGACY_RULES_KEY);
-	const hooks = readLegacy(LEGACY_HOOKS_KEY);
-	const mode = legacyMode();
-	if (rules === null && hooks === null && mode === null) return null;
+function legacyPolicy(host: ApprovalPolicy): ApprovalPolicy | null {
 	try {
-		const candidate = parseApprovalPolicy({
-			mode: mode ?? EMPTY.mode,
-			rules: rules ?? EMPTY.rules,
-			hooks: Array.isArray(hooks)
-				? hooks.map((hook) => parseHookSpec(hook)).filter((hook) => hook !== null)
-				: [],
+		const rules = localStorage.getItem(LEGACY_RULES_KEY);
+		const hooks = localStorage.getItem(LEGACY_HOOKS_KEY);
+		const mode = localStorage.getItem(LEGACY_MODE_KEY);
+		if (rules === null && hooks === null && mode === null) return null;
+		return parseApprovalPolicy({
+			mode: mode ?? host.mode,
+			rules: rules === null ? host.rules : JSON.parse(rules),
+			hooks: hooks === null ? host.hooks : JSON.parse(hooks),
 		});
-		if (candidate.rules.rules.length === 0 && candidate.hooks.length === 0 && mode === null) {
-			return null;
-		}
-		return candidate;
 	} catch {
 		return null;
 	}
@@ -114,10 +89,12 @@ export interface ApprovalPolicyState {
 	loaded: boolean;
 	/** False when there is no host to read from or write to. */
 	hosted: boolean;
+	saving: boolean;
 	/** Why the last read or write failed, or null. */
 	error: string | null;
 	ensureLoaded: () => Promise<void>;
-	setMode: (mode: PolicyMode) => void;
+	reload: () => Promise<void>;
+	setMode: (mode: PolicyMode) => Promise<void>;
 	setDecision: (id: string, action: PathAction, decision: PathDecision) => void;
 	move: (id: string, delta: -1 | 1) => void;
 	remove: (id: string) => void;
@@ -128,53 +105,82 @@ export interface ApprovalPolicyState {
 }
 
 export const useApprovalPolicyStore = create<ApprovalPolicyState>()((set, get) => {
-	/**
-	 * Edit the policy and write it back.
-	 *
-	 * An edit waits for the host's copy when it has not arrived yet: writing
-	 * before that would send an empty table over the user's own rules.
-	 */
-	const mutate = (edit: (policy: ApprovalPolicy) => ApprovalPolicy): void => {
-		const apply = (): void => {
-			const next = edit(get().policy);
-			set({ policy: next });
-			if (!get().hosted) return;
-			void setApprovalPolicy(next)
-				.then((saved) => set({ policy: saved ?? next, error: null }))
-				.catch(() => set({ error: UNSAVED }));
+	let loading: Promise<void> | null = null;
+	let writing: Promise<void> | null = null;
+
+	const load = async () => {
+		try {
+			const policy = await approvalPolicy();
+			if (!policy) {
+				set({ hosted: false, loaded: true, error: null });
+				return;
+			}
+			let saved = policy;
+			if (!alreadyMigrated()) {
+				const legacy = legacyPolicy(policy);
+				if (legacy) {
+					const migrated = await setApprovalPolicy(legacy, true);
+					if (!migrated) throw new Error(UNSAVED);
+					saved = migrated;
+				}
+				markMigrated();
+			}
+			set({ policy: saved, hosted: true, loaded: true, error: null });
+		} catch {
+			set({ loaded: true, hosted: false, error: UNREADABLE });
+		}
+	};
+
+	// Each edit starts from the previous acknowledgement. Never advertise a
+	// requested mode or send it along with a later rule edit after a failure.
+	const mutate = (edit: "reset" | ((policy: ApprovalPolicy) => ApprovalPolicy)) => {
+		const apply = async () => {
+			if (!get().loaded) await get().ensureLoaded();
+			const { policy, hosted, error } = get();
+			if (error) return;
+			const next = edit === "reset" ? null : edit(policy);
+			if (!hosted) {
+				if (next) set({ policy: next });
+				return;
+			}
+			try {
+				const saved = await (next ? setApprovalPolicy(next) : resetApprovalPresets());
+				if (!saved) throw new Error(UNSAVED);
+				set({ policy: saved, error: null });
+			} catch {
+				set({ error: UNSAVED });
+			}
 		};
-		if (get().loaded) apply();
-		else void get().ensureLoaded().then(apply);
+		set({ saving: true });
+		const work = (writing ? writing.then(apply) : apply()).finally(() => {
+			if (writing === work) {
+				writing = null;
+				set({ saving: false });
+			}
+		});
+		writing = work;
+		return work;
 	};
 
 	return {
 		policy: EMPTY,
 		loaded: false,
 		hosted: true,
+		saving: false,
 		error: null,
 
-		ensureLoaded: async () => {
-			if (get().loaded) return;
-			try {
-				const policy = await approvalPolicy();
-				if (!policy) {
-					set({ hosted: false, loaded: true, error: null });
-					return;
-				}
-				if (!alreadyMigrated()) {
-					const legacy = legacyPolicy();
-					markMigrated();
-					if (legacy) {
-						const saved = await setApprovalPolicy(legacy);
-						set({ policy: saved ?? legacy, loaded: true, error: null });
-						return;
-					}
-				}
-				set({ policy, loaded: true, error: null });
-			} catch {
-				// Nothing was read, so nothing may be written back over it.
-				set({ loaded: true, hosted: false, error: UNREADABLE });
-			}
+		ensureLoaded: () => {
+			if (get().loaded) return Promise.resolve();
+			loading ??= load().finally(() => {
+				loading = null;
+			});
+			return loading;
+		},
+
+		reload: async () => {
+			if (writing) await writing;
+			set({ loaded: false, error: null });
+			await get().ensureLoaded();
 		},
 
 		setMode: (mode) => mutate((policy) => ({ ...policy, mode })),
@@ -215,15 +221,7 @@ export const useApprovalPolicyStore = create<ApprovalPolicyState>()((set, get) =
 			}));
 		},
 
-		resetPresets: async () => {
-			if (!get().hosted) return;
-			try {
-				const policy = await resetApprovalPresets();
-				if (policy) set({ policy, error: null });
-			} catch {
-				set({ error: UNSAVED });
-			}
-		},
+		resetPresets: () => mutate("reset"),
 
 		addHook: (spec) =>
 			mutate((policy) => ({

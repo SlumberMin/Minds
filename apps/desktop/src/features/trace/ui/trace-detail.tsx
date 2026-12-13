@@ -1,230 +1,212 @@
-/**
- * Trace detail with waterfall timeline: horizontal bars positioned by time,
- * nested by parent_id, colored by SpanKind. Clicking a span opens a detail panel.
- */
-
-import { GanttChart } from "lucide-react";
-import type { SpanData, SpanKind, TurnUsage } from "../../../bridge/trace";
+import { Button } from "@minds/ui";
+import { ChevronRight } from "lucide-react";
+import { useState } from "react";
+import type { TraceDetail as Detail, SpanData, TurnUsage } from "../../../bridge/trace";
+import {
+	countLabel,
+	duration,
+	ERRORS,
+	localTime,
+	STATUS,
+	stepFailed,
+	stepName,
+	stepStatus,
+	stepTarget,
+} from "../model/trace-display";
 import { useTraceStore } from "../model/trace-store";
 import { SpanDetailPanel } from "./span-detail-panel";
+import { ReadError, Reading } from "./trace-state";
 import "./waterfall.css";
 
-function kindLabel(kind: SpanKind): string {
-	return kind.kind;
-}
-
-function kindClass(kind: SpanKind): string {
-	return `span-kind--${kind.kind}`;
-}
-
-function formatDurationUs(startUs: number, endUs: number | null): string {
-	if (endUs === null) return "进行中";
-	const ms = (endUs - startUs) / 1000;
-	if (ms < 1000) return `${ms.toFixed(0)}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	return `${(ms / 60_000).toFixed(1)}m`;
-}
-
-function formatTimeUs(us: number): string {
-	const ms = us / 1000;
-	if (ms < 1000) return `${ms.toFixed(0)}ms`;
-	return `${(ms / 1000).toFixed(2)}s`;
-}
-
-interface SpanLayout {
-	span: SpanData;
-	depth: number;
-	leftPct: number;
-	widthPct: number;
-}
-
-function computeLayout(spans: SpanData[], traceStart: number, traceEnd: number): SpanLayout[] {
-	const traceDuration = traceEnd - traceStart;
-	if (traceDuration <= 0) return [];
-
-	const byId = new Map(spans.map((span) => [span.id, span]));
-	const depthCache = new Map<string, number>();
-
-	const getDepth = (span: SpanData): number => {
-		const cached = depthCache.get(span.id);
-		if (cached !== undefined) return cached;
-		let d = 0;
-		let current: SpanData | undefined = span;
-		while (current?.parentId != null && d < 20) {
-			d += 1;
-			current = byId.get(current.parentId);
-		}
-		depthCache.set(span.id, d);
-		return d;
-	};
-
-	return spans.map((span) => {
-		const end = span.finishedAt ?? traceEnd;
-		const leftPct = ((span.startedAt - traceStart) / traceDuration) * 100;
-		const widthPct = Math.max(0.5, ((end - span.startedAt) / traceDuration) * 100);
-		return {
-			span,
-			depth: getDepth(span),
-			leftPct,
-			widthPct,
-		};
-	});
-}
-
-function TimeAxis({ traceStart, traceEnd }: { traceStart: number; traceEnd: number }) {
-	const duration = traceEnd - traceStart;
-	const ticks = 5;
-	const tickLabels = Array.from({ length: ticks }, (_, i) => {
-		const t = traceStart + (duration * i) / (ticks - 1);
-		return formatTimeUs(t - traceStart);
-	});
-
-	return (
-		<div className="waterfall__axis">
-			{tickLabels.map((label, i) => {
-				const left = `${(i / (ticks - 1)) * 100}%`;
-				return (
-					<span key={left} className="waterfall__axis-tick" style={{ left }}>
-						{label}
-					</span>
-				);
-			})}
-		</div>
-	);
-}
-
-function WaterfallRow({
-	layout,
-	selected,
-	onClick,
-}: {
-	layout: SpanLayout;
-	selected: boolean;
-	onClick: () => void;
-}) {
-	const { span, depth, leftPct, widthPct } = layout;
-
-	return (
-		<button
-			type="button"
-			aria-pressed={selected}
-			title={span.name}
-			className={`waterfall__row ${selected ? "waterfall__row--selected" : ""}`}
-			style={{ paddingLeft: `${depth * 16 + 8}px` }}
-			onClick={onClick}
-		>
-			<div className="waterfall__row-label">
-				<span className={`span-row__kind ${kindClass(span.kind)}`}>{kindLabel(span.kind)}</span>
-				<span className="waterfall__row-name">{span.name}</span>
-			</div>
-			<div className="waterfall__row-bar">
-				<div
-					className={`waterfall__bar ${kindClass(span.kind)}${span.finishedAt === null ? " waterfall__bar--open" : ""}${span.status === "error" ? " waterfall__bar--error" : ""}`}
-					style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-				>
-					<div className="waterfall__tooltip">
-						<div>{span.name}</div>
-						<div>{formatDurationUs(span.startedAt, span.finishedAt)}</div>
-					</div>
-				</div>
-			</div>
-			<div className="waterfall__row-duration">
-				{formatDurationUs(span.startedAt, span.finishedAt)}
-			</div>
-		</button>
-	);
-}
-
 export function TurnUsageLine({ usage }: { usage: TurnUsage | null }) {
-	const show = (n: number | null) => (n === null ? "未知" : n.toLocaleString());
+	if (usage === null) return <p>本轮用量未知</p>;
 	return (
-		<p className="trace-detail__usage">
-			{usage === null ? (
-				"本轮用量未知"
-			) : (
-				<>
-					本轮用量 {show(usage.totalTokens)} Token · 输入 {show(usage.inputTokens)} · 输出{" "}
-					{show(usage.outputTokens)} · 缓存读取 {show(usage.cacheReadTokens)} · 缓存写入{" "}
-					{show(usage.cacheWriteTokens)}
-				</>
-			)}
-		</p>
+		<details>
+			<summary>本轮用量 {countLabel(usage.totalTokens)}</summary>
+			<div className="flex flex-wrap gap-x-4 pt-2">
+				<span>输入 {countLabel(usage.inputTokens)}</span>
+				<span>输出 {countLabel(usage.outputTokens)}</span>
+				<span>缓存读取 {countLabel(usage.cacheReadTokens)}</span>
+				<span>缓存写入 {countLabel(usage.cacheWriteTokens)}</span>
+			</div>
+		</details>
 	);
 }
 
-export function TraceDetail() {
-	const { selectedTrace, selectedSpanId, selectSpan, selectedTraceId, selectTrace, detailError } =
-		useTraceStore();
-
-	if (selectedTraceId && !selectedTrace) {
-		return detailError ? (
-			<div className="trace-detail__empty" role="alert">
-				<span>读取追踪详情失败，{detailError}</span>
-				<button
-					type="button"
-					className="trace-retry"
-					onClick={() => void selectTrace(selectedTraceId)}
-				>
-					重试
-				</button>
-			</div>
-		) : (
-			<div className="trace-detail__empty" role="status" aria-busy="true">
-				正在读取追踪详情…
-			</div>
-		);
-	}
-
-	if (selectedTrace === null) {
-		return (
-			<div className="trace-detail__empty minds-enter">
-				<span className="trace-empty__icon" aria-hidden="true">
-					<GanttChart size={18} strokeWidth={1.5} />
-				</span>
-				<span className="trace-list__empty-title">未选择 trace</span>
-				<span>从左侧列表选择一条，查看它的时间线与每个 span。</span>
-			</div>
-		);
-	}
-
-	const { trace, spans } = selectedTrace;
-	const traceEnd =
-		trace.finishedAt ??
-		spans.reduce((end, span) => Math.max(end, span.finishedAt ?? span.startedAt), trace.startedAt);
-	const layouts = computeLayout(spans, trace.startedAt, traceEnd);
-	const selectedSpan = selectedSpanId ? spans.find((s) => s.id === selectedSpanId) : null;
-
+function Timing({ span, trace }: { span: SpanData; trace: Detail["trace"] }) {
+	if (trace.finishedAt === null || span.finishedAt === null) return null;
+	const total = trace.finishedAt - trace.startedAt;
+	if (
+		total <= 0 ||
+		span.finishedAt < span.startedAt ||
+		span.startedAt < trace.startedAt ||
+		span.finishedAt > trace.finishedAt
+	)
+		return null;
+	const left = ((span.startedAt - trace.startedAt) / total) * 100;
+	const width = ((span.finishedAt - span.startedAt) / total) * 100;
 	return (
-		<div className="trace-detail">
-			<header className="trace-detail__header">
-				<h3>{trace.title ?? trace.id}</h3>
-				<span className={`trace-status trace-status--${trace.status}`}>{trace.status}</span>
-				<span className="trace-detail__duration">
-					{formatDurationUs(trace.startedAt, trace.finishedAt)}
-				</span>
-				<span className="trace-detail__count">{spans.length} spans</span>
-			</header>
-			<TurnUsageLine usage={selectedTrace.usage} />
-			<div className="trace-detail__body">
-				<div className="waterfall">
-					<TimeAxis traceStart={trace.startedAt} traceEnd={traceEnd} />
-					<div className="waterfall__rows">
-						{layouts.map((layout) => (
-							<WaterfallRow
-								key={layout.span.id}
-								layout={layout}
-								selected={layout.span.id === selectedSpanId}
-								onClick={() => selectSpan(layout.span.id)}
-							/>
-						))}
-					</div>
-				</div>
-				{selectedSpan && (
-					<aside className="trace-detail__panel">
-						<SpanDetailPanel span={selectedSpan} />
-					</aside>
+		<span aria-hidden="true" className="waterfall__track">
+			<span style={{ left: `${left}%`, width: `${width}%` }} />
+		</span>
+	);
+}
+
+function RunSteps({ trace, spans }: Detail) {
+	const selected = useTraceStore((s) => s.selectedSpanId);
+	const select = useTraceStore((s) => s.selectSpan);
+	const [issuesOnly, setIssuesOnly] = useState(false);
+	const [limit, setLimit] = useState(100);
+	const failures = spans.filter(stepFailed);
+	const steps = issuesOnly ? failures : spans;
+	return (
+		<section aria-label="操作步骤" className="waterfall">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<h3 className="font-medium">操作步骤（{spans.length}）</h3>
+				{failures.length > 0 && (
+					<Button size="sm" aria-pressed={issuesOnly} onClick={() => setIssuesOnly(!issuesOnly)}>
+						{issuesOnly ? "显示全部步骤" : `只看失败的 ${failures.length} 步`}
+					</Button>
 				)}
 			</div>
-		</div>
+			{!spans.length ? (
+				<p className="py-3 text-xs text-muted-foreground">
+					这一轮没有记录具体步骤。可以回到对话查看回复。
+				</p>
+			) : (
+				<p className="py-2 text-xs text-muted-foreground">
+					按开始时间排列。展开一步，查看输入、结果和错误详情。
+				</p>
+			)}
+			<ol>
+				{steps.slice(0, limit).map((step) => {
+					const open = step.id === selected;
+					const failed = stepFailed(step);
+					const category = step.error?.category ?? step.errorCategory;
+					const target = stepTarget(step);
+					return (
+						<li key={step.id}>
+							<button
+								type="button"
+								className="waterfall__row"
+								aria-expanded={open}
+								onClick={() => select(open ? null : step.id)}
+							>
+								<ChevronRight
+									size={14}
+									strokeWidth={1.5}
+									aria-hidden="true"
+									className={open ? "rotate-90" : ""}
+								/>
+								<span className="min-w-0">
+									<span className="block truncate">{stepName(step)}</span>
+									{target && (
+										<span className="block truncate text-xs text-muted-foreground" title={target}>
+											{target}
+										</span>
+									)}
+									{failed && category && (
+										<span className="block text-xs text-destructive">{ERRORS[category]}</span>
+									)}
+								</span>
+								<span className="waterfall__timing">
+									<Timing span={step} trace={trace} />
+								</span>
+								<span className={failed ? "text-destructive" : "text-muted-foreground"}>
+									{stepStatus(step, trace.status)}
+								</span>
+								<span className="text-right text-xs text-muted-foreground tabular-nums">
+									{duration(step.startedAt, step.finishedAt)}
+								</span>
+							</button>
+							{open && <SpanDetailPanel span={step} />}
+						</li>
+					);
+				})}
+			</ol>
+			{steps.length > limit && (
+				<Button className="mt-3" onClick={() => setLimit(limit + 100)}>
+					显示更多步骤
+				</Button>
+			)}
+		</section>
+	);
+}
+
+export function TraceDetail({ title }: { title: string }) {
+	const { selectedTrace: detail, selectedTraceId, selectTrace, detailError } = useTraceStore();
+	if (!detail) {
+		return detailError !== null ? (
+			<ReadError
+				label="无法读取这轮对话的详情"
+				error={detailError}
+				retry={() => void selectTrace(selectedTraceId)}
+			/>
+		) : (
+			<Reading label="正在读取详情…" />
+		);
+	}
+	const { trace, spans, usage } = detail;
+	const tools = spans.filter((s) => s.kind.kind === "tool");
+	const failed = tools.filter(stepFailed).length;
+	return (
+		<article className="trace-detail">
+			<header className="flex flex-col gap-2">
+				<div className="flex flex-wrap items-center gap-3">
+					<h2 className="text-lg font-semibold [overflow-wrap:anywhere]">{title}</h2>
+					<span className="trace-status" data-state={trace.status}>
+						{STATUS[trace.status]}
+					</span>
+				</div>
+				<div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
+					<span>{localTime(trace.startedAt)} 开始</span>
+					{trace.finishedAt !== null && <span>{duration(trace.startedAt, trace.finishedAt)}</span>}
+					{tools.length > 0 && (
+						<span>
+							使用工具 {tools.length} 次{failed > 0 && `，其中 ${failed} 次失败`}
+						</span>
+					)}
+				</div>
+				{trace.status === "failed" && (
+					<p>
+						这轮对话未能完成。
+						{spans.some(stepFailed)
+							? "展开失败的步骤查看原因。"
+							: "没有记录失败原因，请回到对话查看提示。"}
+					</p>
+				)}
+				{trace.status === "cancelled" && <p>这轮对话已取消。已完成的操作可能仍然生效。</p>}
+				{trace.status === "running" && <p>这轮对话还在进行，稍后刷新查看结果。</p>}
+			</header>
+			<RunSteps {...detail} />
+			<footer className="flex flex-col gap-3 text-xs text-muted-foreground tabular-nums">
+				<TurnUsageLine usage={usage} />
+				<details>
+					<summary>记录信息</summary>
+					<dl className="trace-facts">
+						<dt>记录编号</dt>
+						<dd>{trace.id}</dd>
+						{trace.sessionId && (
+							<>
+								<dt>对话编号</dt>
+								<dd>{trace.sessionId}</dd>
+							</>
+						)}
+						{trace.title && (
+							<>
+								<dt>原始标题</dt>
+								<dd>{trace.title}</dd>
+							</>
+						)}
+						{trace.finishedAt !== null && (
+							<>
+								<dt>结束时间</dt>
+								<dd>{localTime(trace.finishedAt)}</dd>
+							</>
+						)}
+					</dl>
+				</details>
+			</footer>
+		</article>
 	);
 }

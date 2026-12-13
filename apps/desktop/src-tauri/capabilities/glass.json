@@ -3,5 +3,13 @@
 	"identifier": "glass",
 	"description": "The glass overlay window. It only listens for the state the shell publishes and emits intents back; it never touches windows, files or the runtime itself.",
 	"windows": ["glass"],
-	"permissions": ["core:default"]
+	"permissions": [
+		"core:path:default",
+		"core:event:default",
+		"core:window:default",
+		"core:webview:default",
+		"core:app:default",
+		"core:image:default",
+		"core:resources:default"
+	]
 }

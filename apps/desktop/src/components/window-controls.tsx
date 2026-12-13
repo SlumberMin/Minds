@@ -1,6 +1,8 @@
-import { Minus, Square, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowDownToLine, Minus, Square, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { isTauriHost, type WindowControl, windowControl } from "../bridge";
+import { hideToTray, trayAvailable } from "../bridge/tray";
+import "./window-controls.css";
 
 /**
  * Caption buttons for the self-drawn title area (issue #9).
@@ -20,6 +22,73 @@ function Icon({ action }: { action: WindowControl }) {
 	if (action === "minimize") return <Minus size={14} strokeWidth={1.5} aria-hidden="true" />;
 	if (action === "close") return <X size={14} strokeWidth={1.5} aria-hidden="true" />;
 	return <Square size={11} strokeWidth={1.5} aria-hidden="true" />;
+}
+
+const TRAY_HINT = {
+	checking: "正在检查系统托盘…",
+	unavailable: "系统托盘不可用，请使用最小化按钮",
+	ready: "隐藏到托盘，Minds 会在后台继续运行。可从托盘菜单显示主窗口或彻底退出。",
+	hiding: "正在隐藏到托盘…",
+};
+
+function HideToTrayButton() {
+	const [status, setStatus] = useState<keyof typeof TRAY_HINT>("checking");
+	const [error, setError] = useState<string | null>(null);
+	const pending = useRef(false);
+
+	useEffect(() => {
+		let disposed = false;
+		void trayAvailable()
+			.catch(() => false)
+			.then((available) => {
+				if (!disposed) setStatus(available ? "ready" : "unavailable");
+			});
+		return () => {
+			disposed = true;
+		};
+	}, []);
+
+	useEffect(() => {
+		if (!error) return;
+		const timer = window.setTimeout(() => setError(null), 5000);
+		return () => window.clearTimeout(timer);
+	}, [error]);
+
+	async function hide() {
+		if (status !== "ready" || pending.current) return;
+		pending.current = true;
+		setStatus("hiding");
+		setError(null);
+		try {
+			if (!(await hideToTray())) setError("系统托盘暂时不可用，请使用最小化按钮。");
+		} catch {
+			setError("未能隐藏窗口，请重试或使用最小化按钮。");
+		} finally {
+			pending.current = false;
+			setStatus("ready");
+		}
+	}
+
+	return (
+		<span className="window-tray" title={TRAY_HINT[status]}>
+			<button
+				type="button"
+				className="workbench-caption-button"
+				title={TRAY_HINT[status]}
+				aria-label={status === "ready" ? "隐藏到托盘，继续在后台运行" : TRAY_HINT[status]}
+				aria-busy={status === "checking" || status === "hiding" || undefined}
+				disabled={status !== "ready"}
+				onClick={() => void hide()}
+			>
+				<ArrowDownToLine size={14} strokeWidth={1.5} aria-hidden="true" />
+			</button>
+			{error && (
+				<span className="window-tray-error" role="alert">
+					{error}
+				</span>
+			)}
+		</span>
+	);
 }
 
 interface SnapLayoutGlobal {
@@ -69,6 +138,7 @@ export function WindowControls() {
 	if (!isTauriHost) return null;
 	return (
 		<div ref={setCaption} className="workbench-caption">
+			<HideToTrayButton />
 			{BUTTONS.map((button) => (
 				<button
 					key={button.action}

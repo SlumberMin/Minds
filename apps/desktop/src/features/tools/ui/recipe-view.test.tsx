@@ -54,7 +54,7 @@ describe("tool workspace session binding", () => {
 		await act(async () => button("运行配方").click());
 		expect(executeRecipe).toHaveBeenCalledWith("actual-id", {}, "B");
 		expect(container.textContent).toContain("失败");
-		expect(container.textContent).toContain("skipped");
+		expect(container.textContent).toContain("已跳过");
 		expect(button("运行配方").disabled).toBe(false);
 	});
 
@@ -79,6 +79,13 @@ describe("tool workspace session binding", () => {
 		vi.mocked(executeRecipe).mockRejectedValueOnce(new Error("timed out"));
 		await act(async () => button("运行配方").click());
 		expect(executeRecipe).toHaveBeenCalledWith("actual-id", { n: 7 }, "A");
+		expect(container.querySelector('[role="alert"]')?.textContent).toContain("运行失败");
+		const details = container.querySelector<HTMLDetailsElement>('[role="alert"] details');
+		if (!details) throw new Error("missing error details");
+		await act(async () => {
+			details.open = true;
+			details.dispatchEvent(new Event("toggle"));
+		});
 		expect(container.textContent).toContain("timed out");
 		expect(button("运行配方").disabled).toBe(false);
 	});

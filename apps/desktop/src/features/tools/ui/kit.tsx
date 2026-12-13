@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 /**
  * Shared visual primitives for the tools workspace.
  *
- * Every sub-view used to hand-roll its own header, stat tile and badge, so
+ * Every sub-view used to hand-roll its own header, badge and action, so
  * spacing and weight drifted per tab. These keep the rhythm consistent.
  */
 
@@ -17,7 +17,7 @@ export function PageHeader({
 	actions?: ReactNode;
 }) {
 	return (
-		<header className="flex items-start justify-between gap-4">
+		<header className="flex flex-wrap items-start justify-between gap-3 [overflow-wrap:anywhere]">
 			<div className="flex min-w-0 flex-col gap-0.5">
 				<h2 className="text-base font-semibold tracking-tight">{title}</h2>
 				{description && <p className="text-xs text-muted-foreground">{description}</p>}
@@ -29,39 +29,7 @@ export function PageHeader({
 
 export function Page({ children }: { children: ReactNode }) {
 	return (
-		<div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 py-5 minds-enter">
-			{children}
-		</div>
-	);
-}
-
-export function StatCard({
-	label,
-	value,
-	hint,
-	icon,
-	tone = "default",
-}: {
-	label: string;
-	value: ReactNode;
-	hint?: string;
-	icon?: ReactNode;
-	tone?: "default" | "danger";
-}) {
-	const danger = tone === "danger";
-	return (
-		<div className="flex flex-col gap-2 rounded-xl border bg-card p-3.5 transition-colors hover:border-ring/40">
-			<div className="flex items-center justify-between text-muted-foreground">
-				<span className="text-2xs font-medium uppercase tracking-wide">{label}</span>
-				{icon && <span className={danger ? "text-destructive" : ""}>{icon}</span>}
-			</div>
-			<span
-				className={`text-2xl font-semibold tabular-nums tracking-tight ${danger ? "text-destructive" : ""}`}
-			>
-				{value}
-			</span>
-			{hint && <span className="text-2xs text-muted-foreground">{hint}</span>}
-		</div>
+		<div className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-5 px-6 py-5">{children}</div>
 	);
 }
 
@@ -71,13 +39,13 @@ const BADGE_TONES: Record<BadgeTone, string> = {
 	neutral: "bg-accent text-foreground border-border",
 	muted: "bg-muted text-muted-foreground border-transparent",
 	danger: "bg-destructive/10 text-destructive border-destructive/20",
-	primary: "bg-primary/10 text-primary border-primary/20",
+	primary: "bg-accent text-foreground border-transparent",
 };
 
 export function Badge({ tone = "neutral", children }: { tone?: BadgeTone; children: ReactNode }) {
 	return (
 		<span
-			className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-px text-2xs font-medium ${BADGE_TONES[tone]}`}
+			className={`inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border px-1.5 py-px text-2xs font-medium [overflow-wrap:anywhere] ${BADGE_TONES[tone]}`}
 		>
 			{children}
 		</span>
@@ -96,9 +64,9 @@ export function Section({
 	children: ReactNode;
 }) {
 	return (
-		<section className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-			<div className="flex items-center justify-between gap-2">
-				<h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+		<section className="flex min-w-0 flex-col gap-3">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<h3 className="flex items-center gap-2 text-sm font-medium">
 					{icon}
 					{title}
 				</h3>
@@ -115,7 +83,7 @@ export function KeyValue({ items }: { items: { label: string; value: ReactNode }
 			{items.map((item) => (
 				<div key={item.label} className="contents">
 					<dt className="text-muted-foreground">{item.label}</dt>
-					<dd className="min-w-0 truncate font-medium">{item.value}</dd>
+					<dd className="min-w-0 [overflow-wrap:anywhere]">{item.value}</dd>
 				</div>
 			))}
 		</dl>
@@ -134,12 +102,8 @@ export function EmptyState({
 	action?: ReactNode;
 }) {
 	return (
-		<div className="flex flex-1 flex-col items-center justify-center gap-3 p-10 text-center minds-enter">
-			{icon && (
-				<div className="flex h-11 w-11 items-center justify-center rounded-2xl border bg-card text-muted-foreground">
-					{icon}
-				</div>
-			)}
+		<div className="flex min-w-0 flex-1 flex-col items-center justify-center-safe gap-3 p-6 text-center [overflow-wrap:anywhere]">
+			{icon && <div className="flex items-center justify-center text-muted-foreground">{icon}</div>}
 			<div className="flex flex-col gap-1">
 				<p className="text-base font-medium">{title}</p>
 				{description && <p className="max-w-xs text-xs text-muted-foreground">{description}</p>}
@@ -156,10 +120,47 @@ export function Skeleton({ className = "" }: { className?: string }) {
 export function SkeletonList({ rows = 5 }: { rows?: number }) {
 	return (
 		<div role="status" className="flex flex-col gap-2 p-3" aria-busy="true" aria-label="加载中">
+			<SlowNotice label="读取时间比平时长，请稍候。" />
 			{Array.from({ length: rows }, (_, i) => `sk-${i}`).map((key) => (
 				<Skeleton key={key} className="h-14 w-full" />
 			))}
 		</div>
+	);
+}
+
+export function SlowNotice({ label }: { label: string }) {
+	const [slow, setSlow] = useState(false);
+	useEffect(() => {
+		const timer = setTimeout(() => setSlow(true), 15_000);
+		return () => clearTimeout(timer);
+	}, []);
+	return (
+		<p role="status" className="text-xs text-muted-foreground empty:hidden">
+			{slow ? label : null}
+		</p>
+	);
+}
+
+export function TechnicalDetails({
+	label = "技术详情",
+	value,
+}: {
+	label?: string;
+	value: unknown;
+}) {
+	const [open, setOpen] = useState(false);
+	return (
+		<details
+			className="min-w-0 text-xs text-muted-foreground"
+			onToggle={(event) => setOpen(event.currentTarget.open)}
+		>
+			<summary>{label}</summary>
+			{open && (
+				<pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 font-mono text-foreground [overflow-wrap:anywhere]">
+					{typeof value === "string" ? value : JSON.stringify(value, null, 2)}
+				</pre>
+			)}
+		</details>
 	);
 }
 
@@ -174,7 +175,7 @@ export function ProgressBar({
 	return (
 		<div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
 			<div
-				className={`h-full rounded-full transition-[width] duration-500 ${tone === "danger" ? "bg-destructive" : "bg-primary"}`}
+				className={`h-full rounded-full ${tone === "danger" ? "bg-destructive" : "bg-muted-foreground"}`}
 				style={{ width: `${pct}%` }}
 			/>
 		</div>
@@ -182,17 +183,7 @@ export function ProgressBar({
 }
 
 export function formatMs(ms: number): string {
-	if (ms < 1000) return `${ms}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`;
-	return `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
-}
-
-export function formatRelative(iso: string): string {
-	const diff = Date.now() - new Date(iso).getTime();
-	if (Number.isNaN(diff)) return iso;
-	const s = Math.round(diff / 1000);
-	if (s < 60) return "刚刚";
-	if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
-	if (s < 86_400) return `${Math.floor(s / 3600)} 小时前`;
-	return new Date(iso).toLocaleDateString("zh-CN");
+	if (ms < 1000) return `${ms} 毫秒`;
+	if (ms < 60_000) return `${ms / 1000} 秒`;
+	return `${Math.floor(ms / 60_000)} 分 ${(ms % 60_000) / 1000} 秒`;
 }

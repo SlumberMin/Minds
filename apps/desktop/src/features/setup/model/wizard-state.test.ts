@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	acceptInstalled,
+	advanceOptionalStep,
 	beginObtaining,
 	beginVerifying,
 	canGoBack,
@@ -88,13 +89,25 @@ describe("wizard state machine", () => {
 		expect(beginObtaining(state).step).toBe("obtaining");
 	});
 
-	it("finishes the happy path at done", () => {
+	it("keeps a changed mode pending until the host acknowledges it", () => {
 		let state: WizardState = detectionSucceeded(initialWizardState, RUNTIME);
 		state = providerResolved(state, true);
+		expect(state.step).toBe("preferences");
+		state = advanceOptionalStep(state);
+		expect(state.step).toBe("capabilities");
+		expect(effectFor(state)).toBeNull();
+		state = advanceOptionalStep(state);
 		expect(state.step).toBe("choosing-mode");
-		state = chooseApprovalMode(state, "read-only");
+		state = chooseApprovalMode(
+			{ ...state, originalMode: "ask-before-write", approvalPhase: "ready" },
+			"read-only",
+		);
 		state = finishChoosingMode(state);
-		expect(state.step).toBe("done");
+		expect(state.step).toBe("choosing-mode");
+		expect(state.approvalPhase).toBe("saving");
+		expect(canGoBack(state)).toBe(false);
+		expect(chooseApprovalMode(state, "yolo")).toBe(state);
+		expect(finishChoosingMode(state)).toBe(state);
 		expect(effectFor(state)).toEqual({ kind: "write-approval-mode", mode: "read-only" });
 	});
 
@@ -133,8 +146,12 @@ describe("wizard state machine", () => {
 		const configuring = detectionSucceeded(initialWizardState, RUNTIME);
 		expect(goBack(configuring).step).toBe("detecting");
 
-		const choosing = providerResolved(configuring, false);
-		expect(goBack(choosing).step).toBe("configuring");
+		const preferences = providerResolved(configuring, false);
+		const capabilities = advanceOptionalStep(preferences);
+		const choosing = advanceOptionalStep(capabilities);
+		expect(goBack(choosing)).toEqual(capabilities);
+		expect(goBack(capabilities)).toEqual(preferences);
+		expect(goBack(preferences)).toEqual(configuring);
 
 		const missing = detectionFailed(initialWizardState);
 		expect(goBack(missing).step).toBe("detecting");
@@ -143,20 +160,33 @@ describe("wizard state machine", () => {
 	it("does not go back from terminal steps", () => {
 		expect(canGoBack(initialWizardState)).toBe(false);
 		expect(goBack(initialWizardState)).toBe(initialWizardState);
-		const done = finishChoosingMode(
-			providerResolved(detectionSucceeded(initialWizardState, RUNTIME), true),
-		);
+		const done = finishChoosingMode({
+			...initialWizardState,
+			step: "choosing-mode",
+			originalMode: "ask-before-write",
+			approvalPhase: "ready",
+		});
+		expect(done.step).toBe("done");
+		expect(effectFor(done)).toBeNull();
 		expect(canGoBack(done)).toBe(false);
 		expect(goBack(done)).toBe(done);
 	});
 
-	it("numbers the four user-visible steps", () => {
+	it("numbers the five user-visible steps and waits for the original policy", () => {
 		expect(stepOrdinal(initialWizardState)).toBe(1);
 		expect(stepOrdinal(beginObtaining(detectionFailed(initialWizardState)))).toBe(1);
 		expect(stepOrdinal(detectionSucceeded(initialWizardState, RUNTIME))).toBe(2);
-		expect(stepOrdinal(providerResolved(initialWizardState, true))).toBe(3);
-		const done = finishChoosingMode(initialWizardState);
-		expect(stepOrdinal(done)).toBe(4);
+		const preferences = providerResolved(initialWizardState, true);
+		const capabilities = advanceOptionalStep(preferences);
+		const choosing = advanceOptionalStep(capabilities);
+		expect(stepOrdinal(preferences)).toBe(3);
+		expect(stepOrdinal(capabilities)).toBe(4);
+		expect(stepOrdinal(choosing)).toBe(5);
+		expect(finishChoosingMode(preferences)).toBe(preferences);
+		expect(finishChoosingMode(choosing)).toBe(choosing);
+		const failed = finishChoosingMode({ ...choosing, approvalPhase: "failed" });
+		expect(failed.step).toBe("choosing-mode");
+		expect(effectFor(failed)).toBeNull();
 	});
 
 	it("reports the failed step's ordinal while in error", () => {
@@ -164,7 +194,7 @@ describe("wizard state machine", () => {
 			providerResolved(detectionSucceeded(initialWizardState, RUNTIME), true),
 			"boom",
 		);
-		expect(failed.failedStep).toBe("choosing-mode");
+		expect(failed.failedStep).toBe("preferences");
 		expect(stepOrdinal(failed)).toBe(3);
 	});
 

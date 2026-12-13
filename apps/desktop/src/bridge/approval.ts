@@ -59,6 +59,29 @@ function isDecision(value: unknown): value is PathDecision {
 	return value === "allow" || value === "ask" || value === "deny";
 }
 
+function isMode(value: unknown): value is PolicyMode {
+	return value === "read-only" || value === "ask-before-write" || value === "yolo";
+}
+
+/** A saved preference alone cannot say how an existing process was launched. */
+export async function sessionApprovalMode(sessionId: string): Promise<PolicyMode | null> {
+	if (!isTauriHost) return null;
+	const snapshot = await invoke<unknown>("session_snapshot", { sessionId });
+	if (
+		!snapshot ||
+		typeof snapshot !== "object" ||
+		!("sessionId" in snapshot) ||
+		snapshot.sessionId !== sessionId ||
+		!("status" in snapshot) ||
+		snapshot.status !== "ready" ||
+		!("approvalMode" in snapshot) ||
+		(snapshot.approvalMode !== null && !isMode(snapshot.approvalMode))
+	) {
+		throw new Error("session snapshot: invalid approval mode or session");
+	}
+	return snapshot.approvalMode;
+}
+
 function parseRule(value: unknown, where: string): PathRule {
 	if (typeof value !== "object" || value === null) throw new Error(`${where}: expected an object`);
 	const record = value as Record<string, unknown>;
@@ -97,7 +120,7 @@ export function parseApprovalPolicy(value: unknown): ApprovalPolicy {
 		throw new Error("approval policy: expected an object");
 	}
 	const record = value as Record<string, unknown>;
-	if (record.mode !== "read-only" && record.mode !== "ask-before-write" && record.mode !== "yolo") {
+	if (!isMode(record.mode)) {
 		throw new Error("approval policy.mode: unknown mode");
 	}
 	const set = record.rules;
@@ -170,9 +193,14 @@ export async function approvalPolicy(): Promise<ApprovalPolicy | null> {
 }
 
 /** Replace the policy; the host answers with what it now holds. */
-export async function setApprovalPolicy(policy: ApprovalPolicy): Promise<ApprovalPolicy | null> {
+export async function setApprovalPolicy(
+	policy: ApprovalPolicy,
+	migrateOnly = false,
+): Promise<ApprovalPolicy | null> {
 	if (!isTauriHost) return null;
-	return parseApprovalPolicy(await invoke<unknown>("set_approval_policy", { next: policy }));
+	return parseApprovalPolicy(
+		await invoke<unknown>("set_approval_policy", { next: policy, migrateOnly }),
+	);
 }
 
 /** Back to the shipped presets, keeping the user's own rules. */

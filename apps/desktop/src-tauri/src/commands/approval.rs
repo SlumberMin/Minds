@@ -19,12 +19,14 @@ pub fn approval_policy(policy: State<'_, ApprovalPolicyState>) -> ApprovalPolicy
 pub fn set_approval_policy(
     policy: State<'_, ApprovalPolicyState>,
     next: ApprovalPolicy,
+    migrate_only: Option<bool>,
 ) -> Result<ApprovalPolicy, RpcError> {
-    policy.replace(next).map_err(|error| RpcError {
-        code: "approval-policy-unsaved".into(),
-        message: format!("审批策略没能保存：{error}"),
-    })?;
-    Ok(policy.get())
+    policy
+        .save(next, migrate_only.unwrap_or(false))
+        .map_err(|error| RpcError {
+            code: "approval-policy-unsaved".into(),
+            message: format!("审批策略没能保存：{error}"),
+        })
 }
 
 /// Back to the shipped presets, keeping the user's own rules.
@@ -44,11 +46,13 @@ pub fn reset_approval_presets(
 #[tauri::command]
 pub fn review_approval(
     app: AppHandle,
+    sessions: State<'_, crate::session::SessionManager>,
     pending: State<'_, PendingApprovals>,
     policy: State<'_, ApprovalPolicyState>,
     session_id: String,
     request_id: String,
 ) -> Option<ApprovalPreview> {
     let request = pending.get(&session_id, &request_id)?;
-    Some(preview_for(&policy.get(), &request, &match_options(&app)))
+    let review = policy.for_session(&sessions, &session_id);
+    Some(preview_for(&review, &request, &match_options(&app)))
 }

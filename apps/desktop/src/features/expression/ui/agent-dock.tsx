@@ -6,7 +6,7 @@ import { useExpressionPreferences } from "../model/preferences.store";
 import { useReducedMotion } from "../model/use-reduced-motion";
 import { AgentCore } from "./agent-core";
 
-/** Dock-sized Agent Core in the nav rail: what the open session's agent is doing. */
+/** Dock-sized Agent Core in the title bar: what the open session's agent is doing. */
 function Dock({ size }: { size: number }) {
 	const active = useExpressionStore((s) => s.active);
 	const enabled = useExpressionPreferences((s) => s.enabled);
@@ -20,20 +20,20 @@ function Dock({ size }: { size: number }) {
 	);
 	const label = messageFor(active.expression, active.message, active.since);
 	return (
-		<span title={label}>
+		<span>
 			<AgentCore
 				active={active}
 				personality={personality}
 				preferences={preferences}
 				surface="dock"
 				size={size}
-				label={`Agent：${label}`}
+				label={`助手 · ${label}`}
 			/>
 		</span>
 	);
 }
 
-export function AgentDock({ size = 30 }: { size?: number }) {
+export function AgentDock({ size = 50 }: { size?: number }) {
 	return (
 		<ViewBoundary title="">
 			<Dock size={size} />

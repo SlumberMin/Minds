@@ -173,6 +173,65 @@ fn ask_gateway(answer: ApprovalAnswer) -> (ToolGateway, Arc<AtomicUsize>, Arc<At
 }
 
 #[test]
+fn session_mode_changes_only_the_fallback_for_that_call() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let gateway = counting_gateway(calls.clone());
+    let mut manifest = tool("count");
+    manifest.annotations = ToolAnnotations::default();
+    gateway
+        .registry()
+        .lock()
+        .unwrap()
+        .register(manifest.clone());
+    let mut full = CallContext::agent("a");
+    full.session_mode = Some(PolicyMode::Yolo);
+    let run = |ctx: &CallContext| {
+        gateway
+            .invoke("count", json!({}), ctx)
+            .unwrap()
+            .into_result()
+            .is_success()
+    };
+    assert!(run(&full));
+    assert!(!run(&CallContext::agent("b")));
+    assert!(!run(&CallContext::manual("manual")));
+
+    for annotations in [
+        ToolAnnotations {
+            destructive_hint: true,
+            ..Default::default()
+        },
+        ToolAnnotations {
+            requires_input_control: true,
+            ..Default::default()
+        },
+        ToolAnnotations {
+            requires_screen_capture: true,
+            read_only_hint: true,
+            ..Default::default()
+        },
+        ToolAnnotations {
+            requires_admin: true,
+            ..Default::default()
+        },
+    ] {
+        manifest.annotations = annotations;
+        gateway
+            .registry()
+            .lock()
+            .unwrap()
+            .register(manifest.clone());
+        assert!(!run(&full));
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let (gateway, calls, asks) = ask_gateway(ApprovalAnswer::TimedOut);
+    let outcome = gateway.invoke("count", json!({}), &full).unwrap();
+    assert!(matches!(outcome, GatewayOutcome::Denied { .. }));
+    assert_eq!(asks.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn an_ask_goes_to_the_approver_and_runs_when_approved() {
     let (gateway, calls, asked) = ask_gateway(ApprovalAnswer::Approved);
     let outcome = gateway

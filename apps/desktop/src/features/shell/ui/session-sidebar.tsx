@@ -10,13 +10,12 @@
  */
 import { cn } from "@minds/ui";
 import { GitBranch, ListTree } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useRef } from "react";
 import type { SessionSummaryDto } from "../../../bridge";
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { useSessionListStore } from "../../sessions/model/session-list-store";
 import { BranchTreeView } from "../../sessions/ui/branch-tree-view";
 import { SessionList } from "../../sessions/ui/session-list";
-import { SessionSearch } from "../../sessions/ui/session-search";
 
 export type SidebarMode = "list" | "branches";
 
@@ -39,22 +38,14 @@ export function SessionSidebar({
 	const switchTo = useConversationStore((state) => state.switchTo);
 	const refreshHistory = useConversationStore((state) => state.refreshHistory);
 	const fork = useRef<typeof refreshHistory | null>(null);
-	/** While a search is running, the results replace the session list. */
-	const [searching, setSearching] = useState(false);
 
 	/** The runtime needs the session's own working directory to find it. */
 	const openSession = (session: SessionSummaryDto): void => {
 		void switchTo(
-			{ sessionId: session.id, cwd: session.cwd, title: session.title },
+			{ sessionId: session.id, cwd: session.cwd.trim() ? session.cwd : null, title: session.title },
 			runtimeId ?? "omp",
 		);
 	};
-
-	// Stable identity: the search reports its query through an effect, so a
-	// callback that changes on every render would re-run it for nothing.
-	const onQueryChange = useCallback((query: string) => {
-		setSearching(query.trim().length > 0);
-	}, []);
 
 	/**
 	 * The branch tree only exists for the session that is open, so asking for
@@ -67,48 +58,26 @@ export function SessionSidebar({
 	};
 
 	return (
-		<aside className="relative flex h-full min-h-0 flex-col">
-			<div className="flex items-center gap-1 px-3 pt-3 pb-1.5">
+		<aside className="relative flex h-full min-h-0 flex-col" aria-label="对话侧栏">
+			<div className="flex shrink-0 items-center gap-1 px-3 pt-2 pb-1.5">
 				<SidebarTab
 					active={mode === "list"}
-					icon={<ListTree size={13} strokeWidth={1.5} aria-hidden="true" />}
-					label="最近任务"
+					icon={<ListTree size={14} strokeWidth={1.5} aria-hidden="true" />}
+					label="对话记录"
 					onClick={() => onModeChange("list")}
 				/>
 				<SidebarTab
 					active={mode === "branches"}
-					icon={<GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />}
+					icon={<GitBranch size={14} strokeWidth={1.5} aria-hidden="true" />}
 					label="分支"
 					disabled={!sessionId}
-					title={sessionId ? "查看这个会话的分支结构" : "先打开一个会话"}
+					title={sessionId ? "查看当前对话的分支" : "先打开一个对话"}
 					onClick={() => onModeChange("branches")}
 				/>
 			</div>
 
 			{mode === "list" ? (
-				<>
-					<SessionSearch
-						onQueryChange={onQueryChange}
-						onOpen={(id) => {
-							// A hit knows its session; the working directory comes from
-							// the index, so the list is asked rather than guessed.
-							const found = useSessionListStore
-								.getState()
-								.sessions.find((session) => session.id === id);
-							if (!found) return;
-							openSession(found);
-						}}
-					/>
-					{!searching && (
-						<div className="min-h-0 flex-1 overflow-y-auto pb-3">
-							<SessionList
-								activeId={sessionId}
-								onOpen={openSession}
-								onShowBranches={showBranches}
-							/>
-						</div>
-					)}
-				</>
+				<SessionList activeId={sessionId} onOpen={openSession} onShowBranches={showBranches} />
 			) : sessionId ? (
 				<div className="flex min-h-0 flex-1 flex-col">
 					<BranchTreeView
@@ -130,11 +99,11 @@ export function SessionSidebar({
 				</div>
 			) : (
 				<p className="minds-enter px-3 py-4 text-2xs leading-relaxed text-muted-foreground">
-					先打开一个会话，再查看它的分支。
+					先打开一个对话，再查看它的分支。
 				</p>
 			)}
 
-			<div className="border-t border-border p-2">
+			<div className="shrink-0 p-2">
 				<button
 					type="button"
 					className="minds-pressable w-full rounded-lg px-2.5 py-1.5 text-left text-2xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -169,7 +138,7 @@ function SidebarTab({
 			disabled={disabled}
 			title={title}
 			className={cn(
-				"minds-pressable inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-2xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+				"minds-pressable inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
 				active
 					? "bg-sidebar-accent font-medium text-foreground"
 					: "text-muted-foreground hover:bg-accent hover:text-foreground",

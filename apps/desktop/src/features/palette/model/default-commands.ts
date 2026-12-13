@@ -97,9 +97,19 @@ export function registerDefaultCommands(handlers: {
 		},
 		{
 			id: "view.context-panel",
-			title: "打开或收起上下文面板",
+			title: "打开或收起任务详情",
 			group: "工作区",
-			keywords: ["panel", "execution", "usage", "pending", "context"],
+			keywords: [
+				"panel",
+				"execution",
+				"usage",
+				"pending",
+				"context",
+				"执行步骤",
+				"上下文面板",
+				"用量",
+				"待处理",
+			],
 			run: handlers.toggleContextPanel,
 		},
 		{

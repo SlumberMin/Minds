@@ -10,6 +10,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::approval::SessionApproval;
 use minds_runtime::domain::{
     HostCommand, RuntimeDescriptor, RuntimeEvent, RuntimeQuery, RuntimeQueryResult, ThinkingLevel,
 };
@@ -84,6 +85,7 @@ enum Control {
 struct LiveSession {
     controls: Sender<Control>,
     record: Arc<Mutex<SessionRecord>>,
+    approval: Option<SessionApproval>,
 }
 
 /// Owns every open session. Cloneable handle over shared state.
@@ -157,7 +159,7 @@ impl SessionManager {
         sink: BatchSink,
         config: PumpConfig,
     ) -> Result<RuntimeDescriptor, SessionError> {
-        self.open_with(session_id, factory, None, sink, config)
+        self.open_with(session_id, factory, None, None, sink, config)
     }
 
     /// Open with an adapter that is already running.
@@ -169,6 +171,7 @@ impl SessionManager {
         session_id: String,
         factory: AdapterFactory,
         warm: Option<Box<dyn RuntimeAdapter>>,
+        approval: Option<SessionApproval>,
         sink: BatchSink,
         config: PumpConfig,
     ) -> Result<RuntimeDescriptor, SessionError> {
@@ -212,6 +215,7 @@ impl SessionManager {
             LiveSession {
                 controls: control_tx,
                 record,
+                approval,
             },
         );
         drop(inner);
@@ -286,12 +290,19 @@ impl SessionManager {
         inner.sessions.keys().cloned().collect()
     }
 
+    pub fn approval(&self, session_id: &str) -> Option<SessionApproval> {
+        let inner = self.inner.lock().expect("session manager lock");
+        inner.sessions.get(session_id)?.approval.clone()
+    }
+
     /// What the host knows about an open session, without asking the runtime.
     pub fn snapshot(&self, session_id: &str) -> Option<SessionSnapshot> {
         let inner = self.inner.lock().expect("session manager lock");
         let session = inner.sessions.get(session_id)?;
         let record = session.record.lock().expect("session record");
-        Some(record.snapshot(session_id))
+        let mut snapshot = record.snapshot(session_id);
+        snapshot.approval_mode = session.approval.as_ref().map(SessionApproval::current_mode);
+        Some(snapshot)
     }
 
     /// Batches this session delivered after `after_seq`, for a listener that

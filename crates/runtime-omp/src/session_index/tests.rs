@@ -312,3 +312,12 @@ fn every_session_file_in_a_directory_is_listed() {
         .collect();
     assert_eq!(names, vec!["1_a.jsonl", "2_b.jsonl", "session.jsonl"]);
 }
+
+#[test]
+fn historical_header_without_cwd_does_not_inherit_an_unrelated_project() {
+    let old = r#"{"type":"session","id":"old","timestamp":"2026-12-01T00:00:00Z"}"#;
+    let header = parse_header(old).unwrap();
+    assert_eq!(header.id, "old");
+    assert!(header.cwd.is_empty());
+    assert!(parse_header(r#"{"type":"session","id":"old","timestamp":"t","cwd":12}"#).is_none());
+}

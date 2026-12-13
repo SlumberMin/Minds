@@ -22,10 +22,19 @@ const LABEL: Record<CapabilityEntry["state"], string> = {
 
 const NOTE: Record<string, string> = {
 	"ego-lite": "安装会打开官方下载页。请在本机完成安装后再验证。",
-	anysearch: "匿名搜索有请求限额。验证会向 AnySearch 发送一次示例搜索。",
+	anysearch: "安装会添加搜索服务。验证会向 AnySearch 发送一次示例搜索，匿名搜索有次数限制。",
 	context7: "安装时请在浏览器中授权。验证会向 Context7 发送一次 React 文档查询。",
-	"context-mode": "安装后，请在工具扩展中添加名为 context-mode 的服务。",
-	hindsight: "请启动本地服务并在工具扩展中添加名为 hindsight 的服务。",
+	"context-mode": "安装会打开说明页。请按说明安装，在「工具扩展」添加 context-mode 服务后再验证。",
+	hindsight: "安装会打开说明页。请启动本地服务，在「工具扩展」添加 hindsight 服务后再验证。",
+};
+
+const PURPOSE: Record<string, string> = {
+	"ego-lite": "用浏览器查看和操作网页",
+	anysearch: "搜索网页，提取正文",
+	context7: "按版本查找开发文档",
+	"context-mode": "从长篇工具结果中查找片段",
+	hindsight: "在不同对话间记住偏好和项目信息",
+	openui: "用图表和表单展示结果",
 };
 
 const CHECK: Record<string, string> = {
@@ -45,8 +54,9 @@ function message(failure: unknown) {
 type Action = "list" | "install" | "verify" | "toggle";
 type Operation = { action: Action; id: string; cancel?: () => Promise<void> };
 
-function useCapabilities() {
+export function useCapabilities() {
 	const [entries, setEntries] = useState<CapabilityEntry[]>([]);
+	const [attempted, setAttempted] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState<Operation | null>(null);
 	const [cancelling, setCancelling] = useState(false);
@@ -54,6 +64,7 @@ function useCapabilities() {
 
 	const run = useCallback(async (action: Action, id = "", enabled = false) => {
 		if (active.current || !isTauriHost) return;
+		if (action !== "list") setAttempted(true);
 		const op: Operation = { action, id };
 		active.current = op;
 		setBusy({ action, id });
@@ -124,18 +135,33 @@ function useCapabilities() {
 			}
 		}
 	}
-	return { entries, error, busy, run, cancelling, cancel };
+	return { entries, error, busy, run, cancelling, cancel, attempted };
 }
 
 export function CapabilitySection() {
-	const { entries, error, busy, run, cancelling, cancel } = useCapabilities();
+	const model = useCapabilities();
+	return <CapabilityPanel model={model} />;
+}
+
+type CapabilityModel = ReturnType<typeof useCapabilities>;
+
+export function CapabilityPanel({
+	model,
+	setup = false,
+}: {
+	model: CapabilityModel;
+	setup?: boolean;
+}) {
+	const { entries, error, busy, run } = model;
 	return (
 		<section className="flex flex-col gap-3" aria-label="能力中心">
 			<header className="flex items-center justify-between gap-3">
 				<div>
-					<h3 className="text-sm font-medium">能力中心</h3>
+					{!setup && <h3 className="text-sm font-medium">能力中心</h3>}
 					<p className="text-xs text-muted-foreground">
-						只有通过验证的能力才会用于任务提示。启停或重新授权后，请新建会话以加载最新工具。
+						{setup
+							? "勾选只会展开说明。你可以逐项安装，再单独验证。"
+							: "只有通过验证的能力才会用于任务提示。启停或重新授权后，请新建会话以加载最新工具。"}
 					</p>
 				</div>
 				<Button
@@ -164,74 +190,115 @@ export function CapabilitySection() {
 				</p>
 			)}
 			<ul className="divide-y divide-border">
-				{entries.map((entry) => {
-					const installed = entry.state !== "not-installed";
-					const on = installed && entry.state !== "disabled";
-					const action = busy?.id === entry.id ? busy.action : null;
-					const authorizing = action === "install" && entry.id === "context7";
-					return (
-						<li key={entry.id} className="flex flex-col gap-1 py-3">
-							<div className="flex items-center justify-between gap-2">
-								<span className="text-sm font-medium">{entry.name}</span>
-								<span className="text-xs text-muted-foreground">
-									{action === "verify" ? "正在验证…" : LABEL[entry.state]}
-								</span>
-							</div>
-							<p className="text-xs">{entry.summary}</p>
-							{NOTE[entry.id] && <p className="text-xs text-muted-foreground">{NOTE[entry.id]}</p>}
-							{entry.failure && (
-								<p
-									className={
-										entry.state === "failed"
-											? "break-words text-xs text-destructive"
-											: "text-xs text-muted-foreground"
-									}
-								>
-									{message(entry.failure)}
-								</p>
-							)}
-							{authorizing && (
-								<p role="status" className="text-xs">
-									{cancelling ? "正在取消安装…" : "正在请求授权，浏览器授权等待上限为 2 分钟。"}
-								</p>
-							)}
-							{entry.state !== "unsupported" && (
-								<div className="flex flex-wrap items-center gap-2 pt-1">
-									<Button
-										variant="secondary"
-										size="sm"
-										disabled={busy !== null}
-										onClick={() => void run("install", entry.id)}
-									>
-										{action === "install" ? "安装中…" : installed ? "重新安装" : "安装"}
-									</Button>
-									{authorizing && (
-										<Button size="sm" disabled={cancelling} onClick={() => void cancel()}>
-											取消安装
-										</Button>
-									)}
-									<Button
-										variant="primary"
-										size="sm"
-										disabled={busy !== null || !on}
-										onClick={() => void run("verify", entry.id)}
-									>
-										{entry.state === "failed" ? "重试验证" : "验证"}
-									</Button>
-									{installed && (
-										<Switch
-											label={`启用 ${entry.name}`}
-											checked={on}
-											disabled={busy !== null}
-											onCheckedChange={(checked) => void run("toggle", entry.id, checked)}
-										/>
-									)}
-								</div>
-							)}
-						</li>
-					);
-				})}
+				{entries.map((entry) => (
+					<CapabilityRow key={entry.id} entry={entry} model={model} setup={setup} />
+				))}
 			</ul>
 		</section>
+	);
+}
+
+function CapabilityRow({
+	entry,
+	model,
+	setup,
+}: {
+	entry: CapabilityEntry;
+	model: CapabilityModel;
+	setup: boolean;
+}) {
+	const [selected, setSelected] = useState(false);
+	const { busy, run, cancelling, cancel } = model;
+	const { id, state, name } = entry;
+	const installed = state !== "not-installed";
+	const on = installed && state !== "disabled";
+	const action = busy?.id === id ? busy.action : null;
+	const authorizing = action === "install" && id === "context7";
+	const selectable = state !== "unsupported" && state !== "ready" && state !== "disabled";
+	const expanded = !setup || (selectable && selected);
+	const status = action === "verify" ? "正在验证…" : LABEL[state];
+
+	return (
+		<li
+			className={setup ? "flex flex-col gap-2 py-1.5" : "flex flex-col gap-1 py-3"}
+			aria-label={name}
+		>
+			{setup ? (
+				<label className="flex items-center gap-3 rounded-md py-1 has-enabled:cursor-pointer has-enabled:hover:bg-accent has-enabled:active:bg-muted">
+					<input
+						type="checkbox"
+						aria-label={`选择 ${name}`}
+						className="size-3.5 shrink-0 accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+						checked={state === "ready" || expanded}
+						disabled={!selectable || busy !== null}
+						onChange={(event) => setSelected(event.currentTarget.checked)}
+					/>
+					<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 wrap-anywhere">
+						<span className="text-sm font-medium">{name}</span>
+						<span className="text-xs text-muted-foreground">{PURPOSE[id] ?? entry.summary}</span>
+					</span>
+					<span className="shrink-0 text-xs text-muted-foreground" aria-live="polite">
+						{status}
+					</span>
+				</label>
+			) : (
+				<>
+					<div className="flex items-center justify-between gap-2">
+						<span className="text-sm font-medium">{name}</span>
+						<span className="text-xs text-muted-foreground">{status}</span>
+					</div>
+					<p className="text-xs">{entry.summary}</p>
+				</>
+			)}
+			{expanded && NOTE[id] && <p className="text-xs text-muted-foreground">{NOTE[id]}</p>}
+			{entry.failure && (
+				<p
+					className={
+						state === "failed"
+							? "break-words text-xs text-destructive"
+							: "text-xs text-muted-foreground"
+					}
+				>
+					{message(entry.failure)}
+				</p>
+			)}
+			{authorizing && (
+				<p role="status" className="text-xs">
+					{cancelling ? "正在取消安装…" : "正在请求授权，浏览器授权等待上限为 2 分钟。"}
+				</p>
+			)}
+			{expanded && state !== "unsupported" && (
+				<div className="flex flex-wrap items-center gap-2 pt-1">
+					{(!setup || !installed) && (
+						<Button size="sm" disabled={busy !== null} onClick={() => void run("install", id)}>
+							{action === "install" ? "安装中…" : installed ? "重新安装" : "安装"}
+						</Button>
+					)}
+					{authorizing && (
+						<Button size="sm" disabled={cancelling} onClick={() => void cancel()}>
+							取消安装
+						</Button>
+					)}
+					{(!setup || installed) && (
+						<Button
+							variant={setup ? "secondary" : "primary"}
+							size="sm"
+							disabled={busy !== null || !on}
+							onClick={() => void run("verify", id)}
+						>
+							{state === "failed" ? "重试验证" : "验证"}
+						</Button>
+					)}
+					{!setup && installed && (
+						<Switch
+							label={`启用 ${name}`}
+							checked={on}
+							disabled={busy !== null}
+							onCheckedChange={(checked) => void run("toggle", id, checked)}
+						/>
+					)}
+				</div>
+			)}
+		</li>
 	);
 }

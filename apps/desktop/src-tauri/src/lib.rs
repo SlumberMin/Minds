@@ -30,7 +30,9 @@ mod settings;
 mod tool_approval;
 mod tool_system;
 mod trace_observer;
+mod tray;
 mod warm_runtime;
+mod window_lifecycle;
 
 use tauri::Manager;
 
@@ -93,6 +95,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let info = material::remember(material::apply(&window));
                 logging::info("window", &format!("material: {}", info.level));
+                tray::install(app.handle());
             }
 
             // The native liquid-glass surface: real refraction, real dispersion,
@@ -261,6 +264,8 @@ pub fn run() {
             commands::runtime::diagnostics_path,
             commands::runtime::log_from_renderer,
             commands::runtime::window_material,
+            tray::tray_available,
+            tray::hide_to_tray,
             commands::runtime::diagnostics_report,
             commands::runtime::save_diagnostics,
             commands::approval::approval_policy,
@@ -368,6 +373,7 @@ pub fn run() {
             commands::tools::import_tool_bundle,
             commands::tools::get_tool_dependency_graph
         ])
-        .run(tauri::generate_context!())
-        .expect("Minds failed to start");
+        .build(tauri::generate_context!())
+        .expect("Minds failed to start")
+        .run(window_lifecycle::handle);
 }

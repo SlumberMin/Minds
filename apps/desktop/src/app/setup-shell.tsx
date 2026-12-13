@@ -43,6 +43,7 @@ export function SetupShell() {
 				onAcceptInstalled={state.acceptInstalled}
 				onCopyCommand={state.copyInstallCommand}
 				onProviderContinue={state.resolveProvider}
+				onNextOptional={state.advanceOptional}
 				onChooseMode={state.setApprovalMode}
 				onFinish={state.finish}
 				onBack={state.goBack}

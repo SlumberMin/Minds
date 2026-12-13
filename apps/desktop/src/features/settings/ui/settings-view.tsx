@@ -112,6 +112,7 @@ export function SettingsView({ onOpenConversation }: { onOpenConversation: () =>
 	const list = (title: string, entries: SettingEntry[], id: string) => (
 		<SettingsList
 			key={id}
+			advanced
 			title={title}
 			entries={entries}
 			onChanged={onChanged}

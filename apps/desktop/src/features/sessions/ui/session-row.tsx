@@ -1,8 +1,13 @@
 import { GitBranch, Pencil, Trash2 } from "lucide-react";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { deleteSession, renameSession, type SessionSummaryDto } from "../../../bridge";
+import { useEffect, useRef, useState } from "react";
+import {
+	deleteSession,
+	renameSession,
+	type SearchHit,
+	type SessionSummaryDto,
+} from "../../../bridge";
 import { useContextMenu } from "../../../components/context-menu";
-import { cwdLabel, formatSessionTime } from "../model/session-list-store";
+import { formatSessionTime } from "../model/session-list-store";
 import { relativeTime } from "./relative-time";
 
 interface SessionRowProps {
@@ -17,12 +22,7 @@ interface SessionRowProps {
 	onShowBranches: () => void;
 	/** Called after the session was deleted, so the list can re-read the index. */
 	onDeleted: () => void;
-	/** Position in the entrance stagger; capped by the caller's list. */
-	staggerIndex?: number;
-}
-
-function staggerStyle(index: number): CSSProperties {
-	return { "--stagger-index": index } as CSSProperties;
+	hits?: readonly SearchHit[];
 }
 
 /**
@@ -40,7 +40,7 @@ export function SessionRow({
 	onRenamed,
 	onShowBranches,
 	onDeleted,
-	staggerIndex = 0,
+	hits,
 }: SessionRowProps) {
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState(session.title);
@@ -108,7 +108,7 @@ export function SessionRow({
 
 	if (editing) {
 		return (
-			<li className="minds-enter px-2 py-1.5" style={staggerStyle(staggerIndex)}>
+			<li className="px-2 py-1">
 				<label className="sr-only" htmlFor={`rename-${session.id}`}>
 					重命名对话
 				</label>
@@ -148,19 +148,16 @@ export function SessionRow({
 	}
 
 	return (
-		<li className="minds-enter group relative" style={staggerStyle(staggerIndex)}>
+		<li className="group relative">
 			{menu.element}
-			{error && (
-				<p role="alert" className="px-2 pb-1 text-2xs text-destructive">
-					{error}
-				</p>
-			)}
 			<button
 				type="button"
 				aria-current={active ? "true" : undefined}
-				title={session.title}
+				title={[session.title, session.cwd, `${session.entryCount} 条消息`]
+					.filter(Boolean)
+					.join("\n")}
 				data-active={active ? "true" : undefined}
-				className="session-row minds-pressable w-full rounded-lg px-2.5 py-2 text-left"
+				className="session-row minds-pressable block w-full rounded-md py-1.5 pr-2 pl-7 text-left"
 				onClick={onOpen}
 				onContextMenu={(event) =>
 					menu.openAt(event, [
@@ -171,70 +168,94 @@ export function SessionRow({
 					])
 				}
 			>
-				<span className="flex items-baseline gap-1.5">
+				<span className="session-row-heading flex min-h-5 items-center gap-1.5">
 					<span
-						className={`min-w-0 flex-1 truncate text-xs ${active ? "font-medium text-foreground" : ""}`}
+						className={`min-w-0 flex-1 truncate text-sm ${active ? "font-medium text-foreground" : ""}`}
 					>
-						{session.title}
+						{session.title.trim() || "未命名对话"}
 					</span>
 					<time
 						dateTime={session.timestamp}
 						title={formatSessionTime(session.timestamp)}
-						className="session-row-time shrink-0 text-2xs text-muted-foreground tabular-nums"
+						className="session-row-time max-w-20 truncate text-2xs text-muted-foreground tabular-nums"
 					>
 						{relativeTime(session.timestamp) ?? formatSessionTime(session.timestamp)}
 					</time>
-					{session.degraded && (
-						<span
-							className="shrink-0 text-2xs text-destructive"
-							title={`${session.malformedLines} 行无法解析`}
-						>
-							部分记录无法读取
-						</span>
-					)}
+					<span className="sr-only">{session.entryCount} 条消息</span>
 				</span>
-				<span className="mt-0.5 flex items-center gap-1.5 text-2xs text-muted-foreground">
-					<span className="min-w-0 truncate font-mono" title={session.cwd}>
-						{cwdLabel(session.cwd)}
-					</span>
-					<span className="shrink-0 tabular-nums">{session.entryCount} 条</span>
-				</span>
-				{liveLabel && (
-					<span className="session-row-live mt-1 inline-flex items-center gap-1.5 text-2xs">
-						{liveLabel}
+				{session.degraded && (
+					<span
+						className="block text-2xs text-destructive"
+						title={`${session.malformedLines} 行无法读取`}
+					>
+						部分记录无法读取
 					</span>
 				)}
+				{liveLabel && (
+					<span className="session-row-live flex items-center gap-1.5 text-2xs">{liveLabel}</span>
+				)}
+				{hits?.[0] && <Excerpt hit={hits[0]} />}
 			</button>
 
-			<div className="session-row-actions absolute top-1.5 right-1.5 flex gap-0.5">
+			<div className="session-row-actions absolute top-1 right-1 flex gap-0.5">
 				<button
 					type="button"
 					aria-label={`重命名「${session.title}」`}
 					title="重命名"
-					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="minds-pressable flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={startRename}
 				>
-					<Pencil size={13} strokeWidth={1.5} aria-hidden="true" />
+					<Pencil size={14} strokeWidth={1.5} aria-hidden="true" />
 				</button>
 				<button
 					type="button"
 					aria-label={`查看「${session.title}」的分支`}
 					title="查看分支"
-					className="minds-pressable flex size-6 items-center justify-center rounded-md bg-background text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="minds-pressable flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 					onClick={onShowBranches}
 				>
-					<GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
+					<GitBranch size={14} strokeWidth={1.5} aria-hidden="true" />
 				</button>
 				<button
 					type="button"
 					aria-label={confirmDelete ? `确认删除「${session.title}」` : `删除「${session.title}」`}
 					title={confirmDelete ? "再次点击确认删除" : "删除"}
-					className={`minds-pressable flex size-6 items-center justify-center rounded-md bg-background hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${confirmDelete ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-destructive"}`}
+					className={`minds-pressable flex size-6 items-center justify-center rounded-md hover:bg-background focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${confirmDelete ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-destructive"}`}
 					onClick={() => void handleDelete()}
 				>
-					<Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
+					<Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
 				</button>
 			</div>
+			{error && (
+				<p role="alert" className="px-2 pb-1 text-2xs wrap-anywhere text-destructive">
+					{error}
+				</p>
+			)}
+			{hits && hits.length > 1 && (
+				<details className="pb-1 pl-7 text-2xs text-muted-foreground">
+					<summary className="cursor-pointer rounded-sm hover:text-foreground focus-visible:outline-ring">
+						另有 {hits.length - 1} 条匹配消息
+					</summary>
+					{hits.slice(1).map((hit) => (
+						<button
+							key={hit.entryId || hit.timestamp + hit.excerpt}
+							type="button"
+							onClick={onOpen}
+							className="minds-pressable block w-full rounded-md py-1 pr-2 text-left hover:bg-sidebar-accent focus-visible:outline-ring"
+						>
+							<Excerpt hit={hit} />
+						</button>
+					))}
+				</details>
+			)}
 		</li>
+	);
+}
+
+function Excerpt({ hit }: { hit: SearchHit }) {
+	return (
+		<span className="mt-0.5 line-clamp-2 text-2xs wrap-anywhere text-muted-foreground">
+			{hit.role === "user" ? "你" : "AI"} {hit.timestamp?.slice(0, 10)} · {hit.excerpt}
+		</span>
 	);
 }

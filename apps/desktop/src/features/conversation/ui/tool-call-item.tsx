@@ -6,12 +6,14 @@ import type { ToolCallEntry } from "../model/tool-call-state";
 import { toolPaths } from "../model/tool-target";
 import { CopyButton } from "./copy-button";
 import { ToolCallError, ToolCallRow } from "./tool-call-row";
+import { useDisclosure } from "./transcript-disclosure";
 
 /** Where a path should open; supplied by the shell, never resolved here. */
 export type OpenPathHandler = (path: string, kind: "file" | "diff" | "checks") => void;
 
 interface ToolCallItemProps {
 	call: ToolCallEntry;
+	live: boolean;
 	/** Absent in surfaces that cannot navigate, e.g. a read-only transcript. */
 	onOpenPath?: OpenPathHandler;
 }
@@ -24,17 +26,24 @@ interface ToolCallItemProps {
  * with what arguments, what came back, and which files it names — without
  * leaving the transcript.
  */
-export const ToolCallItem = memo(function ToolCallItem({ call, onOpenPath }: ToolCallItemProps) {
+export const ToolCallItem = memo(function ToolCallItem({
+	call,
+	live,
+	onOpenPath,
+}: ToolCallItemProps) {
 	const paths = toolPaths(call.input);
 	const menu = useContextMenu();
 	const first = paths[0];
+	const [open, toggle] = useDisclosure(`tool:${call.id}`);
 
 	return (
-		<details className="group minds-enter rounded-lg border border-border/70 bg-card/60 transition-colors open:bg-card hover:border-border">
+		<div className="min-w-0">
 			{menu.element}
-			{/* biome-ignore lint/a11y/noStaticElementInteractions: summary is the details toggle (focusable); the menu is a pointer and Shift+F10 shortcut */}
-			<summary
-				className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-2.5 py-1.5 select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&::-webkit-details-marker]:hidden"
+			<button
+				type="button"
+				aria-expanded={open}
+				onClick={toggle}
+				className="group flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-left select-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-muted"
 				onContextMenu={(event) =>
 					menu.openAt(event, [
 						{
@@ -48,33 +57,38 @@ export const ToolCallItem = memo(function ToolCallItem({ call, onOpenPath }: Too
 							run: () => first && onOpenPath?.(first, "file"),
 						},
 						{
-							label: "查看 Diff",
+							label: "查看差异",
 							disabled: !first || !onOpenPath,
 							run: () => first && onOpenPath?.(first, "diff"),
 						},
 					])
 				}
 			>
-				{/* The native marker is suppressed, so the affordance has to be
-				    drawn: without it the row looks like a plain line and nobody
-				    discovers that the output is one click away. */}
 				<ChevronRight
-					size={12}
-					strokeWidth={2}
+					size={14}
+					strokeWidth={1.5}
 					aria-hidden="true"
-					className="shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) ease-(--ease-standard) group-open:rotate-90 motion-reduce:transition-none"
+					className="shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) group-aria-expanded:rotate-90 motion-reduce:transition-none"
 				/>
-				<div className="min-w-0 flex-1">
-					<ToolCallRow call={call} />
+				<span className="min-w-0 flex-1">
+					<ToolCallRow call={call} live={live} />
+				</span>
+			</button>
+			{!open && call.error && (
+				<p className="line-clamp-2 pl-6 text-xs break-words text-destructive">{call.error}</p>
+			)}
+			{open && (
+				<div className="space-y-2.5 py-2 pl-6">
+					<p className="text-2xs break-words text-muted-foreground">
+						工具 <code className="font-mono">{call.tool}</code>
+					</p>
+					{call.input !== null && <ToolCallInput input={call.input} />}
+					{paths.length > 0 && onOpenPath && <ToolCallPaths paths={paths} onOpen={onOpenPath} />}
+					<ToolCallOutput call={call} />
+					<ToolCallError call={call} />
 				</div>
-			</summary>
-			<div className="space-y-2.5 border-t border-border/70 px-3 py-2.5">
-				{call.input !== null && <ToolCallInput input={call.input} />}
-				{paths.length > 0 && onOpenPath && <ToolCallPaths paths={paths} onOpen={onOpenPath} />}
-				<ToolCallOutput call={call} />
-				<ToolCallError call={call} />
-			</div>
-		</details>
+			)}
+		</div>
 	);
 });
 

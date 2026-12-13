@@ -1,8 +1,7 @@
 /**
  * The official one-liner, shown and copyable but never run by Minds.
  *
- * Shared by "no engine" and "wrong version": in both cases the answer may be to
- * install by hand, and the command is the same one.
+ * The manual alternative stays collapsed until the user asks for it.
  */
 export function InstallCommandBlock({
 	command,
@@ -12,9 +11,11 @@ export function InstallCommandBlock({
 	onCopy: (command: string) => void;
 }) {
 	return (
-		<div className="mt-5 rounded-lg border border-border p-3">
-			<div className="text-2xs text-muted-foreground">或手动运行</div>
-			<pre className="mt-1.5 overflow-x-auto font-mono text-2xs">{command}</pre>
+		<details className="mt-5 text-xs text-muted-foreground">
+			<summary className="w-fit cursor-pointer rounded-sm hover:text-foreground active:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+				查看手动安装命令
+			</summary>
+			<pre className="mt-2 select-text overflow-x-auto font-mono text-foreground">{command}</pre>
 			<button
 				type="button"
 				className="mt-2 rounded-md border border-border px-2.5 py-1 text-2xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -22,6 +23,6 @@ export function InstallCommandBlock({
 			>
 				复制命令
 			</button>
-		</div>
+		</details>
 	);
 }

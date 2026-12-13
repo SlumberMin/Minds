@@ -1,125 +1,107 @@
-/**
- * Trace list sidebar: shows recent traces grouped by session.
- *
- * Each row shows the trace title (or id), duration, status badge, and span
- * count. Selecting a row loads the full trace detail in the main panel.
- */
-import { Activity } from "lucide-react";
-import { useEffect } from "react";
-import type { TraceSummary } from "../../../bridge/trace";
-import { useTraceStore } from "../model/trace-store";
-
-function formatDuration(startUs: number, endUs: number | null): string {
-	if (endUs === null) return "进行中";
-	const ms = (endUs - startUs) / 1000;
-	if (ms < 1000) return `${ms.toFixed(0)}ms`;
-	if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-	return `${(ms / 60_000).toFixed(1)}m`;
-}
-
-function statusLabel(status: string): string {
-	switch (status) {
-		case "completed":
-			return "完成";
-		case "failed":
-			return "失败";
-		case "cancelled":
-			return "已取消";
-		case "running":
-			return "运行中";
-		default:
-			return status;
-	}
-}
-
-const SKELETON_ROWS = ["a", "b", "c", "d", "e"] as const;
-
-function TraceRow({
-	trace,
-	selected,
-	onSelect,
-}: {
-	trace: TraceSummary;
-	selected: boolean;
-	onSelect: () => void;
-}) {
-	return (
-		<li>
-			<button
-				type="button"
-				aria-current={selected ? "true" : undefined}
-				title={trace.title ?? trace.id}
-				className={`trace-row ${selected ? "trace-row--selected" : ""}`}
-				onClick={onSelect}
-			>
-				<span className="trace-row__title">{trace.title ?? trace.id.slice(0, 12)}</span>
-				<span className="trace-row__meta">
-					<span className={`trace-status trace-status--${trace.status}`}>
-						{statusLabel(trace.status)}
-					</span>
-					<span className="trace-row__duration">
-						{formatDuration(trace.startedAt, trace.finishedAt)}
-					</span>
-					<span className="trace-row__spans">{trace.spanCount} spans</span>
-				</span>
-			</button>
-		</li>
-	);
-}
+import { Button } from "@minds/ui";
+import { History } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useSessionListStore } from "../../sessions/model/session-list-store";
+import { duration, localTime, runTitle, STATUS } from "../model/trace-display";
+import { TRACE_LIMIT, useTraceStore } from "../model/trace-store";
+import { TraceDetail } from "./trace-detail";
+import { ReadError, Reading } from "./trace-state";
 
 export function TraceList() {
 	const { traces, selectedTraceId, loading, refresh, selectTrace, error } = useTraceStore();
+	const sessions = useSessionListStore((s) => s.sessions);
+	const titles = useMemo(() => new Map(sessions.map((s) => [s.id, s.title])), [sessions]);
+	const [filter, setFilter] = useState("");
+	const filtered = filter ? traces.filter((t) => t.status === filter) : traces;
+	const current = filtered.find((t) => t.id === selectedTraceId) ?? filtered[0];
 
 	useEffect(() => {
-		void refresh();
-	}, [refresh]);
+		if (current && current.id !== selectedTraceId) void selectTrace(current.id);
+	}, [current, selectedTraceId, selectTrace]);
 
-	if (loading && traces.length === 0) {
-		return (
-			<div className="trace-list" role="status" aria-busy="true" aria-label="正在加载 trace">
-				{SKELETON_ROWS.map((id) => (
-					<div key={id} className="trace-skeleton">
-						<span className="trace-skeleton__bar" style={{ width: "70%" }} />
-						<span className="trace-skeleton__bar" style={{ width: "45%" }} />
-					</div>
-				))}
-			</div>
-		);
+	if (error !== null) {
+		return <ReadError label="无法读取最近的运行记录" error={error} retry={() => void refresh()} />;
 	}
-
-	if (error) {
+	if (!traces.length) {
+		if (loading) return <Reading label="正在读取运行记录…" />;
 		return (
-			<div className="trace-list__empty" role="alert">
-				<span>读取追踪列表失败，{error}</span>
-				<button type="button" className="trace-retry" onClick={() => void refresh()}>
-					重试
-				</button>
-			</div>
-		);
-	}
-
-	if (traces.length === 0) {
-		return (
-			<div className="trace-list__empty minds-enter">
-				<span className="trace-empty__icon" aria-hidden="true">
-					<Activity size={18} strokeWidth={1.5} />
-				</span>
-				<span className="trace-list__empty-title">暂无 trace 记录</span>
-				<span>运行一次会话后，这里会列出它的调用链。</span>
+			<div className="trace-message">
+				<History aria-hidden="true" size={20} strokeWidth={1.5} />
+				<h2>还没有运行记录</h2>
+				<p>在对话里发送一条消息，等这一轮结束后回来刷新。</p>
+				<Button variant="primary" onClick={() => void refresh()}>
+					检查新记录
+				</Button>
 			</div>
 		);
 	}
 
 	return (
-		<ul className="trace-list" aria-label="Trace 列表">
-			{traces.map((trace) => (
-				<TraceRow
-					key={trace.id}
-					trace={trace}
-					selected={trace.id === selectedTraceId}
-					onSelect={() => void selectTrace(trace.id)}
-				/>
-			))}
-		</ul>
+		<div className="trace-view__body">
+			<aside className="trace-view__sidebar">
+				<div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+					<label className="text-xs text-muted-foreground flex items-center gap-1.5">
+						状态
+						<select value={filter} onChange={(e) => setFilter(e.currentTarget.value)}>
+							<option value="">全部</option>
+							{Object.entries(STATUS).map(([key, label]) => (
+								<option key={key} value={key}>
+									{label}
+								</option>
+							))}
+						</select>
+					</label>
+					<span role="status" className="text-xs tabular-nums text-muted-foreground">
+						{filter ? `${filtered.length} / ${traces.length} 条` : `最近 ${traces.length} 条`}
+					</span>
+				</div>
+				<ul aria-label="最近的运行记录" className="trace-list">
+					{filtered.map((trace) => {
+						const title = runTitle(trace, titles);
+						return (
+							<li key={trace.id}>
+								<button
+									type="button"
+									className="trace-row"
+									title={title}
+									aria-current={current?.id === trace.id ? "true" : undefined}
+									onClick={() => {
+										if (trace.id !== selectedTraceId) void selectTrace(trace.id);
+									}}
+								>
+									<span className="flex items-center gap-2">
+										<span className="flex-1 truncate font-medium">{title}</span>
+										<span className="trace-status" data-state={trace.status}>
+											{STATUS[trace.status]}
+										</span>
+									</span>
+									<span className="flex flex-wrap justify-between gap-x-2 text-muted-foreground text-2xs tabular-nums">
+										<span>{localTime(trace.startedAt)}</span>
+										{trace.finishedAt !== null && (
+											<span>{duration(trace.startedAt, trace.finishedAt)}</span>
+										)}
+									</span>
+								</button>
+							</li>
+						);
+					})}
+				</ul>
+				{traces.length === TRACE_LIMIT && (
+					<p className="px-4 py-2 text-2xs text-muted-foreground">
+						仅显示最近 {TRACE_LIMIT} 条记录
+					</p>
+				)}
+			</aside>
+			{!current ? (
+				<div className="trace-message">
+					<h2>最近的记录中没有符合条件的对话</h2>
+					<Button onClick={() => setFilter("")}>查看全部状态</Button>
+				</div>
+			) : current.id !== selectedTraceId ? (
+				<Reading label="正在读取详情…" />
+			) : (
+				<TraceDetail key={current.id} title={runTitle(current, titles)} />
+			)}
+		</div>
 	);
 }

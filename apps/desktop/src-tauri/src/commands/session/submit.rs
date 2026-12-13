@@ -78,7 +78,7 @@ pub fn submit_command(
             &pending,
             &session_id,
             answer,
-            &policy.get(),
+            &policy.for_session(&sessions, &session_id),
             &crate::approval::match_options(&app),
             |request| crate::approval::snapshot_before_write(&app, &workspaces, request),
             |destination| match destination {

@@ -12,6 +12,7 @@ import {
 	initialScheduler,
 	nextDeadline,
 	type RuntimeBridge,
+	resetScheduler,
 	type SchedulerState,
 	schedule,
 } from "@minds/expression";
@@ -53,11 +54,19 @@ function push(events: ExpressionEvent[]): void {
 	publish();
 }
 
+/** Release sticky states (especially a pending confirmation) with their session. */
+export function resetExpression(): void {
+	bridge = null;
+	bridgeSession = null;
+	scheduler = resetScheduler(scheduler);
+	publish();
+}
+
 function bridgeFor(sessionId: string | null): RuntimeBridge {
 	if (!bridge || bridgeSession !== sessionId) {
 		bridge = createRuntimeBridge(sessionId);
 		bridgeSession = sessionId;
-		scheduler = { ...initialScheduler(), lastAt: scheduler.lastAt };
+		scheduler = resetScheduler(scheduler);
 	}
 	return bridge;
 }

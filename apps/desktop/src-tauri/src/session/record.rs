@@ -41,6 +41,8 @@ pub struct SessionSnapshot {
     pub session_id: String,
     pub runtime_id: String,
     pub status: SessionStatus,
+    /// Absent for a runtime that does not use the host's approval modes.
+    pub approval_mode: Option<minds_runtime::approval::PolicyMode>,
     /// Last batch sequence the host emitted for this session.
     pub cursor: u64,
     /// Oldest sequence still replayable.
@@ -149,6 +151,7 @@ impl SessionRecord {
             session_id: session_id.to_string(),
             runtime_id: self.runtime_id.clone(),
             status: self.status,
+            approval_mode: None,
             cursor: self.cursor,
             retained_from: self.retained_from(),
             cwd: self.cwd.clone(),

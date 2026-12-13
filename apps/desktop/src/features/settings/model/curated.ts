@@ -24,58 +24,58 @@ export interface CuratedEntry {
 export const CURATED: readonly CuratedEntry[] = [
 	{
 		key: "tools.approvalMode",
-		label: "工具审批",
-		hint: "决定工具在修改文件或执行命令前是否需要你确认。Minds 每次启动时按向导里的选择传入。",
+		label: "引擎默认权限",
+		hint: "这是 AI 引擎的全局默认值。请在对话右上角调整 Minds 的访问权限。",
 	},
 	{
 		key: "defaultThinkingLevel",
 		label: "默认思考深度",
-		hint: "模型在回答前思考多少。越高越慢，通常也更准。",
+		hint: "越高，模型会花越多时间思考。实际可用选项取决于模型。",
 	},
 	{
 		key: "compaction.enabled",
-		label: "自动压缩上下文",
-		hint: "对话变长时自动摘要早期内容，避免超出上下文窗口。",
+		label: "自动整理长对话",
+		hint: "把较早的消息整理成摘要，给后续对话留出空间。",
 	},
 	{
 		key: "compaction.thresholdPercent",
-		label: "压缩触发阈值（%）",
-		hint: "上下文用到这个比例时开始压缩。",
+		label: "何时整理对话",
+		hint: "达到设定的容量占比后开始整理。选“自动”可让引擎决定。",
 	},
 	{
 		key: "retry.enabled",
 		label: "失败自动重试",
-		hint: "请求失败（限流、网络）时自动重试。",
+		hint: "网络暂时不可用或请求过多时，稍后再试。",
 	},
 	{
 		key: "retry.maxRetries",
 		label: "最大重试次数",
-		hint: "一次请求最多重试几次。",
+		hint: "自动重试达到次数上限后停止。",
 	},
 	{
 		key: "model.toolCallLoopGuard.enabled",
-		label: "工具调用循环保护",
-		hint: "检测重复的工具调用模式并打断，避免空转烧钱。",
+		label: "防止重复执行",
+		hint: "让引擎在工具反复执行相同操作时介入。",
 	},
 	{
 		key: "model.loopGuard.enabled",
-		label: "输出循环保护",
-		hint: "检测模型重复输出并停止。",
+		label: "防止重复回复",
+		hint: "当模型不断重复同一段内容时，停止生成。",
 	},
 	{
 		key: "read.defaultLimit",
-		label: "读取文件行数上限",
-		hint: "模型读文件时默认最多读多少行。",
+		label: "每次默认读取",
+		hint: "未指定范围时一次读取的行数。长文件可以分段读完。",
 	},
 	{
 		key: "tools.maxTimeout",
-		label: "工具超时（秒）",
-		hint: "单个工具执行的最长时间。",
+		label: "工具超时上限",
+		hint: "限制助手能给工具设置的最长执行时间。",
 	},
 	{
 		key: "bash.enabled",
 		label: "允许执行命令",
-		hint: "关闭后模型不能用 bash 工具。",
+		hint: "关闭后，助手不能通过命令行执行任务。",
 	},
 	{
 		key: "git.enabled",
@@ -84,8 +84,8 @@ export const CURATED: readonly CuratedEntry[] = [
 	},
 	{
 		key: "skills.enabled",
-		label: "启用 Skills",
-		hint: "允许加载技能包。",
+		label: "启用技能",
+		hint: "让助手使用已安装的技能完成特定任务。",
 	},
 	{
 		key: "mcp.enableProjectConfig",
@@ -94,8 +94,8 @@ export const CURATED: readonly CuratedEntry[] = [
 	},
 	{
 		key: "telemetry.otlpExportEnabled",
-		label: "导出遥测",
-		hint: "把运行指标发到 OTLP 端点。Minds 默认不开启，也不建议开启。",
+		label: "发送运行指标",
+		hint: "将运行数据发往指定的监控服务。不使用这类服务时可保持关闭。",
 	},
 	{
 		key: "update.auto",

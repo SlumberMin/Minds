@@ -45,10 +45,12 @@ fn omp_factory(
     profile: crate::policy_inject::LaunchProfile,
     session_id: Option<String>,
     cwd: Option<String>,
-    mode: minds_runtime_omp::ApprovalMode,
-    switch_to: Option<String>,
+    approval: crate::approval::SessionApproval,
     gateway: minds_tool_system::SharedGateway,
 ) -> crate::session::AdapterFactory {
+    let mode = launch_mode(approval.launch_mode);
+    let tool_mode: minds_runtime_omp::SessionToolMode =
+        std::sync::Arc::new(move |context, tool, args| approval.tool_mode(context, tool, args));
     std::sync::Arc::new(move || {
         let info = minds_runtime::locate()
             .ok_or_else(|| crate::session::SessionError::Runtime("没有找到 OMP Runtime".into()))?;
@@ -65,14 +67,15 @@ fn omp_factory(
             // this runtime exists, so the RPC replay would draw every message
             // twice.
             replay_history: false,
-            switch_to: switch_to.clone(),
+            switch_to: None,
             tool_gateway: Some(gateway.clone()),
             append_system_prompt: Some(profile.prefix.clone()),
         };
-        let adapter = minds_runtime_omp::OmpAdapter::start_with_template(
+        let adapter = minds_runtime_omp::OmpAdapter::start_with_policy(
             launch,
             info.version.map(|v| v.raw),
             profile.template.clone(),
+            Some(tool_mode.clone()),
         )
         .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
         Ok(Box::new(adapter) as Box<dyn minds_runtime::RuntimeAdapter>)
@@ -97,17 +100,20 @@ pub struct WarmOmp {
 /// ~1.1 s for a cold start. Failure is silent: the fallback is the cold path.
 pub fn warm_omp(
     app: &AppHandle,
-    mode: minds_runtime_omp::ApprovalMode,
+    _initial_mode: minds_runtime_omp::ApprovalMode,
     gateway: minds_tool_system::SharedGateway,
 ) -> WarmOmp {
     let profile = crate::policy_inject::LaunchProfile::load(app);
+    let approval = app
+        .state::<crate::approval::ApprovalPolicyState>()
+        .bind(crate::approval::match_options(app));
+    let mode = launch_mode(approval.launch_mode);
     WarmOmp {
         runtime: std::sync::Arc::new(crate::warm_runtime::WarmRuntime::start(omp_factory(
             profile.clone(),
             None,
             None,
-            mode,
-            None,
+            approval,
             gateway,
         ))),
         mode,
@@ -203,6 +209,7 @@ pub fn open_session(
         .inner()
         .clone();
     let entry = (session_policy.clone(), evidence_observer.clone());
+    let approval = policy.bind(crate::approval::match_options(&app));
     let sink: BatchSink = std::sync::Arc::new(move |mut batch: EventBatch| {
         // The Bound event reports the cwd the runtime actually runs in; it is
         // not rewritten to the requested one (warm reuse now requires the
@@ -228,7 +235,7 @@ pub fn open_session(
 
     // The factory is what lets the supervisor restart a crashed runtime: the
     // session manager only knows how to ask for a fresh adapter.
-    let mode = launch_mode(policy.get().mode);
+    let mode = launch_mode(approval.launch_mode);
     let factory: crate::session::AdapterFactory = match runtime {
         RuntimeChoice::Synthetic => {
             let script =
@@ -242,8 +249,7 @@ pub fn open_session(
             profile.clone(),
             Some(session_id.clone()),
             cwd.clone(),
-            mode,
-            None,
+            approval.clone(),
             mts.lock()
                 .map_err(|e| RpcError {
                     code: "tools-lock".into(),
@@ -325,6 +331,7 @@ pub fn open_session(
         session_id.clone(),
         factory,
         warm,
+        matches!(runtime, RuntimeChoice::Omp).then_some(approval),
         sink,
         PumpConfig::default(),
     ) {

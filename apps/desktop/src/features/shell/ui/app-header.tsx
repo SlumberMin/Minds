@@ -6,29 +6,20 @@ import { ModelPicker } from "../../../components/model-picker";
 import type { View } from "../../../components/nav-rail";
 import { WindowControls } from "../../../components/window-controls";
 import { useCapability } from "../../conversation/model/capability-store";
-import type { ConversationPhase } from "../../conversation/model/conversation-state";
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { useApprovalPolicyStore } from "../../settings/model/approval-policy-store";
+import { TaskIndicator } from "./task-indicator";
 import { WorkspaceSelector } from "./workspace-selector";
 
 const PAGE: Record<View, string> = {
 	conversation: "工作台",
 	workspace: "工作区文件",
-	traces: "追踪",
-	tools: "工具",
+	traces: "运行记录",
+	tools: "工具箱",
 	settings: "设置",
 };
-const STATUS: Record<ConversationPhase, string> = {
-	idle: "等待开始",
-	opening: "连接中",
-	ready: "会话就绪",
-	streaming: "运行中",
-	"awaiting-input": "等待处理",
-	settled: "会话就绪",
-	failed: "连接异常",
-};
-
 export function AppHeader({
+	setup,
 	view,
 	cwd,
 	sessionTitle,
@@ -41,6 +32,7 @@ export function AppHeader({
 	pendingCount,
 	onShowPending,
 }: {
+	setup: boolean;
 	view: View;
 	cwd: string | null;
 	sessionTitle: string | null;
@@ -60,6 +52,15 @@ export function AppHeader({
 	const interrupt = useCapability("interrupt");
 	const live = phase === "streaming" || phase === "awaiting-input";
 
+	if (setup)
+		return (
+			<header className="workbench-toolbar" data-tauri-drag-region>
+				<span data-tauri-drag-region className="text-sm font-medium">
+					设置 Minds
+				</span>
+				<WindowControls />
+			</header>
+		);
 	return (
 		<header
 			className="workbench-toolbar"
@@ -77,9 +78,12 @@ export function AppHeader({
 						<PanelLeft size={17} strokeWidth={1.65} />
 					</IconButton>
 				)}
-				<span className="workbench-page" data-tauri-drag-region>
-					{PAGE[view]}
-				</span>
+				{sessionId && <TaskIndicator onShowPending={onShowPending} />}
+				{(view !== "conversation" || !sessionId) && (
+					<span className="workbench-page" data-tauri-drag-region>
+						{PAGE[view]}
+					</span>
+				)}
 				{view !== "settings" && <WorkspaceSelector cwd={cwd} onOpenWorkspace={onOpenWorkspace} />}
 				{sessionTitle && view === "conversation" && (
 					<span className="workbench-title" title={sessionTitle}>
@@ -88,16 +92,6 @@ export function AppHeader({
 				)}
 			</div>
 			<div className="workbench-tools">
-				{sessionId && (
-					<span
-						className="workbench-status"
-						title={STATUS[phase]}
-						role="status"
-						data-live={live ? "true" : undefined}
-					>
-						<span>{STATUS[phase]}</span>
-					</span>
-				)}
 				{model && view !== "settings" && (
 					<ModelPicker
 						sessionId={sessionId}
@@ -107,12 +101,7 @@ export function AppHeader({
 					/>
 				)}
 				{view === "conversation" && <ApprovalBadge mode={approvalMode} />}
-				{pendingCount > 0 && (
-					<Button size="lg" title={`${pendingCount} 个请求等待处理`} onClick={onShowPending}>
-						待处理 {pendingCount}
-					</Button>
-				)}
-				{live && interrupt.enabled && (
+				{live && interrupt.enabled && view !== "conversation" && (
 					<Button
 						size="lg"
 						variant="ghost"

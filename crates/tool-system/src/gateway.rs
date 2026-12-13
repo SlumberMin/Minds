@@ -1,10 +1,6 @@
 //! Tool gateway — the single execution entry point (ADR-0017).
 //!
-//! Every tool call, whether the agent makes it through a HostTool or the user
-//! runs it from the tools page, goes through [`ToolGateway::invoke`]. The
-//! gateway owns the one registry, the one executor and the one permission
-//! manager the app has, so a rule changed on the tools page is the rule the
-//! next agent call is judged by.
+//! [`ToolGateway::invoke`] shares rules between agent and manual calls.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -15,7 +11,7 @@ use serde_json::Value;
 use crate::audit::{AuditEntryRef, AuditLog, AuditStatus, hash_args};
 use crate::executor::{ExecutionContext, ToolError, ToolExecutor};
 use crate::manifest::ToolManifest;
-use crate::permission::{PermissionDecision, ToolPermissionManager};
+use crate::permission::{PermissionDecision, PolicyMode, ToolPermissionManager};
 use crate::registry::ToolRegistry;
 use crate::result::ToolResult;
 use crate::validate;
@@ -36,9 +32,11 @@ pub enum Origin {
 /// Per-call facts the gateway judges and records a call with.
 #[derive(Debug, Clone)]
 pub struct CallContext {
-    /// The real session id when known; see [`CallContext::session_label`].
+    /// The real session id when known.
     pub session_id: String,
     pub origin: Origin,
+    /// The host process's per-call default, never supplied in tool arguments.
+    pub session_mode: Option<PolicyMode>,
     /// Overrides the manifest timeout when set.
     pub timeout: Option<Duration>,
     /// Session workspace root, when the caller knows it (agent calls via
@@ -52,6 +50,7 @@ impl CallContext {
         Self {
             session_id: session_id.into(),
             origin: Origin::Agent,
+            session_mode: None,
             timeout: None,
             workspace: None,
         }
@@ -59,10 +58,8 @@ impl CallContext {
 
     pub fn manual(session_id: impl Into<String>) -> Self {
         Self {
-            session_id: session_id.into(),
             origin: Origin::Manual,
-            timeout: None,
-            workspace: None,
+            ..Self::agent(session_id)
         }
     }
 
@@ -209,17 +206,23 @@ impl ToolGateway {
         tool: &ToolManifest,
         args: &Value,
     ) -> Result<PermissionDecision, ToolError> {
+        self.check_call(tool, args, None)
+    }
+
+    fn check_call(
+        &self,
+        tool: &ToolManifest,
+        args: &Value,
+        mode: Option<PolicyMode>,
+    ) -> Result<PermissionDecision, ToolError> {
         let permissions = self
             .permissions
             .read()
             .map_err(|e| ToolError::Executor(format!("permission lock: {e}")))?;
-        Ok(permissions.check(tool, args))
+        Ok(permissions.check_in_mode(tool, args, mode.unwrap_or_else(|| permissions.mode())))
     }
 
-    /// Validate, judge and run one call, and record it in the audit log.
-    ///
-    /// This is the only place calls are audited, for both origins, so the
-    /// tools page must not record a manual call a second time.
+    /// Validate, judge, run and audit each call once for both origins.
     pub fn invoke(
         &self,
         tool_id: &str,
@@ -263,7 +266,8 @@ impl ToolGateway {
             let errors: Vec<String> = issues.iter().map(|issue| issue.to_string()).collect();
             return Ok(GatewayOutcome::Invalid(errors));
         }
-        match self.check(&tool, &args)? {
+        let mode = ctx.session_mode.filter(|_| ctx.origin == Origin::Agent);
+        match self.check_call(&tool, &args, mode)? {
             PermissionDecision::Allow => {}
             PermissionDecision::Ask { reason } => {
                 if let Some(denied) = self.confirm(&tool, &args, ctx, reason) {
@@ -311,11 +315,7 @@ impl ToolGateway {
 }
 
 impl ToolGateway {
-    /// `None` when the user approved; otherwise the denial to return.
-    ///
-    /// Only agent calls have a session with an approval card. A manual call
-    /// that needs confirmation is refused with the reason, so the tools page
-    /// never runs it unconfirmed.
+    /// Only agent calls have a session with an approval card. Refuse manual asks.
     fn confirm(
         &self,
         tool: &ToolManifest,

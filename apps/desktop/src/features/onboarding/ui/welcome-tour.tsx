@@ -4,39 +4,54 @@ import { markTourSeen } from "../model/tour-state";
 
 /**
  * First-run tutorial: what Minds is and the one path a task follows, shown
- * before the setup wizard and re-openable from the workbench. Plain pages with
- * a step indicator — the setup wizard does the real work afterwards.
+ * before the setup wizard and re-openable from settings once setup is done.
+ * Plain pages with a step indicator — the setup wizard does the real work
+ * afterwards. A replay passes `doneLabel`, since finishing it returns to the
+ * workbench rather than starting a setup that already happened.
  */
 const PAGES: readonly { title: string; body: string; points: readonly string[] }[] = [
 	{
 		title: "欢迎使用 Minds",
-		body: "Minds 是 AI 编程助手的桌面工作台：你描述任务，AI 在你的项目里读代码、改文件、跑命令，每一步你都看得见、管得住。",
-		points: ["对话、文件、Diff、终端在同一个窗口", "不做遥测，对话直接发给你配置的模型服务商"],
-	},
-	{
-		title: "第一步：准备 AI 引擎和模型",
-		body: "接下来的设置会检查本机有没有 AI 引擎（OMP），没有就自动下载并校验；然后连接一个模型服务商。",
+		body: "把一个文件夹交给助手，再告诉它你想做什么。你可以从“帮我整理这份项目的使用说明”开始。",
 		points: [
-			"自动下载匹配版本，不覆盖你自己装的那份",
-			"在终端运行 omp setup 登录或填 API key，Minds 不保存密钥",
+			"在同一个窗口里对话、查看文件和比较修改",
+			"模型服务由你选择，发送前请留意项目中是否有私密内容",
 		],
 	},
 	{
-		title: "第二步：打开项目，开始任务",
-		body: "在工作台选「打开项目」，任务就在这个文件夹里运行。写下你想完成的事，按 Enter 发送。",
-		points: ["Ctrl+K 打开命令面板，Ctrl+N 新建任务", "顶栏显示当前项目、模型和会话状态"],
+		title: "按你的习惯设置助手",
+		body: "首次设置会检查电脑上的 AI 引擎和模型。已有配置可以沿用，缺少引擎时可以选择下载。",
+		points: [
+			"想让回复更短，或多讲一点原因？可以选择回复风格",
+			"网页搜索等能力按需安装，也可以先跳过",
+		],
 	},
 	{
-		title: "第三步：审批、查看改动、验证",
-		body: "AI 要写文件或执行命令时会先问你。每回合结束有改动卡：查看 Diff、运行检查、从历史恢复。",
+		title: "从一个问题开始",
+		body: "选择文件夹，写下任务，按 Enter 发送。顶栏会告诉你助手在做什么，有需要确认的事也会在这里提醒你。",
 		points: [
-			"批准写入前会自动给原文件存快照",
-			"工作区「检查」页运行项目自带的 test / lint，结果按真实退出码判断",
+			"向上翻看历史会暂停跟随，回到底部继续看新回复",
+			"点击活动摘要可以查看读过哪些文件、运行过哪些命令",
+		],
+	},
+	{
+		title: "检查助手做了什么",
+		body: "对话按工作区整理。想知道哪一步出了问题，打开「运行记录」。需要查看或单独使用某个工具，可以去「工具箱」。",
+		points: [
+			"右上角可以查看当前对话的权限，注意哪些更改要等到新任务才生效",
+			"助手修改文件后，可以在工作区查看差异并运行检查",
 		],
 	},
 ];
 
-export function WelcomeTour({ onDone }: { onDone: () => void }) {
+export function WelcomeTour({
+	onDone,
+	doneLabel,
+}: {
+	onDone: () => void;
+	/** Label for the last page's button; defaults to the first-run wording. */
+	doneLabel?: string;
+}) {
 	const [index, setIndex] = useState(0);
 	const page = PAGES[index] ?? PAGES[0];
 	const last = index === PAGES.length - 1;
@@ -86,7 +101,7 @@ export function WelcomeTour({ onDone }: { onDone: () => void }) {
 						size="lg"
 						onClick={() => (last ? finish() : setIndex(index + 1))}
 					>
-						{last ? "开始设置" : "下一步"}
+						{last ? (doneLabel ?? "开始设置") : "下一步"}
 					</Button>
 				</div>
 			</section>

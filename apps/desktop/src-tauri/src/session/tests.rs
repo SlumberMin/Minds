@@ -222,6 +222,41 @@ fn closing_releases_the_session_for_reopen() {
 mod record;
 
 #[test]
+fn approval_snapshot_tracks_the_bound_session_and_live_host_review() {
+    use crate::approval::ApprovalPolicyState;
+    use minds_runtime::approval::{MatchOptions, PolicyMode};
+    let policy = ApprovalPolicyState::load(None);
+    let manager = SessionManager::new();
+    let open = |id: &str| {
+        manager
+            .open_with(
+                id.into(),
+                synthetic_factory(),
+                None,
+                Some(policy.bind(MatchOptions::for_home("/home/test"))),
+                collector().0,
+                PumpConfig::default(),
+            )
+            .unwrap();
+    };
+    let mode =
+        |id| serde_json::to_value(manager.snapshot(id).unwrap()).unwrap()["approvalMode"].clone();
+    open("old");
+    assert_eq!(mode("old"), "ask-before-write");
+    let mut next = policy.get();
+    next.mode = PolicyMode::ReadOnly;
+    policy.save(next.clone(), false).unwrap();
+    assert_eq!(mode("old"), "read-only");
+    next.mode = PolicyMode::Yolo;
+    policy.save(next, false).unwrap();
+    open("new");
+    assert_eq!(mode("old"), "read-only");
+    assert_eq!(mode("new"), "yolo");
+    manager.close("old").unwrap();
+    manager.close("new").unwrap();
+}
+
+#[test]
 fn an_open_session_reports_its_binding_and_can_be_replayed() {
     let manager = SessionManager::new();
     let (sink, batches) = collector();
@@ -238,6 +273,7 @@ fn an_open_session_reports_its_binding_and_can_be_replayed() {
     });
 
     let snapshot = manager.snapshot("s1").expect("the session is open");
+    assert_eq!(snapshot.approval_mode, None);
     assert_eq!(snapshot.status, SessionStatus::Ready);
     assert_eq!(snapshot.cwd.as_deref(), Some("/projects/demo"));
     assert!(snapshot.cursor >= 1);
@@ -280,4 +316,64 @@ fn a_closed_session_stops_reporting_state() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn separate_user_prompts_without_a_runtime_echo_are_not_a_monologue() {
+    use minds_runtime::domain::TurnStatus;
+    use minds_runtime_synthetic::{ExpectMatch, ScriptStep};
+    let mut conversation = script();
+    conversation.steps.clear();
+    for turn in 1..=6 {
+        conversation.steps.push(ScriptStep::Expect {
+            matcher: ExpectMatch::Prompt {
+                text_contains: None,
+            },
+        });
+        conversation.steps.push(ScriptStep::Emit {
+            event: RuntimeEvent::TurnStarted {
+                turn_id: turn.to_string(),
+            },
+        });
+        conversation.steps.push(ScriptStep::Emit {
+            event: RuntimeEvent::TurnYielded {
+                turn_id: turn.to_string(),
+                status: TurnStatus::Completed,
+                usage: None,
+            },
+        });
+    }
+    conversation.steps.push(ScriptStep::Expect {
+        matcher: ExpectMatch::Abort,
+    });
+    let factory: AdapterFactory = Arc::new(move || {
+        Ok(Box::new(SyntheticAdapter::new(
+            conversation.clone(),
+            Clock::Instant,
+        )))
+    });
+    let manager = SessionManager::new();
+    let (sink, batches) = collector();
+    manager
+        .open("questions".into(), factory, sink, PumpConfig::default())
+        .expect("open");
+    for turn in 1..=6 {
+        manager
+            .submit(
+                "questions",
+                HostCommand::Prompt {
+                    text: format!("question {turn}"),
+                    images: vec![],
+                },
+            )
+            .expect("prompt");
+        wait_for_event(
+            &batches,
+            |event| matches!(event, RuntimeEvent::TurnYielded { turn_id, .. } if *turn_id == turn.to_string()),
+        );
+    }
+    manager.close("questions").expect("close");
+    assert!(!batches.lock().expect("batches").iter().flat_map(|batch| &batch.events).any(|event| {
+        matches!(event, RuntimeEvent::Notice { notice } if notice.code.as_deref() == Some("stuck.monologue"))
+    }));
 }

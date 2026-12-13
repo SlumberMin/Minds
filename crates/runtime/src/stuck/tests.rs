@@ -218,3 +218,112 @@ fn every_pattern_has_an_actionable_message() {
         assert!(pattern.code().starts_with("stuck."));
     }
 }
+
+fn step(
+    id: usize,
+    phase: ToolCallPhase,
+    input: Option<serde_json::Value>,
+    output: Option<&str>,
+) -> RuntimeEvent {
+    RuntimeEvent::ToolCall {
+        event: ToolCallEvent {
+            call_id: id.to_string(),
+            phase,
+            tool: "read".into(),
+            input,
+            output: output.map(str::to_owned),
+            error: None,
+            exit_code: None,
+        },
+    }
+}
+
+#[test]
+fn parallel_reads_across_files_and_ranges_are_progress() {
+    let mut detector = StuckDetector::default();
+    for range in [false, true] {
+        for id in 0..64 {
+            let input = if range {
+                json!({"path": "same.txt", "offset": id * 100, "limit": 100})
+            } else {
+                json!({"path": format!("src/{id}.rs")})
+            };
+            assert_eq!(
+                detector.observe(&step(id, ToolCallPhase::Started, Some(input), None)),
+                None
+            );
+        }
+        for id in (0..64).rev() {
+            assert_eq!(
+                detector.observe(&step(id, ToolCallPhase::Finished, None, Some("same"))),
+                None
+            );
+        }
+    }
+}
+
+#[test]
+fn missing_arguments_or_changing_result_break_the_chain() {
+    let mut detector = StuckDetector::default();
+    for id in 0..10 {
+        assert_eq!(
+            detector.observe(&step(id, ToolCallPhase::Finished, None, Some("ok"))),
+            None
+        );
+    }
+    for id in 0..10 {
+        detector.observe(&step(
+            id,
+            ToolCallPhase::Started,
+            Some(json!({"path":"log"})),
+            None,
+        ));
+        assert_eq!(
+            detector.observe(&step(
+                id,
+                ToolCallPhase::Finished,
+                None,
+                Some(&id.to_string())
+            )),
+            None
+        );
+    }
+}
+
+#[test]
+fn repeated_split_calls_warn_once_and_reset_across_user_turns() {
+    let mut detector = StuckDetector::default();
+    for _ in 0..2 {
+        for id in 0..7 {
+            detector.observe(&step(
+                id,
+                ToolCallPhase::Started,
+                Some(json!({"path":"same"})),
+                None,
+            ));
+            let warning = detector.observe(&step(id, ToolCallPhase::Finished, None, Some("same")));
+            assert_eq!(warning.is_some(), id == 3);
+        }
+        assert_eq!(detector.observe(&user()), None);
+    }
+}
+
+#[test]
+fn different_targets_and_changing_results_do_not_form_error_or_alternation_loops() {
+    let mut detector = StuckDetector::default();
+    for id in 0..10 {
+        assert_eq!(
+            detector.observe(&call("read", json!({"path":id}), Some("failed"))),
+            None
+        );
+    }
+    for id in 0..10 {
+        let event = step(
+            id,
+            ToolCallPhase::Finished,
+            Some(json!({"path": id % 2})),
+            Some(&id.to_string()),
+        );
+        assert_eq!(detector.observe(&event), None);
+    }
+}

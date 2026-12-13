@@ -2313,7 +2313,7 @@ checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 
 [[package]]
 name = "minds-agent-trace"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -2322,14 +2322,14 @@ dependencies = [
 
 [[package]]
 name = "minds-capability"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "minds-code-intel"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-repo-map",
  "serde",
@@ -2337,7 +2337,7 @@ dependencies = [
 
 [[package]]
 name = "minds-context-compiler"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-code-intel",
  "serde",
@@ -2346,16 +2346,18 @@ dependencies = [
 
 [[package]]
 name = "minds-credential"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "windows 0.58.0",
 ]
 
 [[package]]
 name = "minds-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
+ "dbus",
+ "libappindicator-sys",
  "liquid-glass",
  "minds-agent-trace",
  "minds-capability",
@@ -2394,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "minds-eval-runner"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "fastrand",
@@ -2410,7 +2412,7 @@ dependencies = [
 
 [[package]]
 name = "minds-git"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-runtime",
  "serde",
@@ -2419,21 +2421,21 @@ dependencies = [
 
 [[package]]
 name = "minds-glass-broker"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "liquid-glass",
 ]
 
 [[package]]
 name = "minds-glass-host"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "windows 0.58.0",
 ]
 
 [[package]]
 name = "minds-host-tools"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-code-intel",
  "minds-tool-desktop",
@@ -2449,7 +2451,7 @@ dependencies = [
 
 [[package]]
 name = "minds-intelligence-policy"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-context-compiler",
  "minds-runtime",
@@ -2460,7 +2462,7 @@ dependencies = [
 
 [[package]]
 name = "minds-memory"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -2468,21 +2470,21 @@ dependencies = [
 
 [[package]]
 name = "minds-process-job"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "windows 0.58.0",
 ]
 
 [[package]]
 name = "minds-recovery"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-agent-trace",
 ]
 
 [[package]]
 name = "minds-repo-map"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "tree-sitter",
@@ -2494,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "minds-runtime"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2502,7 +2504,7 @@ dependencies = [
 
 [[package]]
 name = "minds-runtime-omp"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-credential",
  "minds-host-tools",
@@ -2515,7 +2517,7 @@ dependencies = [
 
 [[package]]
 name = "minds-runtime-synthetic"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-runtime",
  "serde",
@@ -2524,7 +2526,7 @@ dependencies = [
 
 [[package]]
 name = "minds-schema-validator"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "jsonschema",
  "serde",
@@ -2533,14 +2535,14 @@ dependencies = [
 
 [[package]]
 name = "minds-terminal"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "portable-pty",
 ]
 
 [[package]]
 name = "minds-tool-desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "image",
  "minds-tool-system",
@@ -2553,7 +2555,7 @@ dependencies = [
 
 [[package]]
 name = "minds-tool-developer"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "image",
  "minds-tool-system",
@@ -2569,7 +2571,7 @@ dependencies = [
 
 [[package]]
 name = "minds-tool-system"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "minds-agent-trace",
@@ -2591,7 +2593,7 @@ dependencies = [
 
 [[package]]
 name = "minds-verification"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "minds-git",
  "minds-runtime",
@@ -2601,7 +2603,7 @@ dependencies = [
 
 [[package]]
 name = "minds-workspace"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",

@@ -15,6 +15,7 @@ export interface SwitchProps {
 	checked: boolean;
 	onCheckedChange: (checked: boolean) => void;
 	label: string;
+	accessibleLabel?: string;
 	description?: string;
 	disabled?: boolean;
 	className?: string;
@@ -28,6 +29,7 @@ export function Switch({
 	checked,
 	onCheckedChange,
 	label,
+	accessibleLabel,
 	description,
 	disabled = false,
 	className,
@@ -59,7 +61,7 @@ export function Switch({
 		}
 
 		const track = trackRef.current;
-		if (!track) {
+		if (!track || typeof track.animate !== "function") {
 			return;
 		}
 
@@ -138,6 +140,9 @@ export function Switch({
 			});
 		}
 
+		// Cancellation on fast toggles and unmount rejects the Web Animations
+		// finished promise, even though no further work depends on it.
+		for (const motion of motions) void motion.finished.catch(() => undefined);
 		motionsRef.current = motions;
 	}, [checked, onCheckedChange]);
 
@@ -154,13 +159,13 @@ export function Switch({
 				type="button"
 				role="switch"
 				aria-checked={checked}
-				aria-label={label}
+				aria-label={accessibleLabel ?? label}
 				disabled={disabled}
 				data-checked={checked ? "true" : undefined}
 				onClick={handleClick}
 				className={cn(
-					"minds-switch-track minds-ink-track relative mt-0.5 h-4 w-7 shrink-0 rounded-full border border-border",
-					checked ? "bg-primary text-background" : "bg-muted text-foreground",
+					"minds-switch-track minds-ink-track relative h-5 w-9 shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+					checked ? "bg-primary text-primary" : "bg-muted-foreground text-primary",
 				)}
 			>
 				<span className="minds-ink-fill" aria-hidden="true" />
@@ -171,10 +176,7 @@ export function Switch({
 				</span>
 				<span
 					data-state={checked ? "on" : "off"}
-					className={cn(
-						"minds-ink-knob minds-switch-thumb absolute top-0.5 left-0.5 size-3 rounded-full",
-						checked ? "bg-background" : "bg-muted-foreground",
-					)}
+					className="minds-ink-knob minds-switch-thumb absolute top-0.5 left-0.5 size-4 rounded-full bg-primary-foreground"
 				/>
 			</button>
 			<span className="min-w-0 flex-1">

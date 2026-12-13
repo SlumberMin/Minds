@@ -42,6 +42,15 @@ describe("shouldStick", () => {
 });
 
 describe("updateFollow", () => {
+	it("distinguishes large appends, small upward gestures and scrolling back down", () => {
+		expect(updateFollow(metrics(600, 2000), "content-grew")).toEqual(initialFollowState);
+		const paused = updateFollow(metrics(590), "user-scrolled-up");
+		expect(paused.showJump).toBe(true);
+		expect(updateFollow(metrics(590, 2000), "content-grew", paused)).toBe(paused);
+		expect(updateFollow(metrics(595), "user-scrolled-down", paused)).toEqual(initialFollowState);
+		expect(updateFollow(metrics(599.5), "content-grew", paused)).toEqual(initialFollowState);
+	});
+
 	it("starts following with no jump button", () => {
 		expect(initialFollowState).toEqual({ following: true, showJump: false });
 	});

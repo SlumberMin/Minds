@@ -1,103 +1,86 @@
+import { LocateFixed, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type SearchHit, searchSessions } from "../../../bridge";
 
 interface SessionSearchProps {
-	/** Called with the session a hit belongs to. */
-	onOpen: (sessionId: string) => void;
-	/** Reports the current query, so the caller can swap views while it runs. */
-	onQueryChange?: (query: string) => void;
+	value: string;
+	onChange: (value: string) => void;
+	canLocate: boolean;
+	onLocate: () => void;
 }
 
-/**
- * Full-text search across every session.
- *
- * Debounced: the scan itself is ~2 ms, but typing a word should not run eight of
- * them, and a stale result arriving after a newer keystroke would flicker the
- * list. A hit's excerpt shows why it matched, which is the difference between a
- * result list and a list of file names.
- */
-export function SessionSearch({ onOpen, onQueryChange }: SessionSearchProps) {
-	const [needle, setNeedle] = useState("");
-	const [hits, setHits] = useState<SearchHit[]>([]);
-	const [searching, setSearching] = useState(false);
+export function SessionSearch({ value, onChange, canLocate, onLocate }: SessionSearchProps) {
+	return (
+		<div className="flex shrink-0 items-center gap-1 px-3 pt-1 pb-2">
+			<label className="session-search-field flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2">
+				<Search size={14} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
+				<input
+					type="search"
+					value={value}
+					placeholder="搜索工作区或对话"
+					aria-label="搜索工作区或对话"
+					className="w-full min-w-0 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+					onChange={(event) => onChange(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.key === "Escape" && value && !event.nativeEvent.isComposing) {
+							event.preventDefault();
+							event.stopPropagation();
+							onChange("");
+						}
+					}}
+				/>
+			</label>
+			<button
+				type="button"
+				aria-label="定位当前对话"
+				title={canLocate ? "定位当前对话" : "当前对话还没有记录"}
+				disabled={!canLocate}
+				onClick={onLocate}
+				className="minds-pressable flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground enabled:hover:bg-sidebar-accent enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-40"
+			>
+				<LocateFixed size={16} strokeWidth={1.5} aria-hidden="true" />
+			</button>
+		</div>
+	);
+}
 
-	useEffect(() => {
-		onQueryChange?.(needle);
-	}, [needle, onQueryChange]);
+type Hits = Map<string, SearchHit[]>;
+const EMPTY: Hits = new Map();
 
+/** Local folder and title matches stay usable while the transcript search runs. */
+export function useSessionSearch(query: string) {
+	const [result, setResult] = useState<{ query: string; hits: Hits | null }>();
+	const current = result?.query === query ? result.hits : undefined;
 	useEffect(() => {
-		const trimmed = needle.trim();
-		if (trimmed.length === 0) {
-			setHits([]);
-			return;
-		}
+		if (current !== undefined) return;
+		setResult(undefined);
+		if (!query) return;
 		let cancelled = false;
-		// Wait for a pause rather than scanning per keystroke.
-		const timer = setTimeout(() => {
-			setSearching(true);
-			void (async () => {
-				try {
-					const found = await searchSessions(trimmed);
-					if (!cancelled) setHits(found);
-				} catch {
-					if (!cancelled) setHits([]);
-				} finally {
-					if (!cancelled) setSearching(false);
+		const timer = setTimeout(async () => {
+			try {
+				const found = await searchSessions(query);
+				if (cancelled) return;
+				const hits: Hits = new Map();
+				for (const hit of found) {
+					const existing = hits.get(hit.sessionId);
+					if (existing) existing.push(hit);
+					else hits.set(hit.sessionId, [hit]);
 				}
-			})();
+				setResult({ query, hits });
+			} catch {
+				if (!cancelled) setResult({ query, hits: null });
+			}
 		}, 180);
 		return () => {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [needle]);
+	}, [query, current]);
 
-	return (
-		<div className="flex min-h-0 flex-col">
-			<div className="px-3 pt-2 pb-1.5">
-				<input
-					type="search"
-					value={needle}
-					placeholder="搜索所有会话…"
-					aria-label="搜索所有会话"
-					className="minds-field h-7 w-full rounded-full border border-border bg-background/60 px-3 text-2xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-					onChange={(event) => setNeedle(event.target.value)}
-				/>
-			</div>
-
-			{needle.trim().length > 0 && (
-				<div className="min-h-0 flex-1 overflow-y-auto pb-2">
-					{searching ? (
-						<p className="px-3 py-2 text-2xs text-muted-foreground" aria-busy="true">
-							正在搜索…
-						</p>
-					) : hits.length === 0 ? (
-						<p className="px-3 py-2 text-2xs text-muted-foreground">没有找到。</p>
-					) : (
-						<ul className="minds-stagger flex flex-col gap-0.5">
-							{hits.map((hit) => (
-								<li key={`${hit.sessionId}:${hit.entryId}`} className="minds-enter">
-									<button
-										type="button"
-										className="minds-pressable mx-1.5 w-[calc(100%-12px)] rounded-lg px-2.5 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-										onClick={() => onOpen(hit.sessionId)}
-									>
-										<span className="flex items-baseline gap-2 text-2xs text-muted-foreground">
-											<span>{hit.role === "user" ? "你" : "AI"}</span>
-											{hit.timestamp && (
-												<span className="truncate">{hit.timestamp.slice(0, 10)}</span>
-											)}
-										</span>
-										<span className="mt-0.5 line-clamp-2 block text-2xs leading-relaxed">
-											{hit.excerpt}
-										</span>
-									</button>
-								</li>
-							))}
-						</ul>
-					)}
-				</div>
-			)}
-		</div>
-	);
+	return {
+		hits: current ?? EMPTY,
+		searching: !!query && current === undefined,
+		failed: current === null,
+		retry: () => setResult(undefined),
+	};
 }

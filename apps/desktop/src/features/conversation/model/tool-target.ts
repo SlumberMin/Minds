@@ -70,6 +70,12 @@ export function toolTarget(input: JsonValue | null): string | null {
 	return null;
 }
 
+/** A search often targets ".". Prefer its query in the conversation. */
+export function activityTarget(input: JsonValue | null): string | null {
+	const query = isRecord(input) ? firstString(input, ["pattern", "query", "glob"]) : null;
+	return query ?? toolTarget(input);
+}
+
 /**
  * Every path the arguments name, in the order they appear.
  *

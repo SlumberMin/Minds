@@ -1,156 +1,45 @@
-/* Waterfall timeline — tokens only (docs/design/design-system/minds.md). */
-
-.waterfall {
-	display: flex;
-	flex-direction: column;
-	flex: 1;
-	min-width: 0;
-	min-height: 0;
-}
-
-.waterfall__axis {
-	position: relative;
-	flex: none;
-	height: 24px;
-	margin: 0 80px 0 200px;
-	border-bottom: 1px solid var(--border);
-	font-size: var(--text-2xs);
-	color: var(--muted-foreground);
-}
-
-.waterfall__axis-tick {
-	position: absolute;
-	bottom: 0.25rem;
-	transform: translateX(-50%);
-	font-variant-numeric: tabular-nums;
-}
-
-.waterfall__axis-tick:first-child {
-	transform: none;
-}
-
-.waterfall__axis-tick:last-child {
-	transform: translateX(-100%);
-}
-
-.waterfall__rows {
-	overflow-y: auto;
-	flex: 1;
-}
-
 .waterfall__row {
 	display: grid;
-	grid-template-columns: 200px 1fr 80px;
-	align-items: center;
 	width: 100%;
-	min-height: 28px;
-	border: none;
-	background: transparent;
-	color: inherit;
-	font: inherit;
-	font-size: var(--text-xs);
-	text-align: left;
-	cursor: pointer;
-	transition: background-color var(--motion-fast) var(--ease-standard);
-}
-
-.waterfall__row:hover {
-	background: var(--accent);
-}
-
-.waterfall__row:focus-visible {
-	outline: 2px solid var(--ring);
-	outline-offset: -2px;
-}
-
-.waterfall__row--selected,
-.waterfall__row--selected:hover {
-	background: var(--tint-soft);
-}
-
-.waterfall__row-label {
-	display: flex;
+	grid-template-columns: auto minmax(0, 1.25fr) minmax(0, 1fr) auto auto;
 	align-items: center;
-	gap: 6px;
-	min-width: 0;
-	padding: 0.25rem 0.5rem;
-	overflow: hidden;
-}
-
-.waterfall__row-name {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* Track with faint quarter gridlines aligned to the axis ticks. */
-.waterfall__row-bar {
-	position: relative;
-	height: 20px;
-	background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
-	background-size: 25% 100%;
-}
-
-.waterfall__bar {
-	position: absolute;
-	top: 4px;
-	min-width: 2px;
-	height: 12px;
-	border-radius: 3px;
-	background: var(--kind-color, var(--chart-3));
-	transition: opacity var(--motion-fast) var(--ease-standard);
-}
-
-.waterfall__row--selected .waterfall__bar {
-	box-shadow: 0 0 0 1.5px var(--tint);
-}
-
-.waterfall__row:hover .waterfall__bar {
-	opacity: 0.85;
-}
-
-.waterfall__bar--open {
-	background: repeating-linear-gradient(
-		-45deg,
-		var(--kind-color, var(--chart-3)) 0 4px,
-		color-mix(in oklab, var(--kind-color, var(--chart-3)) 45%, transparent) 4px 8px
-	);
-}
-
-.waterfall__bar--error {
-	background: var(--destructive);
-}
-
-.waterfall__row-duration {
-	padding: 0.25rem 0.5rem;
-	text-align: right;
-	color: var(--muted-foreground);
-	font-size: var(--text-2xs);
-	font-variant-numeric: tabular-nums;
-}
-
-.waterfall__tooltip {
-	position: absolute;
-	bottom: 100%;
-	left: 50%;
-	z-index: 10;
-	margin-bottom: 0.25rem;
-	padding: 6px 10px;
-	border: 1px solid var(--border);
+	gap: 0.75rem;
+	padding: 0.75rem 0.5rem;
+	text-align: left;
 	border-radius: var(--radius-md);
-	background: var(--popover);
-	color: var(--popover-foreground);
-	box-shadow: var(--shadow-popover);
-	font-size: var(--text-2xs);
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
-	pointer-events: none;
-	opacity: 0;
-	transform: translateX(-50%);
-	transition: opacity var(--motion-instant) var(--ease-standard);
 }
 
-.waterfall__bar:hover .waterfall__tooltip {
-	opacity: 1;
+.waterfall__row:hover,
+.waterfall__row[aria-expanded="true"] {
+	background: var(--muted);
+}
+
+.waterfall__timing {
+	min-width: 0;
+}
+
+.waterfall__track {
+	position: relative;
+	display: block;
+	height: 0.375rem;
+	overflow: hidden;
+	border-radius: var(--radius-sm);
+	background: var(--border);
+}
+
+.waterfall__track span {
+	position: absolute;
+	height: 100%;
+	border-radius: inherit;
+	background: var(--chart-2);
+}
+
+@container (width < 32rem) {
+	.waterfall__row {
+		grid-template-columns: auto minmax(0, 1fr) auto auto;
+		gap: 0.5rem;
+	}
+	.waterfall__timing {
+		display: none;
+	}
 }

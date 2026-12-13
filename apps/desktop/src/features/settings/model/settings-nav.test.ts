@@ -97,3 +97,9 @@ describe("settings navigation", () => {
 		expect(readLastGroup(storage)).toBe("general");
 	});
 });
+
+it("finds a familiar setting by its visible label as well as the engine key", () => {
+	const list = [setting({ key: "compaction.thresholdPercent" })];
+	expect(searchGroups(list, "何时整理")[0]?.entries).toEqual(list);
+	expect(searchGroups(list, "thresholdPercent")[0]?.entries).toEqual(list);
+});

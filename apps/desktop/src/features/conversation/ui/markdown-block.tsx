@@ -89,12 +89,13 @@ function alignClass(align: TableAlignment): string {
 	return align === "center" ? "text-center" : align === "right" ? "text-right" : "text-left";
 }
 
-function BlockView({ block }: { block: MarkdownBlock }) {
+function BlockView({ block, tail }: { block: MarkdownBlock; tail?: ReactNode }) {
 	switch (block.kind) {
 		case "paragraph":
 			return (
 				<p>
 					<Inline spans={block.spans} />
+					{tail}
 				</p>
 			);
 		case "heading": {
@@ -109,6 +110,7 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 			return (
 				<Heading level={block.level} className={`${size} pt-2 leading-snug first:pt-0`}>
 					<Inline spans={block.spans} />
+					{tail}
 				</Heading>
 			);
 		}
@@ -135,6 +137,7 @@ function BlockView({ block }: { block: MarkdownBlock }) {
 				// Items are positional; the list itself is immutable once promoted.
 				<li key={`item-${index}`}>
 					<Inline spans={spans} />
+					{index === block.items.length - 1 && tail}
 				</li>
 			));
 			return block.ordered ? (
@@ -197,15 +200,29 @@ function BlockView({ block }: { block: MarkdownBlock }) {
  * identity for blocks that can no longer change, so this skips re-rendering —
  * and, more importantly, re-parsing — everything above the tail.
  */
-export const MarkdownBlockView = memo(BlockView, (previous, next) => previous.block === next.block);
+export const MarkdownBlockView = memo(BlockView);
 
-/** Renders a whole set of blocks. */
-export function MarkdownBody({ blocks }: { blocks: readonly MarkdownBlock[] }) {
+/** Keep the live caret on the same line as prose. For e.g. a code fence
+ * use a separate line so that copying the code never picks up decoration. */
+export function MarkdownBody({
+	blocks,
+	tail,
+}: {
+	blocks: readonly MarkdownBlock[];
+	tail?: ReactNode;
+}) {
+	const last = blocks.at(-1);
+	const inline = last?.kind === "paragraph" || last?.kind === "heading" || last?.kind === "list";
 	return (
 		<div className="space-y-3 text-sm leading-relaxed break-words">
 			{blocks.map((block) => (
-				<MarkdownBlockView key={block.id} block={block} />
+				<MarkdownBlockView
+					key={block.id}
+					block={block}
+					tail={inline && block === last ? tail : undefined}
+				/>
 			))}
+			{!inline && tail}
 		</div>
 	);
 }

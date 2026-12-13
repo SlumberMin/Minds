@@ -12,6 +12,9 @@ interface SessionListState {
 	phase: SessionListPhase;
 	sessions: SessionSummaryDto[];
 	error: string | null;
+	/** In memory so visiting the branch tree or hiding the sidebar keeps the folds. */
+	collapsed: ReadonlySet<string>;
+	setCollapsed: (key: string, collapsed: boolean) => void;
 	load: () => Promise<void>;
 }
 
@@ -37,6 +40,16 @@ export const useSessionListStore = create<SessionListState>()((set) => ({
 	phase: "idle",
 	sessions: [],
 	error: null,
+	collapsed: new Set(),
+	setCollapsed: (key, value) => {
+		set((state) => {
+			if (state.collapsed.has(key) === value) return state;
+			const collapsed = new Set(state.collapsed);
+			if (value) collapsed.add(key);
+			else collapsed.delete(key);
+			return { collapsed };
+		});
+	},
 	load: async () => {
 		set({ phase: "loading", error: null });
 		try {

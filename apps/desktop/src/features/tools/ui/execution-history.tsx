@@ -1,70 +1,121 @@
+import { Button } from "@minds/ui";
 import { History } from "lucide-react";
-
+import { useMemo, useState } from "react";
+import { toolCopy } from "../model/tool-display";
 import type { ToolExecution } from "../model/tools-store";
 import { useToolsStore } from "../model/tools-store";
-
-import type { BadgeTone } from "./kit";
-import { Badge, formatMs, formatRelative } from "./kit";
+import { Badge, type BadgeTone, EmptyState, formatMs, KeyValue, Page, PageHeader } from "./kit";
 
 export const STATUS_META: Record<ToolExecution["status"], { label: string; tone: BadgeTone }> = {
-	success: { label: "成功", tone: "primary" },
-	error: { label: "错误", tone: "danger" },
+	success: { label: "成功", tone: "neutral" },
+	error: { label: "失败", tone: "danger" },
 	cancelled: { label: "已取消", tone: "muted" },
-	"timed-out": { label: "超时", tone: "muted" },
-	denied: { label: "已拒绝", tone: "danger" },
+	"timed-out": { label: "超时", tone: "danger" },
+	denied: { label: "已拒绝", tone: "muted" },
 };
 
-export function ExecutionHistory() {
-	const recentExecutions = useToolsStore((s) => s.executions).slice(0, 100);
+export function ExecutionHistory({ onSelect }: { onSelect?: () => void } = {}) {
+	const { tools, executions, selectTool } = useToolsStore();
+	const [status, setStatus] = useState("");
+	const names = useMemo(() => new Map(tools.map((t) => [t.id, toolCopy(t).name])), [tools]);
+	const recent = executions.slice(0, 100);
+	const filtered = recent.filter((e) => !status || e.status === status);
+	if (!recent.length)
+		return (
+			<EmptyState
+				icon={<History size={20} strokeWidth={1.5} aria-hidden="true" />}
+				title="还没有工具使用记录"
+				description="运行一次工具后，可在这里查看结果状态和耗时。"
+				action={
+					onSelect && (
+						<Button variant="primary" onClick={onSelect}>
+							去使用工具
+						</Button>
+					)
+				}
+			/>
+		);
 
 	return (
-		<div className="flex flex-col gap-1 p-3">
-			<h2 className="flex items-center gap-2 px-1 pb-1 text-xs font-semibold text-muted-foreground">
-				<History size={13} aria-hidden="true" />
-				执行历史
-				<span className="font-normal tabular-nums">{recentExecutions.length}</span>
-			</h2>
-			{recentExecutions.length === 0 ? (
-				<p className="px-1 py-4 text-center text-xs text-muted-foreground">
-					暂无执行记录，执行一个工具后会显示在这里
-				</p>
-			) : (
-				<ul className="flex flex-col">
-					{recentExecutions.map((execution) => {
-						const meta = STATUS_META[execution.status];
-						return (
-							<li
-								key={execution.id}
-								className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent"
-							>
-								<Badge tone={meta.tone}>{meta.label}</Badge>
-								<span className="min-w-0 flex-1 truncate font-medium">{execution.toolId}</span>
-								{execution.errorCode && (
-									<span className="truncate font-mono text-2xs text-destructive">
-										{execution.errorCode}
-									</span>
-								)}
-								<span
-									className="hidden max-w-32 truncate text-2xs text-muted-foreground md:inline"
-									title={execution.sessionId}
-								>
-									{execution.sessionId}
-								</span>
-								<span className="w-14 text-right tabular-nums text-muted-foreground">
-									{formatMs(execution.durationMs)}
-								</span>
-								<time
-									dateTime={execution.timestamp}
-									title={new Date(execution.timestamp).toLocaleString("zh-CN")}
-									className="w-16 text-right text-2xs text-muted-foreground"
-								>
-									{formatRelative(execution.timestamp)}
-								</time>
-							</li>
-						);
-					})}
-				</ul>
+		<Page>
+			<PageHeader
+				title="最近使用的工具"
+				description={`共读取 ${recent.length} 条，最多显示最近 100 条。记录只保留运行信息。`}
+				actions={
+					<select
+						className="tools-field"
+						value={status}
+						aria-label="筛选工具运行结果"
+						onChange={(e) => setStatus(e.target.value)}
+					>
+						<option value="">全部结果</option>
+						{Object.entries(STATUS_META).map(([key, meta]) => (
+							<option key={key} value={key}>
+								{meta.label}
+							</option>
+						))}
+					</select>
+				}
+			/>
+			{!filtered.length && (
+				<EmptyState
+					title="没有符合条件的使用记录"
+					description="换个结果类型，或查看所有记录。"
+					action={<Button onClick={() => setStatus("")}>清除筛选</Button>}
+				/>
 			)}
-		</div>
+			<ul>
+				{filtered.map((execution) => {
+					const meta = STATUS_META[execution.status];
+					const name = names.get(execution.toolId);
+					return (
+						<li key={execution.id} className="border-b">
+							<details className="text-xs">
+								<summary className="py-3">
+									<span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-center gap-x-4 gap-y-1 align-middle tabular-nums">
+										<Badge tone={meta.tone}>{meta.label}</Badge>
+										<span className="min-w-24 flex-1 truncate font-medium text-sm">
+											{name ?? execution.toolId}
+										</span>
+										<span className="text-muted-foreground">{formatMs(execution.durationMs)}</span>
+										<time className="text-muted-foreground" dateTime={execution.timestamp}>
+											{new Date(execution.timestamp).toLocaleString("zh-CN")}
+										</time>
+									</span>
+								</summary>
+								<div className="flex flex-col items-start gap-3 pb-4 pl-4">
+									<KeyValue
+										items={[
+											{ label: "工具标识", value: execution.toolId },
+											{
+												label: "对话编号",
+												value:
+													execution.sessionId === "manual"
+														? "手动运行，未关联对话"
+														: execution.sessionId || "未知",
+											},
+											{ label: "记录编号", value: execution.id },
+											...(execution.errorCode
+												? [{ label: "错误代码", value: execution.errorCode }]
+												: []),
+										]}
+									/>
+									{name && onSelect && (
+										<Button
+											onClick={() => {
+												selectTool(execution.toolId);
+												onSelect();
+											}}
+										>
+											查看这个工具
+										</Button>
+									)}
+								</div>
+							</details>
+						</li>
+					);
+				})}
+			</ul>
+		</Page>
 	);
 }

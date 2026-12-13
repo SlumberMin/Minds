@@ -1,7 +1,9 @@
 import { Check, CircleAlert, Pause, X } from "lucide-react";
 import { capabilityLabel } from "../model/capability-label";
+import { isFailedCall } from "../model/timeline";
 import type { ToolCallEntry } from "../model/tool-call-state";
-import { formatDuration, toolDuration, toolTarget } from "../model/tool-target";
+import { activityTarget, formatDuration, toolDuration } from "../model/tool-target";
+import { actionName, needsConfirmation } from "../model/turn-activity";
 
 /**
  * One tool call, on one line.
@@ -14,18 +16,23 @@ import { formatDuration, toolDuration, toolTarget } from "../model/tool-target";
  * owns both, so a row inside a bordered card does not end up with a second
  * border inside the first.
  */
-export function ToolCallRow({ call }: { call: ToolCallEntry }) {
-	const waiting = call.phase === "requires-action";
-	const running = call.phase === "started" || call.phase === "updated";
-	const failed = call.phase === "finished" && (call.error !== null || (call.exitCode ?? 0) !== 0);
-	const target = toolTarget(call.input);
+export function ToolCallRow({ call, live = true }: { call: ToolCallEntry; live?: boolean }) {
+	const waiting = live && needsConfirmation(call);
+	const failed = isFailedCall(call);
+	const incomplete = !failed && call.phase !== "finished";
+	const running = live && !waiting && incomplete;
+	const missing = !live && incomplete;
+	const target = activityTarget(call.input);
+	const action = actionName(call.tool);
 	const duration = toolDuration(call.startedAt, call.finishedAt);
 	const capability = capabilityLabel(call.tool, call.input);
 
 	return (
-		<div className="flex min-h-5 items-center gap-2 text-2xs tabular-nums">
-			<StatusMark running={running} waiting={waiting} failed={failed} />
-			<span className="shrink-0 font-mono text-foreground">{call.tool}</span>
+		<span className="flex min-h-5 items-center gap-2 text-xs tabular-nums">
+			<StatusMark running={running} waiting={waiting || missing} failed={failed} />
+			<span className="max-w-[40%] truncate text-foreground" title={call.tool}>
+				{action === "使用工具" ? call.tool : action}
+			</span>
 			{capability && <span className="shrink-0 text-muted-foreground">{capability}</span>}
 			{target && (
 				<span className="min-w-0 flex-1 truncate font-mono text-muted-foreground" title={target}>
@@ -34,19 +41,19 @@ export function ToolCallRow({ call }: { call: ToolCallEntry }) {
 			)}
 			{!target && <span className="min-w-0 flex-1" />}
 			{duration !== null && (
-				<span
-					className="shrink-0 font-mono text-muted-foreground"
-					title="由本机观测到的耗时，不是 AI 引擎上报的"
-				>
+				<span className="shrink-0 font-mono text-muted-foreground" title="本机记录的耗时">
 					{formatDuration(duration)}
 				</span>
 			)}
-			{call.exitCode !== null && call.exitCode !== 0 && (
-				<span className="shrink-0 font-mono text-muted-foreground">exit {call.exitCode}</span>
+			{failed && (
+				<span className="shrink-0 text-destructive">
+					失败{call.exitCode ? `（错误码 ${call.exitCode}）` : ""}
+				</span>
 			)}
-			{waiting && <span className="shrink-0 text-muted-foreground">等待审批</span>}
+			{waiting && <span className="shrink-0 text-foreground">等待你确认</span>}
+			{missing && <span className="shrink-0 text-muted-foreground">未收到结果</span>}
 			{running && <span className="shrink-0 text-muted-foreground">运行中</span>}
-		</div>
+		</span>
 	);
 }
 
@@ -74,12 +81,12 @@ function StatusMark({
 		);
 	}
 	if (waiting) {
-		return <Pause size={12} strokeWidth={2} className="shrink-0 text-muted-foreground" />;
+		return <Pause size={14} strokeWidth={1.5} className="shrink-0 text-muted-foreground" />;
 	}
 	if (failed) {
-		return <CircleAlert size={12} strokeWidth={2} className="shrink-0 text-destructive" />;
+		return <CircleAlert size={14} strokeWidth={1.5} className="shrink-0 text-destructive" />;
 	}
-	return <Check size={12} strokeWidth={2} className="shrink-0 text-muted-foreground" />;
+	return <Check size={14} strokeWidth={1.5} className="shrink-0 text-muted-foreground" />;
 }
 
 /** A failed call with its reason, used under the collapsed row. */
@@ -87,7 +94,7 @@ export function ToolCallError({ call }: { call: ToolCallEntry }) {
 	if (!call.error) return null;
 	return (
 		<p role="alert" className="mt-1 flex items-start gap-1 text-2xs text-destructive">
-			<X size={12} strokeWidth={2} aria-hidden="true" className="mt-px shrink-0" />
+			<X size={14} strokeWidth={1.5} aria-hidden="true" className="mt-px shrink-0" />
 			<span className="min-w-0 break-words">{call.error}</span>
 		</p>
 	);

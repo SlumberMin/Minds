@@ -1,6 +1,7 @@
 import { Button } from "@minds/ui";
 import { useEffect } from "react";
 import { isTauriHost } from "../../../bridge";
+import { useTourReplayStore } from "../../onboarding/model/tour-replay-store";
 import { useWorkspaceStore } from "../../workspace/model/workspace-store";
 
 /**
@@ -16,7 +17,7 @@ const SHORTCUTS: ReadonlyArray<{ keys: string; action: string }> = [
 	{ keys: "Ctrl/Cmd+J", action: "聚焦输入框" },
 	{ keys: "Ctrl/Cmd+B", action: "折叠或展开会话侧栏" },
 	{ keys: "Ctrl/Cmd+,", action: "打开设置" },
-	{ keys: "Ctrl/Cmd+1 / 2 / 3", action: "对话 / 工作区 / 设置" },
+	{ keys: "Ctrl/Cmd+1 / 2 / 3 / 4", action: "工作台 / 工作区文件 / 运行记录 / 工具箱" },
 	{ keys: "Enter", action: "发送" },
 	{ keys: "Shift+Enter", action: "换行" },
 	{ keys: "Esc", action: "关闭浮层 / 中止运行" },
@@ -36,6 +37,7 @@ export function GeneralSection() {
 	const load = useWorkspaceStore((state) => state.load);
 	const addPicked = useWorkspaceStore((state) => state.addPicked);
 	const setDefault = useWorkspaceStore((state) => state.setDefault);
+	const requestTourReplay = useTourReplayStore((state) => state.request);
 
 	useEffect(() => {
 		void load();
@@ -46,7 +48,7 @@ export function GeneralSection() {
 			<section className="border-b border-border px-4 py-4" aria-label="默认工作区">
 				<h2 className="mb-1.5 text-sm font-semibold">默认工作区</h2>
 				<p className="max-w-2xl text-2xs leading-relaxed text-muted-foreground">
-					对话不在任何已打开的文件夹里运行时，工作区显示这个文件夹。你自己打开的文件夹不会被它覆盖。
+					如果当前对话没有对应的工作区，就显示这个文件夹。手动打开的文件夹会优先保留。
 				</p>
 				<div className="mt-2 flex flex-wrap items-center gap-2">
 					<select
@@ -86,8 +88,20 @@ export function GeneralSection() {
 			<section className="border-b border-border px-4 py-4" aria-label="启动">
 				<h2 className="mb-1.5 text-sm font-semibold">启动</h2>
 				<p className="max-w-2xl text-2xs leading-relaxed text-muted-foreground">
-					启动时先恢复上次的对话；没有可恢复的对话就新建一个。
+					启动时先恢复上次的对话。如果没有可恢复的对话，就新建一个。
 				</p>
+			</section>
+
+			<section className="border-b border-border px-4 py-4" aria-label="新手教程">
+				<h2 className="mb-1.5 text-sm font-semibold">新手教程</h2>
+				<p className="max-w-2xl text-2xs leading-relaxed text-muted-foreground">
+					了解怎样打开项目、查看助手进度和检查修改。 重新查看不会改动你的设置。
+				</p>
+				<div className="mt-2">
+					<Button size="lg" onClick={requestTourReplay}>
+						重新查看教程
+					</Button>
+				</div>
 			</section>
 
 			<section className="border-b border-border px-4 py-4" aria-label="快捷键">

@@ -1,109 +1,93 @@
 import { ArrowDown } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
-	type FollowState,
-	initialFollowState,
-	jumpToLatest,
-	updateFollow,
-} from "../model/scroll-follow";
+	createContext,
+	type ReactNode,
+	useCallback,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import { initialFollowState, jumpToLatest, updateFollow } from "../model/scroll-follow";
+import { OnReveal } from "./transcript-disclosure";
 
-interface FollowScrollProps {
-	children: React.ReactNode;
-	/**
-	 * Bumps whenever content grows. Compared against a ref inside the layout
-	 * effect, so it can drive the behaviour without being an "unused" dependency.
-	 */
-	revision: number;
-	className?: string;
-}
+/** Both list modes scroll this element. A callback ref also notifies a virtual
+ * list mounted before the parent element's ref is attached. */
+export const TranscriptViewport = createContext<HTMLDivElement | null>(null);
 
-/**
- * Scroll container that follows streaming output without fighting the user.
- *
- * Follows while the reader is at the bottom; stops the moment they scroll up and
- * offers a "jump to latest" button. The decision logic lives in `scroll-follow`
- * and is unit-tested, so the rules are not implied by DOM behaviour alone.
- */
-export function FollowScroll({ children, revision, className }: FollowScrollProps) {
-	const containerRef = useRef<HTMLDivElement | null>(null);
-	// `-1` rather than the first revision: the first content render must count as
-	// growth, otherwise a freshly opened session never scrolls to the bottom.
-	const lastRevision = useRef(-1);
-	const [state, setState] = useState<FollowState>(initialFollowState);
+export function FollowScroll({ children }: { children: ReactNode }) {
+	const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+	const content = useRef<HTMLDivElement>(null);
+	const [showJump, setShowJump] = useState(false);
+	// Scroll and resize can arrive in one frame, before React commits the button.
+	const state = useRef(initialFollowState);
+	const lastTop = useRef(0);
 
-	const read = useCallback(() => {
-		const element = containerRef.current;
-		if (!element) return null;
-		return {
-			scrollTop: element.scrollTop,
-			scrollHeight: element.scrollHeight,
-			clientHeight: element.clientHeight,
-		};
+	// Expanding an activity expresses the same intent as scrolling up.
+	// Preserve the button's position instead of skipping to the last row.
+	const readDetails = useCallback(() => {
+		state.current = { following: false, showJump: true };
+		setShowJump(true);
 	}, []);
 
-	// A plain effect, not a layout effect: the browser has not laid the new
-	// content out yet when a layout effect runs, so `scrollHeight` is still the
-	// old value and the scroll assignment is silently clamped. Running after the
-	// commit is what makes the jump land at the real bottom.
-	useEffect(() => {
-		const element = containerRef.current;
-		const current = read();
-		if (!element || !current) return;
+	const sync = useCallback(
+		(event: "scroll" | "resize" | "jump") => {
+			if (!viewport) return;
+			// A resize may arrive before a user's scroll event, or a queued
+			// scroll from our own write may arrive after more text has appeared.
+			const delta = viewport.scrollTop - lastTop.current;
+			const reason =
+				delta < -1
+					? "user-scrolled-up"
+					: event === "scroll" && delta > 0
+						? "user-scrolled-down"
+						: "content-grew";
+			const next =
+				event === "jump" ? jumpToLatest() : updateFollow(viewport, reason, state.current);
+			if (next.showJump !== state.current.showJump) setShowJump(next.showJump);
+			state.current = next;
+			if (next.following && event !== "scroll") {
+				viewport.scrollTop = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+			}
+			lastTop.current = viewport.scrollTop;
+		},
+		[viewport],
+	);
 
-		const grew = lastRevision.current !== revision;
-		lastRevision.current = revision;
-
-		const next = updateFollow(current);
-		if (next.following !== state.following || next.showJump !== state.showJump) {
-			setState(next);
-		}
-		// A reader who scrolled up keeps their position even as content arrives.
-		if (next.following && grew) {
-			// Next frame: Markdown blocks and code fences settle their height
-			// after the commit, so scroll again once they have.
-			const pin = () => {
-				if (containerRef.current) {
-					containerRef.current.scrollTop = containerRef.current.scrollHeight;
-				}
-			};
-			pin();
-			requestAnimationFrame(pin);
-		}
-	}, [revision, read, state.following, state.showJump]);
-
-	const onScroll = useCallback(() => {
-		const current = read();
-		if (!current) return;
-		setState(updateFollow(current));
-	}, [read]);
-
-	const jump = useCallback(() => {
-		const element = containerRef.current;
-		if (!element) return;
-		element.scrollTop = element.scrollHeight;
-		setState(jumpToLatest());
-	}, []);
+	useLayoutEffect(() => {
+		if (!viewport || !content.current) return;
+		// The first measurement may already be many screens tall. A resize
+		// preserves the prior intent, even when a delta exceeds the threshold.
+		sync("resize");
+		const observer = new ResizeObserver(() => {
+			if (viewport.clientHeight) sync("resize");
+		});
+		observer.observe(content.current);
+		observer.observe(viewport);
+		return () => observer.disconnect();
+	}, [viewport, sync]);
 
 	return (
-		<div className="relative flex min-h-0 flex-1 flex-col">
+		<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 			<div
-				ref={containerRef}
-				onScroll={onScroll}
-				className={
-					className ?? "min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-1 pb-16"
-				}
+				ref={setViewport}
+				className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1"
+				onScroll={() => sync("scroll")}
 			>
-				{children}
+				<div ref={content} className="flow-root">
+					<TranscriptViewport.Provider value={viewport}>
+						<OnReveal.Provider value={readDetails}>{children}</OnReveal.Provider>
+					</TranscriptViewport.Provider>
+				</div>
 			</div>
-			{state.showJump && (
+			{showJump && (
 				<button
 					type="button"
-					onClick={jump}
+					onClick={() => sync("jump")}
 					aria-label="回到最新"
 					title="回到最新"
-					className="minds-pill minds-jump absolute bottom-3 left-1/2 z-10 inline-flex size-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-card text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+					className="minds-pill minds-jump absolute bottom-3 left-1/2 z-10 inline-flex size-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-card text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-muted"
 				>
-					<ArrowDown size={16} strokeWidth={2} aria-hidden="true" />
+					<ArrowDown size={16} strokeWidth={1.5} aria-hidden="true" />
 				</button>
 			)}
 		</div>

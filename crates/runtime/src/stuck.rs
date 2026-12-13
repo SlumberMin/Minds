@@ -9,10 +9,10 @@
 //! Thresholds are configuration, not constants, because the right number is
 //! model- and task-dependent.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 
-use crate::domain::RuntimeEvent;
+use crate::domain::{RuntimeEvent, ToolCallEvent, ToolCallPhase};
 
 /// Thresholds for every pattern. Defaults follow the implementation notes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,13 +64,18 @@ impl StuckPattern {
     pub fn message(&self) -> String {
         match self {
             Self::IdenticalCall { tool, count } => {
-                format!("同一个工具调用（{tool}）已连续出现 {count} 次，可能陷入了循环。")
+                format!(
+                    "连续 {count} 次执行 {tool}，参数和返回结果都相同。这条提醒不会停止任务。可以让助手换个方法。"
+                )
             }
             Self::ErrorLoop { tool, count } => {
                 format!("工具 {tool} 连续失败 {count} 次且错误相似，可能无法通过重试解决。")
             }
+            Self::Alternation { first, second } if first == second => {
+                format!("{first} 反复执行相同的两步，结果没有变化。可让助手换个方法。")
+            }
             Self::Alternation { first, second } => {
-                format!("调用在 {first} 与 {second} 之间来回切换，可能是死循环。")
+                format!("{first} 和 {second} 反复执行相同的两步，结果没有变化。可让助手换个方法。")
             }
             Self::Monologue { turns } => {
                 format!("助手已连续输出 {turns} 轮而没有调用工具，可能偏离了任务。")
@@ -98,46 +103,35 @@ struct CallRecord {
     tool: String,
     /// Hash of the normalised arguments.
     args_hash: u64,
+    result: u64,
     failed: bool,
-    error_key: Option<u64>,
 }
 
-/// Normalise tool arguments for comparison: the key order of a JSON object must
-/// not matter, or the same call would look different on every retry.
-fn normalise(value: &serde_json::Value) -> String {
-    fn canonical(value: &serde_json::Value, out: &mut String) {
-        match value {
-            serde_json::Value::Object(map) => {
-                let mut keys: Vec<_> = map.keys().collect();
-                keys.sort();
-                out.push('{');
-                for key in keys {
-                    out.push_str(key);
-                    out.push(':');
-                    if let Some(inner) = map.get(key) {
-                        canonical(inner, out);
-                    }
-                    out.push(',');
-                }
-                out.push('}');
-            }
-            serde_json::Value::Array(items) => {
-                out.push('[');
-                for item in items {
-                    canonical(item, out);
-                    out.push(',');
-                }
-                out.push(']');
-            }
-            other => out.push_str(&other.to_string()),
-        }
-    }
-    let mut out = String::new();
-    canonical(value, &mut out);
-    out
+/// Some adapters only send arguments at start. Keep fingerprints, never the
+/// actual file contents, while several tools may be in flight at once.
+#[derive(Debug)]
+struct InFlight {
+    tool: String,
+    args: u64,
+    stream: Option<u64>,
 }
 
-fn hash_of(text: &str) -> u64 {
+fn arguments(call: &ToolCallEvent) -> Option<u64> {
+    // Value hashes objects independent of key order. An absent / placeholder
+    // payload is not evidence that two calls have the same target.
+    call.input
+        .as_ref()
+        .filter(|value| match value {
+            serde_json::Value::Null => false,
+            serde_json::Value::Object(map) => !map.is_empty(),
+            serde_json::Value::Array(list) => !list.is_empty(),
+            serde_json::Value::String(text) => !text.trim().is_empty(),
+            _ => true,
+        })
+        .map(hash_of)
+}
+
+fn hash_of<T: Hash + ?Sized>(text: &T) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
@@ -148,6 +142,7 @@ fn hash_of(text: &str) -> u64 {
 pub struct StuckDetector {
     config: StuckConfig,
     calls: VecDeque<CallRecord>,
+    pending: HashMap<String, InFlight>,
     /// Turns since the last tool call or user message.
     assistant_only_turns: usize,
     /// Indices of recent compactions within the window.
@@ -169,10 +164,72 @@ impl StuckDetector {
         Self {
             config,
             calls: VecDeque::new(),
+            pending: HashMap::new(),
             assistant_only_turns: 0,
             compactions: VecDeque::new(),
             cursor: 0,
             reported: Vec::new(),
+        }
+    }
+
+    fn track_call(&mut self, call: &ToolCallEvent) {
+        match call.phase {
+            ToolCallPhase::Started => {
+                self.pending.remove(&call.call_id);
+                if let Some(args) = arguments(call)
+                    && !call.call_id.is_empty()
+                    && self.pending.len() < 256
+                {
+                    self.pending.insert(
+                        call.call_id.clone(),
+                        InFlight {
+                            tool: call.tool.clone(),
+                            args,
+                            stream: None,
+                        },
+                    );
+                }
+            }
+            ToolCallPhase::Updated => {
+                if let Some(pending) = self.pending.get_mut(&call.call_id)
+                    && let Some(chunk) = &call.output
+                {
+                    pending.stream = Some(hash_of(&(pending.stream, chunk)));
+                }
+            }
+            ToolCallPhase::RequiresAction => {}
+            ToolCallPhase::Finished => {
+                self.assistant_only_turns = 0;
+                let pending = self
+                    .pending
+                    .remove(&call.call_id)
+                    .filter(|p| p.tool == call.tool);
+                let Some(args_hash) = arguments(call).or_else(|| pending.as_ref().map(|p| p.args))
+                else {
+                    self.calls.clear();
+                    return;
+                };
+                let output = call
+                    .output
+                    .as_ref()
+                    .map(hash_of)
+                    .or_else(|| pending.and_then(|p| p.stream));
+                let error = call.error.as_deref().map(normalise_error);
+                self.calls.push_back(CallRecord {
+                    tool: call.tool.clone(),
+                    args_hash,
+                    result: hash_of(&(output, &error, call.exit_code)),
+                    failed: error.is_some() || call.exit_code.is_some_and(|code| code != 0),
+                });
+                let keep = self
+                    .config
+                    .alternation_window
+                    .max(self.config.identical_calls)
+                    .max(self.config.error_loop);
+                while self.calls.len() > keep {
+                    self.calls.pop_front();
+                }
+            }
         }
     }
 
@@ -183,41 +240,19 @@ impl StuckDetector {
     /// a stuck loop from producing one notice per event.
     pub fn observe(&mut self, event: &RuntimeEvent) -> Option<StuckPattern> {
         match event {
-            RuntimeEvent::ToolCall { event } => {
-                if event.phase == crate::domain::ToolCallPhase::Finished {
-                    let error_key = event
-                        .error
-                        .as_deref()
-                        .map(|error| hash_of(&normalise_error(error)));
-                    self.calls.push_back(CallRecord {
-                        tool: event.tool.clone(),
-                        args_hash: event
-                            .input
-                            .as_ref()
-                            .map(|input| hash_of(&normalise(input)))
-                            .unwrap_or(0),
-                        failed: event.error.is_some(),
-                        error_key,
-                    });
-                    // Keep a bounded window; the longest pattern needs 6.
-                    let keep = self
-                        .config
-                        .alternation_window
-                        .max(self.config.identical_calls);
-                    while self.calls.len() > keep {
-                        self.calls.pop_front();
-                    }
-                    // A tool call is not a monologue.
-                    self.assistant_only_turns = 0;
-                }
-            }
+            RuntimeEvent::ToolCall { event } => self.track_call(event),
             RuntimeEvent::MessageUpdated {
                 role: crate::domain::MessageRole::User,
                 ..
-            } => {
-                self.assistant_only_turns = 0;
-                // A user turn is a healthy reset.
-                self.reported.clear();
+            }
+            | RuntimeEvent::Bound { .. }
+            | RuntimeEvent::Stopped { .. } => {
+                *self = Self::new(self.config);
+                return None;
+            }
+            RuntimeEvent::TurnStarted { .. } => {
+                self.calls.clear();
+                self.pending.clear();
             }
             RuntimeEvent::TurnYielded { .. } => {
                 self.assistant_only_turns += 1;
@@ -235,6 +270,9 @@ impl StuckDetector {
         self.cursor += 1;
 
         let detected = self.detect();
+        if detected.is_none() {
+            self.reported.clear();
+        }
         if let Some(pattern) = &detected {
             let code = pattern.code().to_string();
             if self.reported.contains(&code) {
@@ -284,19 +322,8 @@ impl StuckDetector {
         let tail: Vec<_> = self.calls.iter().rev().take(needed).collect();
         let first = tail.first()?;
 
-        let same = tail.iter().all(|call| match tag {
-            StuckPatternTag::Identical => {
-                call.tool == first.tool && call.args_hash == first.args_hash && !call.failed
-            }
-            // Errors also need a similar message: the same tool failing for
-            // different reasons is progress, not a loop.
-            StuckPatternTag::Error => {
-                call.tool == first.tool
-                    && call.failed
-                    && first.failed
-                    && call.error_key == first.error_key
-            }
-        });
+        let same = first.failed == matches!(tag, StuckPatternTag::Error)
+            && tail.iter().all(|call| *call == *first);
         if !same {
             return None;
         }
@@ -327,7 +354,7 @@ impl StuckDetector {
         }
         let alternates = tail.iter().enumerate().all(|(index, call)| {
             let expected = if index % 2 == 0 { a } else { b };
-            call.tool == expected.tool && call.args_hash == expected.args_hash
+            *call == expected
         });
         alternates.then(|| (a.tool.clone(), b.tool.clone()))
     }

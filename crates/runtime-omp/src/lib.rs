@@ -43,6 +43,7 @@ pub mod ui;
 pub use session_index::{IndexReport, SessionIndex, SessionSummary, default_sessions_root};
 
 pub use approval::{ApprovalEvidence, ClassifiedUiRequest, PendingToolCall};
+pub use host_bridge::SessionToolMode;
 
 mod frames;
 mod launch;
@@ -119,6 +120,15 @@ impl OmpAdapter {
         launch: OmpLaunch,
         version: Option<String>,
         template: Option<std::path::PathBuf>,
+    ) -> Result<Self, StartError> {
+        Self::start_with_policy(launch, version, template, None)
+    }
+
+    pub fn start_with_policy(
+        launch: OmpLaunch,
+        version: Option<String>,
+        template: Option<std::path::PathBuf>,
+        mode: Option<SessionToolMode>,
     ) -> Result<Self, StartError> {
         if !launch.executable.is_file() {
             return Err(StartError::Spawn(format!(
@@ -201,6 +211,7 @@ impl OmpAdapter {
                             &gateway.0,
                             session_cell.clone(),
                             workspace_cell.clone(),
+                            mode,
                         );
                         if let Err(error) = client.set_custom_tools(host_tools) {
                             let _ = event_tx.send(RuntimeEvent::Notice {

@@ -29,6 +29,7 @@
 | [0029](0029-memory-extraction-approval.md)      | 会话后记忆提取与写入审批                         | 已采纳 | 2026-12-11 |
 | [0030](0030-capability-aware-prompt.md)         | 能力感知的系统提示词组合                         | 已采纳 | 2026-12-11 |
 | [0031](0031-session-prompt-and-evidence.md)     | Minds 会话模板、逐轮预算与证据展示               | 已采纳 | 2026-12-13 |
+| [0032](0032-live-permissions-and-tray.md)       | 会话权限的生效时机与窗口生命周期                 | 已采纳 | 2026-12-13 |
 
 ## 模板
 

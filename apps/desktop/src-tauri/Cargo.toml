@@ -48,7 +48,7 @@ minds-workspace = { path = "../../../crates/workspace" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yml = { workspace = true }
-tauri = { version = "2.13.0", features = [] }
+tauri = { version = "2.13.0", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
@@ -62,6 +62,12 @@ notify = "9"
 # CSS glass is level B and works when this fails, which is why the dependency is
 # small and the call is best-effort.
 window-vibrancy = "0.8"
+
+# A GTK indicator can be created without a panel to display it. Check the
+# desktop's status notifier before hiding the only taskbar window.
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9"
+libappindicator-sys = "0.10"
 
 # Native liquid-glass surface (Windows only): a real D3D11 + Windows Graphics
 # Capture backdrop with refraction and chromatic dispersion, which CSS

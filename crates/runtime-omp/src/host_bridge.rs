@@ -12,6 +12,11 @@ use serde_json::{Map, Value};
 use minds_tool_system::gateway::{CallContext, GatewayOutcome, ToolGateway};
 use minds_tool_system::manifest::ExecutorRef;
 
+/// The host supplies the fallback for this process. Never look up a grant
+/// by a reported session id: a warm process may still report its old id.
+pub type SessionToolMode =
+    Arc<dyn Fn(&CallContext, &str, &Value) -> minds_tool_system::PolicyMode + Send + Sync>;
+
 /// The id of the session the runtime is on, updated by the adapter.
 ///
 /// Empty until the adapter knows it (a warm process starts session-less).
@@ -42,6 +47,7 @@ pub fn build_host_tools(
     gateway: &Arc<ToolGateway>,
     session: SessionCell,
     workspace: WorkspaceCell,
+    mode: Option<SessionToolMode>,
 ) -> Vec<HostTool> {
     let manifests = match gateway.registry().lock() {
         Ok(registry) => registry.all().into_iter().cloned().collect::<Vec<_>>(),
@@ -54,6 +60,7 @@ pub fn build_host_tools(
             let gateway = Arc::clone(gateway);
             let session = Arc::clone(&session);
             let workspace = Arc::clone(&workspace);
+            let mode = mode.clone();
             let tool_id = manifest.id.clone();
             // OMP rejects the entire batch on a single built-in name clash
             // (notably web_search). The gateway keeps the original policy ID.
@@ -73,11 +80,11 @@ pub fn build_host_tools(
                     {
                         call_ctx = call_ctx.with_workspace(root);
                     }
+                    let args = Value::Object(args);
+                    call_ctx.session_mode =
+                        mode.as_ref().map(|get| get(&call_ctx, &tool_id, &args));
                     Ok(HostToolOutput::Text(handle_call(
-                        &gateway,
-                        &tool_id,
-                        Value::Object(args),
-                        &call_ctx,
+                        &gateway, &tool_id, args, &call_ctx,
                     )))
                 },
             )
@@ -160,7 +167,7 @@ mod tests {
                 },
             ),
         ]);
-        let tools = build_host_tools(&gw, SessionCell::default(), Default::default());
+        let tools = build_host_tools(&gw, SessionCell::default(), Default::default(), None);
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].definition().name, "minds_echo");
     }
@@ -199,7 +206,7 @@ mod tests {
             ToolPermissionManager::new(PolicyMode::default()),
         ));
 
-        let host_tools = build_host_tools(&gateway, Default::default(), Default::default());
+        let host_tools = build_host_tools(&gateway, Default::default(), Default::default(), None);
 
         assert_eq!(host_tools.len(), 1);
         assert_eq!(host_tools[0].definition().name, "minds_echo");

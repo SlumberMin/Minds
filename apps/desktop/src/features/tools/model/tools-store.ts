@@ -25,6 +25,27 @@ export type {
 // palette and tools view need the IPC implementation and result parsers.
 const loadToolsApi = () => import("../api/tools-api");
 
+export function errorText(err: unknown) {
+	return err instanceof Error ? err.message : String(err);
+}
+
+export async function readTools<T>(request: Promise<T>): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			request,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error("读取超时")), 60_000);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+let catalogRequest = 0;
+let historyRequest = 0;
+
 interface ToolsState {
 	tools: ToolManifest[];
 	executions: ToolExecution[];
@@ -32,7 +53,11 @@ interface ToolsState {
 	selectedToolId: string | null;
 	isLoading: boolean;
 	error: string | null;
+	permissionError: string | null;
+	historyError: string | null;
+	executionError: string | null;
 	lastResult: ExecutionResult | null;
+	resultToolId: string | null;
 	isExecuting: boolean;
 
 	load: () => Promise<void>;
@@ -63,40 +88,50 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
 	selectedToolId: null,
 	isLoading: false,
 	error: null,
+	permissionError: null,
+	historyError: null,
+	executionError: null,
 	lastResult: null,
+	resultToolId: null,
 	isExecuting: false,
 
 	load: async () => {
 		if (!isTauriHost) return;
+		const request = ++catalogRequest;
 		set({ isLoading: true, error: null });
 		try {
-			const { listTools, listExecutions, listPermissions } = await loadToolsApi();
-			const [tools, executions, permissions] = await Promise.all([
-				listTools(),
-				listExecutions(),
-				listPermissions(),
+			const { listTools, listPermissions } = await loadToolsApi();
+			if (request !== catalogRequest) return;
+			const [catalog, rules] = await Promise.allSettled([
+				readTools(listTools()),
+				readTools(listPermissions()),
+				get().refreshExecutions(),
 			]);
+			if (request !== catalogRequest) return;
+			if (catalog.status === "rejected") throw catalog.reason;
+			const tools = catalog.value;
 			const selectedToolId = get().selectedToolId;
 			set({
 				tools,
-				executions,
-				permissions,
+				permissions: rules.status === "fulfilled" ? rules.value : [],
+				permissionError: rules.status === "rejected" ? errorText(rules.reason) : null,
 				isLoading: false,
 				selectedToolId: tools.some((tool) => tool.id === selectedToolId) ? selectedToolId : null,
 			});
 		} catch (err) {
-			set({ error: String(err), isLoading: false });
+			if (request === catalogRequest) set({ error: errorText(err), isLoading: false });
 		}
 	},
 
 	execute: async (toolId, args, sessionId) => {
-		set({ isExecuting: true, error: null, lastResult: null });
+		if (get().isExecuting) return;
+		set({ isExecuting: true, resultToolId: toolId, executionError: null, lastResult: null });
 		try {
 			const { executeTool } = await loadToolsApi();
 			const result = await executeTool(toolId, args, sessionId);
-			set({ lastResult: get().selectedToolId === toolId ? result : null, isExecuting: false });
+			set({ lastResult: result, isExecuting: false });
 		} catch (err) {
-			set({ error: String(err), isExecuting: false });
+			set({ executionError: errorText(err), isExecuting: false });
 		} finally {
 			await get().refreshExecutions();
 		}
@@ -104,12 +139,13 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
 
 	refreshExecutions: async () => {
 		if (!isTauriHost) return;
+		const request = ++historyRequest;
 		try {
 			const { listExecutions } = await loadToolsApi();
-			const executions = await listExecutions();
-			set({ executions });
-		} catch {
-			// best-effort refresh
+			const executions = await readTools(listExecutions());
+			if (request === historyRequest) set({ executions, historyError: null });
+		} catch (err) {
+			if (request === historyRequest) set({ historyError: errorText(err) });
 		}
 	},
 
@@ -132,7 +168,7 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
 	setTools: (tools) => set({ tools }),
 	setExecutions: (executions) => set({ executions }),
 	setPermissions: (permissions) => set({ permissions }),
-	selectTool: (toolId) => set({ selectedToolId: toolId, lastResult: null }),
+	selectTool: (toolId) => set({ selectedToolId: toolId }),
 	setLoading: (loading) => set({ isLoading: loading }),
 	setError: (error) => set({ error }),
 

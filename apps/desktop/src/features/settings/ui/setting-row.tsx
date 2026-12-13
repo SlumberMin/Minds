@@ -1,141 +1,169 @@
-import { Button, Switch } from "@minds/ui";
-import { useState } from "react";
+import { Switch } from "@minds/ui";
+import { Check, Pencil, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { type SettingEntry, setSetting } from "../../../bridge";
 import { hintFor, labelFor } from "../model/curated";
-import { displayValue, editorFor } from "../model/settings-model";
+import {
+	initialText,
+	numberIssue,
+	optionLabel,
+	settingChoices,
+	settingSummary,
+} from "../model/setting-editor";
+import { editorFor } from "../model/settings-model";
+import "./setting-row.css";
 
-/** A setting value as editable text. */
-function asText(value: unknown): string {
-	if (value === null || value === undefined) return "";
-	if (typeof value === "string") return value;
-	if (typeof value === "number" || typeof value === "boolean") return String(value);
-	return JSON.stringify(value);
-}
-
-/** The value the runtime will hold after a successful write. */
-function asValue(entry: SettingEntry, text: string): unknown {
-	if (entry.kind === "boolean") return text === "true";
-	if (entry.kind === "number") {
-		const parsed = Number(text);
-		return Number.isFinite(parsed) ? parsed : entry.value;
-	}
-	return text;
-}
-
-/**
- * One runtime setting, with the control its type allows.
- *
- * A write goes through `omp config set` and the row only advances once the CLI
- * accepted it, so the list never shows a value the runtime did not take. A
- * failed write puts the row back to what the runtime still has and reports why.
- */
 export function SettingRow({
 	entry,
 	onChanged,
 	onError,
+	advanced = false,
 }: {
 	entry: SettingEntry;
 	onChanged: (entry: SettingEntry) => void;
 	onError: (message: string | null) => void;
+	advanced?: boolean;
 }) {
 	const control = editorFor(entry);
-	const [editing, setEditing] = useState<string>(() => asText(entry.value));
+	const label = labelFor(entry.key) ?? entry.key;
+	const hint = hintFor(entry.key) ?? entry.description;
+	const choices = settingChoices(entry);
+	const [draft, setDraft] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
+	const [failure, setFailure] = useState<string | null>(null);
+	const input = useRef<HTMLInputElement>(null);
+	const trigger = useRef<HTMLButtonElement>(null);
+	const editing = draft !== null;
+	const threshold = entry.key === "compaction.thresholdPercent";
+	const problem = editing && control === "number" ? numberIssue(entry.key, draft) : null;
 
-	const commit = async (value: string): Promise<void> => {
+	useEffect(() => {
+		if (editing) input.current?.select();
+	}, [editing]);
+
+	function finish() {
+		setDraft(null);
+		setFailure(null);
+		requestAnimationFrame(() => trigger.current?.focus());
+	}
+
+	async function commit(value: string | boolean | number) {
+		if (saving) return;
 		setSaving(true);
+		setFailure(null);
 		onError(null);
 		try {
-			await setSetting(entry.key, value);
-			onChanged({ ...entry, value: asValue(entry, value) });
-		} catch (failure) {
-			onError(failure instanceof Error ? failure.message : String(failure));
-			// Put the row back to what the runtime still has.
-			setEditing(asText(entry.value));
+			await setSetting(entry.key, String(value));
+			onChanged({ ...entry, value, source: "user" });
+			if (editing) finish();
+		} catch (error) {
+			// Keep the entered text available for correction or retry.
+			setFailure(error instanceof Error ? error.message : String(error));
 		} finally {
 			setSaving(false);
 		}
-	};
+	}
 
 	return (
-		<li className="flex min-h-11 items-center gap-3 py-1.5">
-			<div className="min-w-0 flex-1">
-				<div className="flex items-baseline gap-2">
-					<p className="truncate text-xs font-medium">{labelFor(entry.key) ?? entry.key}</p>
-					{/* The raw key stays visible for anything the user might search for
-					    in the runtime's own docs. */}
-					{labelFor(entry.key) && (
-						<span className="truncate font-mono text-2xs text-muted-foreground">{entry.key}</span>
-					)}
-					{entry.source === "user" && (
-						<span
-							className="shrink-0 text-2xs text-muted-foreground"
-							title="你在 config.yml 里设置过"
-						>
-							已改
-						</span>
-					)}
-				</div>
-				{(hintFor(entry.key) ?? entry.description) && (
-					<p className="mt-0.5 line-clamp-2 text-2xs leading-relaxed text-muted-foreground">
-						{hintFor(entry.key) ?? entry.description}
-					</p>
-				)}
+		<li className="preference-row" aria-busy={saving}>
+			<div className="preference-copy">
+				<h3>{label}</h3>
+				{advanced && label !== entry.key && <code>{entry.key}</code>}
+				{hint && <p>{hint}</p>}
+				{failure && <p role="alert">{failure}</p>}
 			</div>
-			<div className="flex w-56 shrink-0 items-center justify-end gap-1.5">
+			<div className="preference-control">
+				{saving && <span role="status">保存中…</span>}
 				{control === "boolean" ? (
 					<Switch
-						label={displayValue(entry)}
+						label={entry.value === true ? "开" : "关"}
+						accessibleLabel={label}
 						checked={entry.value === true}
 						disabled={saving}
-						onCheckedChange={(next) => void commit(next ? "true" : "false")}
+						onCheckedChange={(next) => void commit(next)}
 					/>
-				) : control === "enum" ? (
+				) : choices ? (
 					<select
 						value={String(entry.value ?? "")}
 						disabled={saving}
-						aria-label={labelFor(entry.key) ?? entry.key}
-						className="minds-field h-6 max-w-full rounded-md border border-border bg-transparent px-1 text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+						aria-label={label}
 						onChange={(event) => void commit(event.target.value)}
 					>
-						{/* A value the runtime has but the recovered choices lack stays
-						    selectable rather than being silently dropped. */}
-						{!entry.choices?.includes(String(entry.value ?? "")) && entry.value !== null && (
-							<option value={String(entry.value)}>{String(entry.value)}</option>
+						{!choices.includes(String(entry.value ?? "")) && (
+							<option value={String(entry.value ?? "")}>
+								{optionLabel(entry.key, String(entry.value ?? ""))}
+							</option>
 						)}
-						{entry.choices?.map((choice) => (
+						{choices.map((choice) => (
 							<option key={choice} value={choice}>
-								{choice}
+								{optionLabel(entry.key, choice)}
 							</option>
 						))}
 					</select>
 				) : control === null ? (
-					<span className="truncate text-2xs text-muted-foreground">{displayValue(entry)}</span>
-				) : (
+					<span>{settingSummary(entry)}</span>
+				) : editing ? (
 					<form
-						className="flex items-center gap-1"
 						onSubmit={(event) => {
 							event.preventDefault();
-							void commit(editing);
+							if (problem || draft === initialText(entry)) return;
+							void commit(control === "number" ? Number(draft) : draft);
 						}}
 					>
 						<input
-							value={editing}
+							ref={input}
+							value={draft}
 							disabled={saving}
-							aria-label={labelFor(entry.key) ?? entry.key}
-							className="minds-field h-6 w-32 rounded-md border border-border bg-transparent px-1.5 font-mono text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-							onChange={(event) => setEditing(event.target.value)}
+							aria-label={label}
+							type={control === "number" ? "number" : "text"}
+							step={control === "number" ? "any" : undefined}
+							placeholder={threshold ? "1–99" : undefined}
+							aria-invalid={!!problem && draft.length > 0}
+							onKeyDown={(event) => {
+								if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+									event.stopPropagation();
+									finish();
+								}
+							}}
+							onChange={(event) => {
+								setDraft(event.target.value);
+								setFailure(null);
+							}}
 						/>
-						<Button
+						{threshold && <span>%</span>}
+						<button
 							type="submit"
-							variant="primary"
-							size="sm"
-							loading={saving}
-							disabled={editing === asText(entry.value)}
+							disabled={!!problem || saving || draft === initialText(entry)}
+							aria-label="保存"
+							title="保存"
 						>
-							保存
-						</Button>
+							<Check size={16} />
+						</button>
+						<button type="button" disabled={saving} onClick={finish} aria-label="取消" title="取消">
+							<X size={15} />
+						</button>
+						{threshold && (
+							<button
+								type="button"
+								disabled={saving}
+								onClick={() => (initialText(entry) ? void commit(-1) : finish())}
+							>
+								自动
+							</button>
+						)}
+						{problem && draft.length > 0 && <small role="alert">{problem}</small>}
 					</form>
+				) : (
+					<button
+						ref={trigger}
+						type="button"
+						className="preference-value"
+						aria-label={`修改${label}，当前为${settingSummary(entry)}`}
+						onClick={() => setDraft(initialText(entry))}
+					>
+						<span>{settingSummary(entry)}</span>
+						<Pencil size={13} aria-hidden="true" />
+					</button>
 				)}
 			</div>
 		</li>

@@ -62,7 +62,12 @@ export function GroupContent({
 				</>
 			)}
 			{group === "diagnostics" && <DiagnosticsSection />}
-			<SettingsList title="常用设置" entries={entries} onChanged={onChanged} onError={onError} />
+			<SettingsList
+				title="常用设置"
+				entries={entries.filter((item) => item.key !== "tools.approvalMode")}
+				onChanged={onChanged}
+				onError={onError}
+			/>
 		</>
 	);
 }

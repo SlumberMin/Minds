@@ -51,7 +51,8 @@ export function Composer({
 
 	const send = useConversationStore((state) => state.send);
 	const abort = useConversationStore((state) => state.abort);
-	const busy = useConversationStore((state) => canAbort(state)) || connecting;
+	const running = useConversationStore(canAbort);
+	const busy = running || connecting;
 	const slashCommands = useConversationStore((state) => state.slashCommands);
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const draftKey = sessionId ?? "";
@@ -163,9 +164,13 @@ export function Composer({
 				value={draft}
 				rows={2}
 				placeholder={
-					connecting || unavailable ? "可以先写下任务草稿…" : "描述你想完成的事，或输入 / 打开命令"
+					running
+						? "可以先写下一条消息，等本轮结束再发送…"
+						: connecting || unavailable
+							? "可以先写下任务草稿…"
+							: "描述你想完成的事，或输入 / 打开命令"
 				}
-				className="min-h-14 w-full resize-none bg-transparent px-2 py-2 text-sm leading-relaxed outline-none placeholder:text-muted-foreground"
+				className="min-h-14 w-full resize-none bg-transparent px-2 py-2 text-base leading-relaxed outline-none placeholder:text-muted-foreground"
 				onChange={(event) => {
 					setDraft(event.target.value);
 					setHighlighted(0);
@@ -224,7 +229,7 @@ export function Composer({
 						: null
 				}
 				context={context}
-				showStop={busy && interrupt.enabled}
+				showStop={running && interrupt.enabled}
 				onStop={() => void abort()}
 				canSend={canSend}
 				ready={ready}

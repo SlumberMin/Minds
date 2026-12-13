@@ -1,33 +1,14 @@
 import { Button } from "@minds/ui";
-import type { LucideIcon } from "lucide-react";
-import {
-	AlertTriangle,
-	BarChart3,
-	BookOpen,
-	Boxes,
-	Brain,
-	ClipboardList,
-	FileText,
-	Gauge,
-	HeartPulse,
-	Network,
-	Shield,
-	Store,
-	Workflow,
-	Wrench,
-} from "lucide-react";
-import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
-
+import { RefreshCw, Wrench } from "lucide-react";
+import { type ComponentType, useEffect, useState } from "react";
 import { MemoryView } from "../../memory/ui/memory-view";
-import { useToolsStore } from "../model/tools-store";
-
+import { errorText, useToolsStore } from "../model/tools-store";
 import { ArtifactViewer } from "./artifact-viewer";
 import { DependencyGraphView } from "./dependency-graph";
 import { DocsViewer } from "./docs-viewer";
 import { ExecutionHistory } from "./execution-history";
 import { HealthMonitor } from "./health-monitor";
-import { EmptyState, SkeletonList } from "./kit";
+import { EmptyState, SkeletonList, SlowNotice, TechnicalDetails } from "./kit";
 import { PackManagement } from "./pack-management";
 import { PerformanceAnalysis } from "./performance-analysis";
 import { PipelineEditor } from "./pipeline-editor";
@@ -37,181 +18,239 @@ import { ToolDetail } from "./tool-detail";
 import { ToolList } from "./tool-list";
 import { ToolMarketplace } from "./tool-marketplace";
 import { UsageAnalytics } from "./usage-analytics";
+import "./tools.css";
 
-type Tab =
-	| "tools"
-	| "recipes"
-	| "pipeline"
-	| "packs"
-	| "marketplace"
-	| "docs"
-	| "artifacts"
-	| "analytics"
-	| "performance"
-	| "health"
-	| "dependency"
-	| "security"
-	| "memory";
-
-interface NavItem {
-	id: Tab;
-	label: string;
-	icon: LucideIcon;
-}
-
-const GROUPS: { label: string; items: NavItem[] }[] = [
+const MORE = [
 	{
-		label: "核心",
+		group: "组合工具",
 		items: [
-			{ id: "tools", label: "工具", icon: Wrench },
-			{ id: "recipes", label: "配方", icon: ClipboardList },
-			{ id: "pipeline", label: "管道", icon: Workflow },
-			{ id: "memory", label: "记忆", icon: Brain },
+			{ label: "运行已有配方", view: RecipeView },
+			{ label: "连接多个工具", view: PipelineEditor },
 		],
 	},
 	{
-		label: "管理",
+		group: "查阅与管理",
 		items: [
-			{ id: "packs", label: "工具包", icon: Boxes },
-			{ id: "marketplace", label: "市场", icon: Store },
-			{ id: "docs", label: "文档", icon: BookOpen },
+			{ label: "按工具包查看", view: PackManagement },
+			{ label: "设置工具权限", view: ToolMarketplace },
+			{ label: "查看敏感操作", view: SecurityAudit },
+			{ label: "工具说明与导入导出", view: DocsViewer },
+			{ label: "查看工具依赖", view: DependencyGraphView },
+			{ label: "管理记忆", view: MemoryView },
 		],
 	},
 	{
-		label: "监控",
+		group: "查看使用情况",
 		items: [
-			{ id: "artifacts", label: "产物", icon: FileText },
-			{ id: "analytics", label: "使用分析", icon: BarChart3 },
-			{ id: "performance", label: "性能", icon: Gauge },
-			{ id: "health", label: "健康", icon: HeartPulse },
-		],
-	},
-	{
-		label: "分析",
-		items: [
-			{ id: "dependency", label: "依赖", icon: Network },
-			{ id: "security", label: "安全", icon: Shield },
+			{ label: "最近一次输出", view: ArtifactViewer },
+			{ label: "使用次数与成功率", view: UsageAnalytics },
+			{ label: "比较运行耗时", view: PerformanceAnalysis },
+			{ label: "各工具最近状态", view: HealthMonitor },
 		],
 	},
 ];
+const CHOICES = MORE.flatMap((group) => group.items);
+const SPLIT = new Set<ComponentType>([RecipeView, PipelineEditor, DocsViewer]);
 
-/** Views that manage their own split layout and scrolling. */
-const SPLIT_VIEWS: Partial<Record<Tab, () => ReactNode>> = {
-	recipes: () => <RecipeView />,
-	pipeline: () => <PipelineEditor />,
-	docs: () => <DocsViewer />,
-	security: () => <SecurityAudit />,
-};
+function DiscoverTools() {
+	const { discoverMcp, isLoading } = useToolsStore();
+	const [busy, setBusy] = useState(false);
+	const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
-const SCROLL_VIEWS: Partial<Record<Tab, () => ReactNode>> = {
-	packs: () => <PackManagement />,
-	marketplace: () => <ToolMarketplace />,
-	artifacts: () => <ArtifactViewer />,
-	analytics: () => <UsageAnalytics />,
-	performance: () => <PerformanceAnalysis />,
-	health: () => <HealthMonitor />,
-	dependency: () => <DependencyGraphView />,
-	memory: () => <MemoryView />,
-};
+	async function discover() {
+		setBusy(true);
+		setNotice(null);
+		try {
+			const count = await discoverMcp();
+			setNotice({
+				ok: true,
+				text: count
+					? `本次找到 ${count} 个扩展工具。`
+					: "没有找到扩展工具。请在设置中检查工具扩展是否已启用。",
+			});
+		} catch (err) {
+			setNotice({ ok: false, text: errorText(err) });
+		} finally {
+			setBusy(false);
+		}
+	}
 
-function SubNav({ tab, onSelect }: { tab: Tab; onSelect: (tab: Tab) => void }) {
 	return (
-		<nav
-			aria-label="工具工作区"
-			className="flex w-44 shrink-0 flex-col gap-4 overflow-y-auto border-r px-2 py-3"
-		>
-			{GROUPS.map((group) => (
-				<div key={group.label} className="flex flex-col gap-0.5">
-					<span className="px-2 pb-1 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-						{group.label}
-					</span>
-					{group.items.map((item) => {
-						const Icon = item.icon;
-						const active = item.id === tab;
-						return (
-							<button
-								type="button"
-								key={item.id}
-								onClick={() => onSelect(item.id)}
-								aria-current={active ? "page" : undefined}
-								className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-									active
-										? "bg-[var(--tint-soft)] font-medium text-[var(--tint)]"
-										: "text-muted-foreground hover:bg-accent hover:text-foreground"
-								}`}
-							>
-								<Icon size={14} aria-hidden="true" className="shrink-0" />
-								<span className="truncate">{item.label}</span>
-							</button>
-						);
-					})}
+		<div className="flex flex-wrap items-center gap-2">
+			<Button disabled={busy || isLoading} onClick={() => void discover()}>
+				{busy ? "正在查找…" : "查找扩展工具"}
+			</Button>
+			{busy && <SlowNotice label="连接工具扩展需要一些时间，请稍候。" />}
+			{notice && (
+				<div role={notice.ok ? "status" : "alert"} className="text-xs text-muted-foreground">
+					{notice.ok ? (
+						notice.text
+					) : (
+						<>
+							<p>部分扩展可能未加载。请在设置中检查扩展后重试。</p>
+							<TechnicalDetails label="错误详情" value={notice.text} />
+						</>
+					)}
 				</div>
-			))}
-		</nav>
+			)}
+		</div>
 	);
 }
 
 function ToolsWorkspace() {
-	const load = useToolsStore((s) => s.load);
-	const isLoading = useToolsStore((s) => s.isLoading);
-	const error = useToolsStore((s) => s.error);
-	const toolCount = useToolsStore((s) => s.tools.length);
-
-	// A load error with nothing loaded blocks the whole workspace; execution
-	// errors (tools already present) are shown inline by ToolDetail.
-	if (error && toolCount === 0) {
+	const { tools, selectedToolId, load, isLoading, error } = useToolsStore();
+	if (!tools.length) {
+		if (isLoading)
+			return (
+				<div className="w-full">
+					<SkeletonList rows={6} />
+				</div>
+			);
+		if (error !== null) return null;
 		return (
 			<EmptyState
-				icon={<AlertTriangle size={18} aria-hidden="true" className="text-destructive" />}
-				title="工具加载失败"
-				description={error}
+				icon={<Wrench size={20} strokeWidth={1.5} aria-hidden="true" />}
+				title="还没有工具"
+				description="可以在设置中添加工具扩展，再点「查找扩展工具」。"
 				action={
-					<Button type="button" size="sm" variant="secondary" onClick={() => void load()}>
-						重试
+					<Button variant="primary" onClick={() => void load()}>
+						重新读取工具
 					</Button>
 				}
 			/>
 		);
 	}
-
 	return (
-		<div className="flex h-full min-h-0 min-w-0 flex-1">
-			<div className="w-80 shrink-0 overflow-y-auto border-r">
-				{isLoading && toolCount === 0 ? <SkeletonList rows={6} /> : <ToolList />}
+		<>
+			<ToolList />
+			<div key={selectedToolId} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+				<ToolDetail />
 			</div>
-			<div className="flex min-w-0 flex-1 flex-col">
-				<div className="min-h-0 flex-1 overflow-y-auto">
-					{isLoading && toolCount === 0 ? <SkeletonList rows={4} /> : <ToolDetail />}
-				</div>
-				<div className="max-h-72 shrink-0 overflow-y-auto border-t">
-					<ExecutionHistory />
-				</div>
-			</div>
+		</>
+	);
+}
+
+function LoadFailure({
+	message,
+	detail,
+	retry,
+}: {
+	message: string;
+	detail: string;
+	retry: () => void;
+}) {
+	return (
+		<div role="alert" className="flex flex-wrap items-center gap-3 px-6 py-3 text-xs">
+			<span className="text-destructive">{message}</span>
+			<Button size="sm" onClick={retry}>
+				重试
+			</Button>
+			<TechnicalDetails label="错误详情" value={detail} />
 		</div>
 	);
 }
 
 export function ToolsView() {
-	const load = useToolsStore((s) => s.load);
-	const [tab, setTab] = useState<Tab>("tools");
+	const { load, isLoading, error, historyError, tools, refreshExecutions } = useToolsStore();
+	const [tab, setTab] = useState("使用工具");
+	const more = CHOICES.find((choice) => choice.label === tab);
+	const Extra = more?.view;
+	const history = tab === "使用记录";
+	const catalog = tab === "使用工具";
+	const needsHistory =
+		history ||
+		Extra === HealthMonitor ||
+		Extra === UsageAnalytics ||
+		Extra === PerformanceAnalysis ||
+		Extra === PackManagement;
 
 	useEffect(() => {
 		void load();
 	}, [load]);
 
-	const split = SPLIT_VIEWS[tab];
-	const scroll = SCROLL_VIEWS[tab];
-
 	return (
-		<div className="flex h-full min-h-0 min-w-0 flex-1">
-			<SubNav tab={tab} onSelect={setTab} />
-			<main className="flex min-h-0 min-w-0 flex-1">
-				{tab === "tools" && <ToolsWorkspace />}
-				{split && <div className="flex h-full min-h-0 min-w-0 flex-1">{split()}</div>}
-				{scroll && (
-					<div className="flex h-full min-h-0 min-w-0 flex-1 overflow-y-auto">{scroll()}</div>
-				)}
-			</main>
-		</div>
+		<section className="tools-view" aria-label="工具箱">
+			<header className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+				<div className="flex flex-col gap-1">
+					<h1 className="text-xl font-semibold">工具箱</h1>
+					<p className="text-xs text-muted-foreground">
+						{catalog
+							? "选择要做的事，按提示填写内容并运行。结果会显示在工具下方。"
+							: history
+								? "查看最近的工具操作，展开一条记录核对时间和结果。"
+								: "在「更多功能」中选择要查看或管理的内容。"}
+					</p>
+				</div>
+				<div className="flex flex-wrap items-center gap-2">
+					<div hidden={!catalog}>
+						<DiscoverTools />
+					</div>
+					{(catalog || needsHistory || Extra === ToolMarketplace || Extra === SecurityAudit) && (
+						<Button
+							variant="ghost"
+							disabled={isLoading}
+							icon={<RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />}
+							onClick={() => void load()}
+						>
+							{isLoading ? "刷新中…" : "刷新"}
+						</Button>
+					)}
+				</div>
+			</header>
+			<nav className="tools-views" aria-label="工具箱功能">
+				<button type="button" aria-pressed={catalog} onClick={() => setTab("使用工具")}>
+					使用工具
+				</button>
+				<button type="button" aria-pressed={history} onClick={() => setTab("使用记录")}>
+					使用记录
+				</button>
+				<select
+					aria-label="更多功能"
+					value={more?.label ?? ""}
+					data-current={!!more}
+					onChange={(event) => setTab(event.target.value || "使用工具")}
+				>
+					<option value="" disabled>
+						更多功能
+					</option>
+					{MORE.map((group) => (
+						<optgroup key={group.group} label={group.group}>
+							{group.items.map(({ label }) => (
+								<option key={label}>{label}</option>
+							))}
+						</optgroup>
+					))}
+				</select>
+			</nav>
+			{error !== null && (
+				<LoadFailure
+					message={
+						tools.length ? "未能刷新工具箱，当前显示上一次的工具列表。" : "工具列表读取失败。"
+					}
+					detail={error}
+					retry={() => void load()}
+				/>
+			)}
+			<div className={catalog ? "tools-workspace" : "hidden"}>
+				<ToolsWorkspace />
+			</div>
+			{!catalog &&
+				(needsHistory && historyError !== null ? (
+					<LoadFailure
+						message="无法读取工具使用记录。"
+						detail={historyError}
+						retry={() => void refreshExecutions()}
+					/>
+				) : isLoading && !tools.length ? (
+					<SkeletonList />
+				) : Extra && SPLIT.has(Extra) ? (
+					<Extra />
+				) : (
+					<div className="flex min-h-0 min-w-0 flex-1 overflow-y-auto" key={tab}>
+						{history && <ExecutionHistory onSelect={() => setTab("使用工具")} />}
+						{Extra && <Extra />}
+					</div>
+				))}
+		</section>
 	);
 }

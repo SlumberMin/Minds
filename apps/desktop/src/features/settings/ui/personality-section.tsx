@@ -3,18 +3,18 @@ import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
 	isTauriHost,
-	type PersonalityPrefs,
+	type PersonalitySaveInput,
 	type PersonalitySnapshot,
 	personalitySave,
 	personalitySnapshot,
 } from "../../../bridge";
 
 const STYLE_META: Record<string, { label: string; desc: string }> = {
-	concise: { label: "极端简洁", desc: "每句话都值一个 token" },
-	friendly: { label: "友好温和", desc: "有温度但不啰嗦" },
-	minimal: { label: "极简电报", desc: "能一个词说完绝不用一句" },
-	thorough: { label: "详尽审慎", desc: "展示权衡与取舍" },
-	reviewer: { label: "代码审查", desc: "只找问题，不动代码" },
+	concise: { label: "简洁直接", desc: "先给答案，再说要点。" },
+	friendly: { label: "友好温和", desc: "用自然、温和的语气交流。" },
+	minimal: { label: "极简", desc: "用尽量少的文字给出结论。" },
+	thorough: { label: "详细说明", desc: "解释不同做法的取舍和适用条件。" },
+	reviewer: { label: "代码审查", desc: "先指出问题，不主动修改代码。" },
 };
 
 const REVIEW_OPTIONS = [
@@ -35,10 +35,11 @@ function segmentClass(selected: boolean): string {
 	}`;
 }
 
-export function PersonalitySection() {
+/** Settings save each edit. Setup keeps a draft and advances only after a successful save. */
+export function usePersonality(onSaved?: () => void) {
 	const [snapshot, setSnapshot] = useState<PersonalitySnapshot | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const [busy, setBusy] = useState(false);
+	const [busy, setBusy] = useState(isTauriHost);
 
 	const load = useCallback(async () => {
 		setBusy(true);
@@ -46,6 +47,7 @@ export function PersonalitySection() {
 		try {
 			setSnapshot(await personalitySnapshot());
 		} catch (failure) {
+			setSnapshot(null);
 			setError(failure instanceof Error ? failure.message : String(failure));
 		} finally {
 			setBusy(false);
@@ -56,10 +58,8 @@ export function PersonalitySection() {
 		if (isTauriHost) void load();
 	}, [load]);
 
-	const save = async (
-		patch: Partial<PersonalityPrefs> & { style?: string; reviewLevel?: string },
-	) => {
-		if (!snapshot) return;
+	const save = async (patch: Partial<PersonalitySaveInput>) => {
+		if (!snapshot || busy) return;
 		setBusy(true);
 		setError(null);
 		try {
@@ -71,19 +71,89 @@ export function PersonalitySection() {
 				commentLang: patch.commentLang ?? snapshot.prefs.commentLang,
 				reviewLevel: patch.reviewLevel ?? snapshot.reviewLevelKey,
 			});
-			await load();
+			if (onSaved) onSaved();
+			else await load();
 		} catch (failure) {
 			setError(failure instanceof Error ? failure.message : String(failure));
+		} finally {
 			setBusy(false);
 		}
 	};
 
-	const currentStyle = snapshot ? (STYLE_META[snapshot.style] ?? null) : null;
+	return { snapshot, busy, error, load, save };
+}
+
+export type ReplyOptions = Pick<
+	PersonalitySaveInput,
+	"style" | "noEmojis" | "explainWhy" | "proactive"
+>;
+
+export function ReplyControls({
+	styles,
+	value,
+	disabled,
+	onChange,
+}: {
+	styles: string[];
+	value: ReplyOptions;
+	disabled: boolean;
+	onChange: (change: Partial<ReplyOptions>) => void;
+}) {
+	const currentStyle = STYLE_META[value.style];
+	return (
+		<div className="space-y-4">
+			<fieldset className="min-w-0">
+				<legend className="mb-1.5 text-xs text-muted-foreground">回复风格</legend>
+				<div className="minds-segmented flex-wrap gap-0.5 p-0.5">
+					{styles.map((style) => (
+						<button
+							key={style}
+							type="button"
+							aria-pressed={value.style === style}
+							title={STYLE_META[style]?.desc}
+							disabled={disabled}
+							className={segmentClass(value.style === style)}
+							onClick={() => onChange({ style })}
+						>
+							{STYLE_META[style]?.label ?? style}
+						</button>
+					))}
+				</div>
+				<p className="mt-2 text-xs text-muted-foreground" aria-live="polite">
+					{styles.length === 0 ? "暂无可选的回复风格。" : currentStyle?.desc}
+				</p>
+			</fieldset>
+			<div className="space-y-3 **:data-checked:bg-foreground **:data-checked:text-foreground">
+				<Switch
+					label="不用表情"
+					checked={value.noEmojis}
+					disabled={disabled}
+					onCheckedChange={(noEmojis) => onChange({ noEmojis })}
+				/>
+				<Switch
+					label="解释关键决定的原因"
+					checked={value.explainWhy}
+					disabled={disabled}
+					onCheckedChange={(explainWhy) => onChange({ explainWhy })}
+				/>
+				<Switch
+					label="有更好的做法时主动建议"
+					checked={value.proactive}
+					disabled={disabled}
+					onCheckedChange={(proactive) => onChange({ proactive })}
+				/>
+			</div>
+		</div>
+	);
+}
+
+export function PersonalitySection() {
+	const { snapshot, busy, error, load, save } = usePersonality();
 
 	return (
-		<section className="border-b border-border px-4 py-4" aria-label="人格配置">
+		<section className="border-b border-border px-4 py-4" aria-label="回复偏好">
 			<div className="mb-1.5 flex items-center gap-2">
-				<h2 className="text-sm font-semibold">人格配置</h2>
+				<h2 className="text-sm font-semibold">回复偏好</h2>
 				<Button
 					variant="ghost"
 					size="sm"
@@ -112,33 +182,12 @@ export function PersonalitySection() {
 
 			{snapshot && (
 				<div className="space-y-4">
-					{/* 沟通风格 */}
-					<div>
-						<div className="mb-1.5 flex items-baseline gap-2">
-							<span className="text-2xs text-muted-foreground">沟通风格</span>
-							{currentStyle && (
-								<span className="text-2xs text-muted-foreground/70">— {currentStyle.desc}</span>
-							)}
-						</div>
-						<div className="minds-segmented flex flex-wrap gap-0.5 p-0.5">
-							{snapshot.styles.map((style) => {
-								const meta = STYLE_META[style];
-								return (
-									<button
-										key={style}
-										type="button"
-										aria-pressed={snapshot.style === style}
-										title={meta?.desc}
-										disabled={busy}
-										className={segmentClass(snapshot.style === style)}
-										onClick={() => void save({ style })}
-									>
-										{meta?.label ?? style}
-									</button>
-								);
-							})}
-						</div>
-					</div>
+					<ReplyControls
+						styles={snapshot.styles}
+						value={{ style: snapshot.style, ...snapshot.prefs }}
+						disabled={busy}
+						onChange={save}
+					/>
 
 					{/* 审查严格度 */}
 					<fieldset className="flex items-start gap-2">
@@ -161,31 +210,6 @@ export function PersonalitySection() {
 							))}
 						</div>
 					</fieldset>
-
-					{/* 偏好开关 */}
-					<div className="space-y-2">
-						<Switch
-							label="不用表情"
-							description="除非你明确要求"
-							checked={snapshot.prefs.noEmojis}
-							disabled={busy}
-							onCheckedChange={(checked) => void save({ noEmojis: checked })}
-						/>
-						<Switch
-							label="解释原因"
-							description="关键决策说 why，显而易见的跳过"
-							checked={snapshot.prefs.explainWhy}
-							disabled={busy}
-							onCheckedChange={(checked) => void save({ explainWhy: checked })}
-						/>
-						<Switch
-							label="主动建议"
-							description="发现更好做法时主动提出"
-							checked={snapshot.prefs.proactive}
-							disabled={busy}
-							onCheckedChange={(checked) => void save({ proactive: checked })}
-						/>
-					</div>
 
 					{/* 注释语言 */}
 					<fieldset className="flex items-center gap-2">

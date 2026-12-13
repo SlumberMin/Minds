@@ -1,14 +1,14 @@
-import { BreathOrb } from "@minds/ui";
-import { MessageSquarePlus } from "lucide-react";
-import { lazy, type ReactNode, Suspense } from "react";
+import { ChevronRight, MessageSquarePlus } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { ViewBoundary } from "../../../components/view-boundary";
 import { visibleMessages } from "../model/branch";
-import { currentRequest } from "../model/conversation-state";
+import type { NoticeEntry } from "../model/conversation-state";
 import { useConversationStore } from "../model/conversation-store";
-import { useTimelineWindow } from "../model/message-window";
+import { MESSAGE_WINDOW_STEP, useTimelineWindow } from "../model/message-window";
 import { Composer } from "./composer";
 import { FollowScroll } from "./follow-scroll";
+import { DisclosureHistory } from "./transcript-disclosure";
 import type { OpenPathHandler } from "./turn-block";
 
 // An empty workbench has a composer but no messages to parse or render.
@@ -17,7 +17,7 @@ const TurnBlock = lazy(async () => {
 	return { default: module.TurnBlock };
 });
 
-// The first window covers 50 rows. Only expanded histories need the virtualizer.
+// Only histories longer than a page need the virtualizer.
 const VirtualizedTranscript = lazy(async () => {
 	const module = await import("./virtualized-transcript");
 	return { default: module.VirtualizedTranscript };
@@ -25,7 +25,8 @@ const VirtualizedTranscript = lazy(async () => {
 
 // Mount FollowScroll with the resolved rows so its first measurement uses
 // the transcript's height. Loading history must leave the composer usable.
-function Transcript({ revision, children }: { revision: number; children: ReactNode }) {
+function Transcript({ children }: { children: ReactNode }) {
+	const history = useMemo(() => new Set<string>(), []);
 	return (
 		<ViewBoundary title="对话记录加载失败。">
 			<Suspense
@@ -35,7 +36,9 @@ function Transcript({ revision, children }: { revision: number; children: ReactN
 					</p>
 				}
 			>
-				<FollowScroll revision={revision}>{children}</FollowScroll>
+				<DisclosureHistory.Provider value={history}>
+					<FollowScroll>{children}</FollowScroll>
+				</DisclosureHistory.Provider>
 			</Suspense>
 		</ViewBoundary>
 	);
@@ -78,40 +81,81 @@ function ConnectingState() {
 	);
 }
 
-function EmptyState() {
+function EmptyState({ readOnly }: { readOnly: boolean }) {
 	return (
 		<div className="minds-enter flex flex-1 flex-col items-center justify-center gap-2 py-16 text-center">
 			<span
 				aria-hidden="true"
-				className="mb-1 flex size-10 items-center justify-center rounded-xl bg-[var(--tint-soft)] text-primary"
+				className="mb-1 flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground"
 			>
-				<MessageSquarePlus size={18} strokeWidth={1.5} />
+				<MessageSquarePlus size={20} strokeWidth={1.5} />
 			</span>
 			<p className="text-sm font-medium">这个会话还没有消息</p>
 			<p className="max-w-sm text-2xs leading-relaxed text-muted-foreground">
-				描述你想完成的事，或输入 <kbd className="rounded bg-muted px-1 font-mono">/</kbd> 打开命令。
+				{readOnly
+					? "在对话中发送消息后，可以在这里查看记录。"
+					: "描述你想完成的事，或输入 / 打开命令。"}
 			</p>
 		</div>
 	);
 }
 
-function ErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
-	return (
-		<div
-			role="alert"
-			className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center"
+const STOP_MESSAGES = {
+	shutdown: "AI 引擎已关闭。",
+	crashed: "AI 引擎意外退出。",
+	restarted: "AI 引擎已重新启动，当前对话已中断。",
+};
+
+function Notices({ notices }: { notices: readonly NoticeEntry[] }) {
+	const [expanded, setExpanded] = useState(false);
+	const priority =
+		notices.findLast((notice) => notice.level === "error") ??
+		notices.findLast((notice) => notice.level === "warning") ??
+		notices.at(-1);
+	if (!priority) return null;
+	const preview = (
+		<span
+			role={priority.level === "error" ? "alert" : undefined}
+			className={priority.level === "error" ? "text-destructive" : "text-muted-foreground"}
 		>
-			<p className="text-sm">会话无法继续。</p>
-			<p className="max-w-md text-2xs leading-relaxed whitespace-pre-line text-muted-foreground">
-				{message}
-			</p>
+			{priority.message}
+		</span>
+	);
+	if (notices.length === 1) return <p className="px-1 text-xs">{preview}</p>;
+	return (
+		<div className="text-xs">
 			<button
 				type="button"
-				className="minds-pressable rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-				onClick={onRetry}
+				aria-expanded={expanded}
+				onClick={() => setExpanded(!expanded)}
+				className="group flex w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md p-1 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-none active:bg-muted"
 			>
-				重新打开
+				<ChevronRight
+					size={14}
+					strokeWidth={1.5}
+					aria-hidden="true"
+					className="shrink-0 group-aria-expanded:rotate-90"
+				/>
+				<span className="shrink-0 tabular-nums">{notices.length} 条通知</span>
+				<span className={expanded ? "" : "line-clamp-1"}>{preview}</span>
 			</button>
+			{expanded && (
+				<ul className="space-y-1 py-1 pl-6">
+					{notices.map(
+						(notice) =>
+							notice !== priority && (
+								<li
+									key={notice.id}
+									className={
+										notice.level === "error" ? "text-destructive" : "text-muted-foreground"
+									}
+								>
+									{notice.message}
+								</li>
+							),
+					)}
+				</ul>
+			)}
 		</div>
 	);
 }
@@ -145,37 +189,24 @@ export function ConversationView({
 	const error = useConversationStore((state) => state.error);
 	const stopReason = useConversationStore((state) => state.stopReason);
 	const sessionId = useConversationStore((state) => state.sessionId);
-	const request = useConversationStore(currentRequest);
 	const retry = useConversationStore((state) => state.retry);
 	const transcript = useTimelineWindow(visible, toolCalls, turns, sessionId);
 
 	const failed = phase === "failed";
-	const diagnosis = failed
-		? [...notices].reverse().find((notice) => notice.level === "error")
-		: null;
-	const failure = failed
-		? [error ?? `AI 引擎已停止（${stopReason ?? "unknown"}）。`, diagnosis?.message]
-				.filter(Boolean)
-				.join("\n")
-		: null;
-
-	if (failed && !emptyContent) {
-		// The runtime's own diagnosis is a notice, and the failure branch replaces
-		// the transcript, so it has to be surfaced here or the user sees only
-		// "crashed" with no cause.
-		return <ErrorState message={failure ?? "AI 引擎已停止。"} onRetry={() => void retry()} />;
-	}
+	const detail = error?.trim();
+	const stopped = stopReason ? STOP_MESSAGES[stopReason] : "与 AI 引擎的连接已中断。";
+	const failure = detail && detail !== "unknown" ? detail : stopped;
 
 	// Connecting: show the shell immediately with a skeleton rather than a
 	// centred spinner. The runtime takes about a second to boot, and a blank
 	// pane for that second reads as "broken", not "working".
 	const connecting = phase === "idle" || phase === "opening";
-	const live = phase === "streaming" || phase === "awaiting-input";
-	const empty = visible.length === 0 && toolCalls.length === 0 && Boolean(emptyContent);
-	const failureNotice = failure && (
+	const live = phase === "streaming" || phase === "awaiting-input" ? phase : null;
+	const empty = visible.length === 0 && toolCalls.length === 0;
+	const failureNotice = failed && (
 		<div className="workbench-failure" role="alert">
 			<div>
-				<p className="font-semibold">会话无法继续</p>
+				<p className="font-medium">会话无法继续</p>
 				<p className="mt-1 whitespace-pre-line text-muted-foreground">{failure}</p>
 			</div>
 			<button type="button" className="workbench-retry" onClick={() => void retry()}>
@@ -184,89 +215,55 @@ export function ConversationView({
 		</div>
 	);
 
-	if (empty) {
+	const feedback = (failed || notices.length > 0) && (
+		<div
+			key={`feedback:${sessionId}`}
+			className="max-h-32 shrink-0 space-y-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
+		>
+			{failureNotice}
+			<Notices notices={notices} />
+		</div>
+	);
+
+	if (empty && emptyContent) {
 		return (
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				<div className="workbench-home">
 					{emptyContent}
-					{failureNotice}
+					{feedback}
 					{!readOnly && <Composer connecting={connecting} unavailable={failed} />}
 				</div>
 			</div>
 		);
 	}
 
-	// Any growth (new message, new tool call, streamed text) bumps this so the
-	// scroll container can decide whether to follow.
-	const revision = visible.length + toolCalls.length + (request ? 1 : 0);
-
 	return (
 		<div className={readOnly ? "flex min-h-0 flex-1 flex-col" : "workbench-thread"}>
-			{failureNotice}
-			{notices.length > 0 && (
-				<ul className="mb-2 space-y-1">
-					{notices.map((notice) => (
-						<li
-							key={notice.id}
-							className={
-								notice.level === "error"
-									? "rounded-md border border-destructive/40 px-3 py-1.5 text-2xs"
-									: "rounded-md border border-border px-3 py-1.5 text-2xs text-muted-foreground"
-							}
-						>
-							{notice.message}
-						</li>
-					))}
-				</ul>
-			)}
-
-			<Transcript revision={revision}>
-				{visible.length === 0 && toolCalls.length === 0 ? (
+			{feedback}
+			<Transcript key={sessionId}>
+				{empty ? (
 					// Nothing to show yet: explain the wait only while it is genuinely
 					// happening. Once a transcript exists — including one painted from
 					// the session file before the runtime attached — it is shown, and
 					// the composer's placeholder carries the connecting state instead.
 					connecting ? (
 						<ConnectingState />
-					) : (
-						<EmptyState />
+					) : failed ? null : (
+						<EmptyState readOnly={readOnly} />
 					)
-				) : transcript.blocks.length > 100 ? (
-					<VirtualizedTranscript
-						blocks={transcript.blocks}
-						live={live}
-						revision={revision}
-						onOpenPath={onOpenPath}
-					/>
+				) : transcript.blocks.length + transcript.hidden > MESSAGE_WINDOW_STEP ? (
+					<VirtualizedTranscript {...transcript} phase={live} onOpenPath={onOpenPath} />
 				) : (
-					<>
-						{transcript.hidden > 0 && (
-							<button
-								type="button"
-								onClick={transcript.expand}
-								className="minds-pressable mb-2 w-full rounded-md border border-border px-3 py-1.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-							>
-								加载更早的记录（还有 {transcript.hidden} 条）
-							</button>
-						)}
+					<div className="space-y-5 pb-16">
 						{transcript.blocks.map((block, index) => (
 							<TurnBlock
-								// A turn has no stable id in the reducer beyond its own; the
-								// block's position plus its turn id is what identifies it.
-								key={block.turn?.id ?? `orphan-${index}`}
+								key={block.key}
 								block={block}
-								live={live && index === transcript.blocks.length - 1}
+								phase={index === transcript.blocks.length - 1 ? live : null}
 								onOpenPath={onOpenPath}
 							/>
 						))}
-						{phase === "streaming" &&
-							!visible.some((m) => m.status === "streaming" && m.text.length > 0) && (
-								<div className="flex items-center gap-2 px-1" role="status">
-									<BreathOrb size={6} />
-									<span className="text-xs text-muted-foreground">正在思考…</span>
-								</div>
-							)}
-					</>
+					</div>
 				)}
 			</Transcript>
 

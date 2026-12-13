@@ -31,7 +31,23 @@ pub(super) fn pump_loop(
         while let Ok(control) = controls.try_recv() {
             match control {
                 Control::Command(command) => {
-                    let _ = adapter.submit(command);
+                    // A prompt may have only a local echo. Independent user questions
+                    // must not count as consecutive autonomous assistant turns.
+                    let user_input = matches!(
+                        &command,
+                        HostCommand::Prompt { .. } | HostCommand::Steer { .. }
+                    );
+                    if adapter.submit(command).is_err() {
+                        pump.push(RuntimeEvent::Notice {
+                            notice: minds_runtime::domain::Notice {
+                                level: minds_runtime::domain::NoticeLevel::Error,
+                                message: "操作未送达 AI 引擎，请确认连接后重试。".into(),
+                                code: Some("runtime.command-rejected".into()),
+                            },
+                        });
+                    } else if user_input {
+                        stuck = StuckDetector::default();
+                    }
                 }
                 Control::Ack(seq) => pump.ack(seq),
                 Control::Inject(event) => pump.push(*event),

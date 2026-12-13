@@ -1,86 +1,24 @@
-/* Span detail panel — tokens only (docs/design/design-system/minds.md). */
-
 .span-detail {
-	padding: 1rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 0.75rem 0.5rem 1rem 2rem;
 	font-size: var(--text-xs);
+	overflow-wrap: anywhere;
 }
 
-.span-detail__header {
-	display: flex;
-	align-items: center;
-	gap: 0.5rem;
-	margin-bottom: 1rem;
-}
-
-.span-detail__header h4 {
-	flex: 1;
-	min-width: 0;
-	margin: 0;
-	font-size: var(--text-sm);
-	font-weight: 600;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.span-detail__section {
-	margin-bottom: 1rem;
-}
-
-.span-detail__section--error {
-	padding: 10px;
-	border: 1px solid color-mix(in oklab, var(--destructive) 30%, transparent);
-	border-radius: var(--radius-md);
-	background: color-mix(in oklab, var(--destructive) 8%, transparent);
-}
-
-.span-detail__row {
-	display: flex;
-	gap: 0.5rem;
-	padding: 0.25rem 0;
-}
-
-.span-detail__label {
-	flex: none;
-	width: 70px;
-	color: var(--muted-foreground);
-}
-
-.span-detail__value {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-family: var(--font-mono);
-	font-size: var(--text-2xs);
+.trace-facts {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 0.5rem 1rem;
+	padding-top: 0.75rem;
+	overflow-wrap: anywhere;
 	font-variant-numeric: tabular-nums;
 }
 
-.span-detail__block {
-	margin-bottom: 0.75rem;
-}
-
-.span-detail__block-label {
-	margin-bottom: 0.25rem;
+.trace-facts dt {
 	color: var(--muted-foreground);
-	font-size: var(--text-2xs);
-	font-weight: 600;
-	letter-spacing: 0.05em;
-	text-transform: uppercase;
 }
-
-.span-detail__block-content {
-	max-height: 200px;
-	margin: 0;
-	padding: 0.5rem 10px;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-md);
-	background: var(--code-bg);
-	font-family: var(--font-mono);
-	font-size: var(--text-2xs);
-	line-height: 1.5;
-	white-space: pre-wrap;
-	word-break: break-all;
-	overflow: auto;
+.trace-facts dd {
+	color: var(--foreground);
 }

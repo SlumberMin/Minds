@@ -1,9 +1,18 @@
-import { FileText, Image, PackageOpen } from "lucide-react";
-
-import type { ExecutionResult } from "../model/tools-store";
-import { useToolsStore } from "../model/tools-store";
-
-import { Badge, EmptyState, Page, PageHeader, Section } from "./kit";
+import type { JsonValue } from "@minds/runtime-contract";
+import { PackageOpen } from "lucide-react";
+import { toolCopy } from "../model/tool-display";
+import { type ExecutionResult, useToolsStore } from "../model/tools-store";
+import { STATUS_META } from "./execution-history";
+import {
+	Badge,
+	EmptyState,
+	formatMs,
+	KeyValue,
+	Page,
+	PageHeader,
+	Section,
+	TechnicalDetails,
+} from "./kit";
 
 interface ContentItem {
 	type: string;
@@ -46,71 +55,161 @@ function extractArtifacts(content: ExecutionResult["content"]): ContentItem[] {
 	return artifacts;
 }
 
-function ArtifactCard({ item }: { item: ContentItem }) {
-	if (item.type === "image" && typeof item.data === "string") {
-		const src = item.data.startsWith("data:")
-			? item.data
-			: `data:${item.mimeType ?? "image/png"};base64,${item.data}`;
-		return (
-			<Section
-				title="图片"
-				icon={<Image size={13} aria-hidden="true" />}
-				actions={<Badge tone="muted">{item.mimeType}</Badge>}
-			>
-				<div className="flex justify-center rounded-lg bg-muted p-3">
-					<img src={src} alt="工具输出" className="max-h-72 rounded object-contain" />
-				</div>
-			</Section>
-		);
+const LABELS = new Map(
+	Object.entries({
+		pattern: "查找内容",
+		count: "数量",
+		files: "文件",
+		matches: "匹配结果",
+		path: "路径",
+		input: "来源",
+		output: "保存位置",
+		size: "大小（字节）",
+		file_size: "大小（字节）",
+		is_file: "文件",
+		is_dir: "文件夹",
+		readable: "可读取",
+		writable: "可写入",
+		width: "宽度（像素）",
+		height: "高度（像素）",
+		format: "格式",
+		color_type: "颜色类型",
+		sha256: "SHA-256",
+		os: "操作系统",
+		arch: "系统架构",
+		computer_name: "计算机名",
+		processes: "进程",
+		windows: "窗口",
+		displays: "显示器",
+		total_bytes: "总计（字节）",
+		available_bytes: "可用（字节）",
+		used_bytes: "已用（字节）",
+		usage_percent: "占用比例（%）",
+		error: "错误",
+		message: "说明",
+		title: "标题",
+		text: "文本",
+	}),
+);
+
+function valueText(value: JsonValue): string {
+	if (value === null) return "未知";
+	if (typeof value === "boolean") return value ? "是" : "否";
+	if (Array.isArray(value)) {
+		return value.length && value.every((v) => typeof v === "string")
+			? value.join("\n")
+			: `${value.length} 项`;
 	}
+	return typeof value === "object" ? "见原始结果" : String(value);
+}
+
+function DataPreview({ data }: { data: JsonValue }) {
+	if (data === null || Array.isArray(data) || typeof data !== "object")
+		return <p>{valueText(data)}</p>;
+	const rows = Object.entries(data).flatMap(([key, value]) => {
+		const label = LABELS.get(key);
+		return label ? [{ label, value: valueText(value) }] : [];
+	});
+	if (!rows.length) return <p>工具返回了结构化数据，展开「原始结果」查看。</p>;
+	return (
+		<div className="max-h-60 overflow-auto whitespace-pre-wrap">
+			<KeyValue items={rows} />
+		</div>
+	);
+}
+
+export function ToolOutput({ result }: { result: ExecutionResult }) {
+	const outcome = result.status;
+	const status =
+		outcome.type === "error" && outcome.code === "permission_denied" ? "denied" : outcome.type;
+	const meta = STATUS_META[status];
+	const artifacts = extractArtifacts(result.content);
+	const data = result.content.flatMap((item, index) =>
+		item.type === "json" ? [{ index, data: item.data }] : [],
+	);
 	return (
 		<Section
-			title="文本"
-			icon={<FileText size={13} aria-hidden="true" />}
-			actions={<Badge tone="muted">{item.mimeType ?? "text/plain"}</Badge>}
+			title="上次运行结果"
+			actions={
+				<div className="flex items-center gap-2 text-xs tabular-nums" role="status">
+					<Badge tone={meta.tone}>{meta.label}</Badge>
+					{formatMs(result.metadata.durationMs)}
+				</div>
+			}
 		>
-			<pre className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 font-mono text-xs">
-				{item.text}
-			</pre>
+			{status === "denied" && (
+				<p role="alert">这次操作没有获得权限。需要你确认的操作，请在对话中发起。</p>
+			)}
+			{status === "timed-out" && (
+				<p role="alert">等待工具返回结果超时。请先检查操作是否已生效，再决定是否重试。</p>
+			)}
+			{status === "error" && <p role="alert">工具未能完成操作。请检查输入内容和下方错误详情。</p>}
+			{!result.content.length && !result.artifacts.length && (
+				<p className="text-xs text-muted-foreground">工具没有返回内容。</p>
+			)}
+			{status === "success" && (
+				<>
+					{artifacts.map((item) =>
+						item.type === "image" && typeof item.data === "string" ? (
+							<img
+								key={item.id}
+								src={
+									item.data.startsWith("data:")
+										? item.data
+										: `data:${item.mimeType};base64,${item.data}`
+								}
+								alt="工具输出"
+								className="max-h-72 object-contain"
+							/>
+						) : (
+							<p
+								key={item.id}
+								className="max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-3 text-xs [overflow-wrap:anywhere]"
+							>
+								{item.text}
+							</p>
+						),
+					)}
+					{data.map(
+						(item) =>
+							!artifacts.some((a) => a.id.startsWith(`${item.index}:`)) && (
+								<DataPreview key={item.index} data={item.data} />
+							),
+					)}
+					{result.artifacts.map((file) => (
+						<p className="text-xs [overflow-wrap:anywhere]" key={file.id}>
+							{file.name}　{file.path}
+						</p>
+					))}
+					{result.content.length > 0 &&
+						!data.length &&
+						!artifacts.length &&
+						!result.artifacts.length && <p>工具返回了资源引用，展开「原始结果」查看。</p>}
+				</>
+			)}
+			<TechnicalDetails label={status === "success" ? "原始结果" : "返回详情"} value={result} />
 		</Section>
 	);
 }
 
 export function ArtifactViewer() {
-	const lastResult = useToolsStore((s) => s.lastResult);
-
-	if (!lastResult) {
+	const { lastResult, resultToolId, tools } = useToolsStore();
+	const tool = tools.find((item) => item.id === resultToolId);
+	if (!lastResult)
 		return (
 			<EmptyState
-				icon={<PackageOpen size={18} aria-hidden="true" />}
-				title="还没有产物"
-				description="在「工具」页执行一个工具后，它输出的文本和图片会显示在这里。"
+				icon={<PackageOpen size={20} strokeWidth={1.5} aria-hidden="true" />}
+				title="还没有工具结果"
+				description="在「使用工具」里选择并运行一个工具，这里会显示最近一次手动运行的结果。"
 			/>
 		);
-	}
-
-	const content = lastResult.content;
-	const artifacts = extractArtifacts(content);
-
 	return (
 		<Page>
 			<PageHeader
-				title="产物"
-				description="最近一次执行输出的内容。"
-				actions={
-					<span className="text-2xs tabular-nums text-muted-foreground">{artifacts.length} 项</span>
-				}
+				title={tool ? toolCopy(tool).name : (resultToolId ?? "工具结果")}
+				description="仅保留最近一次手动运行的结果。"
 			/>
-			{artifacts.length === 0 ? (
-				<Section title="原始输出" icon={<FileText size={13} aria-hidden="true" />}>
-					<p className="text-xs text-muted-foreground">本次执行未产生可视化产物。</p>
-					<pre className="max-h-60 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">
-						{JSON.stringify(content, null, 2)}
-					</pre>
-				</Section>
-			) : (
-				artifacts.map((item) => <ArtifactCard key={item.id} item={item} />)
-			)}
+			<ToolOutput result={lastResult} />
 		</Page>
 	);
 }

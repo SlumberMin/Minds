@@ -1,126 +1,54 @@
-import { Activity, BarChart3, CheckCircle2, Timer, XCircle } from "lucide-react";
-import { useMemo } from "react";
-
-import type { ToolExecution } from "../model/tools-store";
+import { toolCopy } from "../model/tool-display";
+import { toolStats } from "../model/tool-stats";
 import { useToolsStore } from "../model/tools-store";
-
-import { EmptyState, formatMs, Page, PageHeader, ProgressBar, Section, StatCard } from "./kit";
-
-interface ToolStats {
-	toolId: string;
-	total: number;
-	success: number;
-	error: number;
-	avgDurationMs: number;
-}
-
-function computeStats(executions: ToolExecution[]): ToolStats[] {
-	const map = new Map<string, { total: number; success: number; error: number; sumMs: number }>();
-	for (const exec of executions) {
-		const entry = map.get(exec.toolId) ?? { total: 0, success: 0, error: 0, sumMs: 0 };
-		entry.total++;
-		if (exec.status === "success") entry.success++;
-		else if (exec.status === "error") entry.error++;
-		entry.sumMs += exec.durationMs;
-		map.set(exec.toolId, entry);
-	}
-	return Array.from(map.entries())
-		.map(([toolId, s]) => ({
-			toolId,
-			total: s.total,
-			success: s.success,
-			error: s.error,
-			avgDurationMs: s.total > 0 ? Math.round(s.sumMs / s.total) : 0,
-		}))
-		.sort((a, b) => b.total - a.total);
-}
+import { STATUS_META } from "./execution-history";
+import { EmptyState, formatMs, Page, PageHeader } from "./kit";
 
 export function UsageAnalytics() {
-	const executions = useToolsStore((s) => s.executions);
-	const stats = useMemo(() => computeStats(executions), [executions]);
-
-	const totals = useMemo(() => {
-		let total = 0;
-		let success = 0;
-		let error = 0;
-		let sumMs = 0;
-		for (const e of executions) {
-			total++;
-			if (e.status === "success") success++;
-			else if (e.status === "error") error++;
-			sumMs += e.durationMs;
-		}
-		return { total, success, error, sumMs };
-	}, [executions]);
-
-	if (executions.length === 0) {
+	const { tools, executions } = useToolsStore();
+	if (!executions.length)
 		return (
 			<EmptyState
-				icon={<BarChart3 size={18} aria-hidden="true" />}
-				title="暂无执行数据"
-				description="执行工具后，这里会统计调用次数与成功率。"
+				title="还没有使用记录"
+				description="到「使用工具」运行一次工具，即可在这里查看使用次数和成功率。"
 			/>
 		);
-	}
-
-	const successRate = Math.round((totals.success / totals.total) * 100);
-	const avg = Math.round(totals.sumMs / totals.total);
-
+	const names = new Map(tools.map((t) => [t.id, toolCopy(t).name]));
+	const stats = toolStats(executions).sort((a, b) => b.count - a.count);
+	const total = executions.length;
+	const avg = Math.round(executions.reduce((sum, e) => sum + e.durationMs, 0) / total);
+	const success = executions.filter((e) => e.status === "success").length;
 	return (
 		<Page>
-			<PageHeader title="使用分析" description="工具调用量、成功率与平均耗时。" />
-			<div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-				<StatCard
-					label="总执行"
-					value={totals.total}
-					icon={<Activity size={14} aria-hidden="true" />}
-				/>
-				<StatCard
-					label="成功率"
-					value={`${successRate}%`}
-					tone={successRate < 90 ? "danger" : "default"}
-					icon={<CheckCircle2 size={14} aria-hidden="true" />}
-				/>
-				<StatCard
-					label="失败"
-					value={totals.error}
-					hint={`成功 ${totals.success}`}
-					tone={totals.error > 0 ? "danger" : "default"}
-					icon={<XCircle size={14} aria-hidden="true" />}
-				/>
-				<StatCard
-					label="平均耗时"
-					value={formatMs(avg)}
-					icon={<Timer size={14} aria-hidden="true" />}
-				/>
-			</div>
-			<Section title="按工具统计" icon={<BarChart3 size={13} aria-hidden="true" />}>
-				<ul className="flex flex-col">
-					{stats.map((s) => {
-						const rate = s.total > 0 ? Math.round((s.success / s.total) * 100) : 0;
-						return (
-							<li
-								key={s.toolId}
-								className="grid grid-cols-[minmax(0,1fr)_auto_6rem] items-center gap-4 rounded-lg px-2 py-2 text-xs transition-colors hover:bg-accent"
-							>
-								<span className="truncate font-medium" title={s.toolId}>
-									{s.toolId}
-								</span>
-								<div className="flex items-center gap-4 tabular-nums text-muted-foreground">
-									<span className="w-12 text-right">{s.total} 次</span>
-									<span
-										className={`w-10 text-right ${rate < 90 ? "text-destructive" : "text-foreground"}`}
-									>
-										{rate}%
-									</span>
-									<span className="w-16 text-right">{formatMs(s.avgDurationMs)}</span>
-								</div>
-								<ProgressBar value={rate} tone={rate < 90 ? "danger" : "primary"} />
-							</li>
-						);
-					})}
-				</ul>
-			</Section>
+			<PageHeader
+				title="使用次数与成功率"
+				description={`最近 ${total} 条记录中有 ${success} 次成功，成功率为 ${Math.round((success / total) * 100)}%，平均耗时 ${formatMs(avg)}。统计包含被拒绝、取消和超时的操作。`}
+			/>
+			<dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
+				{Object.entries(STATUS_META).map(([status, meta]) => (
+					<div key={status} className="flex gap-2">
+						<dt className="text-muted-foreground">{meta.label}</dt>
+						<dd className="tabular-nums">
+							{executions.filter((e) => e.status === status).length} 次
+						</dd>
+					</div>
+				))}
+			</dl>
+			<ul>
+				{stats.map((s) => (
+					<li
+						key={s.toolId}
+						className="flex flex-wrap items-center gap-4 border-b py-3 text-xs tabular-nums"
+					>
+						<span className="min-w-24 flex-1 truncate text-sm font-medium" title={s.toolId}>
+							{names.get(s.toolId) ?? s.toolId}
+						</span>
+						<span>{s.count} 次</span>
+						<span>成功率 {s.successRate}%</span>
+						<span className="text-muted-foreground">平均 {formatMs(s.avgMs)}</span>
+					</li>
+				))}
+			</ul>
 		</Page>
 	);
 }
