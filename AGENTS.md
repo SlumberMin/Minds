@@ -2,6 +2,10 @@
 
 给在本仓库工作的 AI 助手的操作手册。先读这一篇；需要细节时再去 `docs/`。
 
+## 用户要安装 Minds 时
+
+如果用户发来仓库链接并明确要求安装，先读 [Agent 安装说明](scripts/install/README.md)。识别目标桌面平台，用对应脚本校验和安装最新稳定版，报告版本、SHA-256、位置和启动方式。安装桌面应用无需执行下方开发命令。不要覆盖未知安装、替用户登录或放行权限。仅分享链接时，先确认用户的意图。
+
 ## 项目是什么
 
 Minds 是以 Oh My Pi（OMP）为底层 Runtime 的 AI Agent 桌面工作台（Tauri 2 + Rust + React + TypeScript）。它不是聊天客户端，而是支持多 Harness / Agent / 模型 / MCP / Skills / 工具 / 工作流的统一工作环境。
@@ -74,4 +78,4 @@ bun run check:all    # 全部门禁
 
 ## 当前进度
 
-Phase 0–4 已落地并随 v0.1.x 发布；2026-12 完成智能基础设施六阶段（见 [`docs/research/31-...`](docs/research/31-intelligence-infrastructure-roadmap.md)）、UI 精细化（30 号）与全仓审计整改（32 号报告），版本统一为 0.2.0（tag 待确认）。五阶段中可视化工作流部分落地、第二 Runtime 仅合成适配器验证。2026-12-13 的 0.2.0 候选整改与验收边界见 [34 号审计第 8 节](docs/research/34-v0.2.0-release-audit.md#8-整改复核) 和 [ADR-0031](docs/process/adr/0031-session-prompt-and-evidence.md)。当前状态以 [`docs/process/work-log.md`](docs/process/work-log.md) 与代码为准； [`docs/process/migration-plan.md`](docs/process/migration-plan.md) 为原始计划。
+Phase 0–4 已落地并随 v0.1.x 发布；2026-12 完成智能基础设施六阶段（见 [`docs/research/31-...`](docs/research/31-intelligence-infrastructure-roadmap.md)）、UI 精细化（30 号）与全仓审计整改（32 号报告），版本统一为 0.2.0。五阶段中可视化工作流部分落地、第二 Runtime 仅合成适配器验证。2026-12-13 的 0.2.0 候选整改与验收边界见 [34 号审计第 8 节](docs/research/34-v0.2.0-release-audit.md#8-整改复核) 和 [ADR-0031](docs/process/adr/0031-session-prompt-and-evidence.md)。当前状态以 [`docs/process/work-log.md`](docs/process/work-log.md) 与代码为准； [`docs/process/migration-plan.md`](docs/process/migration-plan.md) 为原始计划。

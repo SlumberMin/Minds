@@ -26,7 +26,7 @@
 		"check": "bun run typecheck && bun run lint && bun run test && bun run test:gates && bun run check:design && bun run check:clip && bun run check:runtime-lock && bun run check:arch",
 		"check:rust": "bun run fmt:rust --check && node scripts/gates/rust.mjs broker && cargo clippy --locked --workspace --all-targets -- -D warnings",
 		"test:rust": "node scripts/gates/rust.mjs broker && cargo test --locked --workspace",
-		"check:all": "bun run check && bun run build && bun run check:rust && bun run test:rust && cargo check --locked -p minds-desktop --features custom-protocol",
+		"check:all": "bun run check && bun run build && node scripts/gates/editor-assets.mjs && bun run check:rust && bun run test:rust && cargo check --locked -p minds-desktop --features custom-protocol",
 		"design:lint": "node scripts/design-lint-oklch.mjs",
 		"design:tokens": "node scripts/check-token-drift.mjs",
 		"design:contrast": "node scripts/check-contrast.mjs",

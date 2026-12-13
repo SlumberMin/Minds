@@ -142,27 +142,46 @@ mod tests {
         {
             count += 1;
             let dir = task.seed().unwrap();
-            let smoke = || {
+            // On macOS the temporary directory may live under the /var alias.
+            // Use the same path Node sees after chdir for its read permission.
+            #[cfg(unix)]
+            let root = dir.path().canonicalize().unwrap();
+            #[cfg(not(unix))]
+            let root = dir.path().to_path_buf();
+            let smoke = |expected| {
                 let output = output_bounded(
-                    node().current_dir(dir.path()).args([
+                    node().current_dir(&root).args([
+                        "--no-warnings",
                         "--permission",
                         "--experimental-strip-types",
-                        &format!("--allow-fs-read={}", dir.path().display()),
+                        &format!("--allow-fs-read={}", root.display()),
                         "check.mjs",
                     ]),
                     Duration::from_secs(5),
                 )
                 .unwrap();
-                output.status.code()
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert_eq!(
+                    output.status.code(),
+                    Some(expected),
+                    "{}: {stderr}",
+                    task.id
+                );
+                // Some broken seeds throw instead of calling process.exit(1).
+                match (expected, task.id.as_str()) {
+                    (1, "debug-null") => assert!(stderr.contains("TypeError:"), "{stderr}"),
+                    (1, "debug-typo") => assert!(stderr.contains("SyntaxError:"), "{stderr}"),
+                    _ => assert!(stderr.is_empty(), "{}: {stderr}", task.id),
+                }
             };
-            assert_eq!(smoke(), Some(1), "{}", task.id);
+            smoke(1);
             let fix: Proposal =
                 serde_json::from_value(controls[&task.id]["correct"].clone()).unwrap();
             for (name, body) in fix.files {
                 assert!(task.files.contains_key(&name) && name.starts_with("src/"));
                 std::fs::write(dir.path().join(name), body).unwrap();
             }
-            assert_eq!(smoke(), Some(0), "{}", task.id);
+            smoke(0);
         }
         assert_eq!(count, 4);
     }

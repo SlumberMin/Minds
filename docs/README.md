@@ -4,16 +4,17 @@
 
 ## 怎么读
 
-| 你想…                          | 去哪                                  |
-| ------------------------------ | ------------------------------------- |
-| 了解项目是什么、怎么跑起来     | [根 README](../README.md)             |
-| 下载安装、第一次使用、排错     | [快速上手](guide/quick-start.md)      |
-| 看三个参考项目的研究结论       | [`research/`](research/)              |
-| 理解系统如何组织、目录怎么分类 | [`architecture/`](architecture/)      |
-| 看设计语言与 token             | [`design/`](design/)                  |
-| 看迁移计划、决策记录、工作日志 | [`process/`](process/)                |
-| 作为 AI 助手在本仓库工作       | [AGENTS.md](../AGENTS.md)             |
-| 提交代码前要知道的规范         | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| 你想…                          | 去哪                                           |
+| ------------------------------ | ---------------------------------------------- |
+| 了解项目是什么、怎么跑起来     | [根 README](../README.md)                      |
+| 请 Agent 代装桌面应用          | [Agent 安装说明](../scripts/install/README.md) |
+| 下载安装、第一次使用、排错     | [快速上手](guide/quick-start.md)               |
+| 看三个参考项目的研究结论       | [`research/`](research/)                       |
+| 理解系统如何组织、目录怎么分类 | [`architecture/`](architecture/)               |
+| 看设计语言与 token             | [`design/`](design/)                           |
+| 看迁移计划、决策记录、工作日志 | [`process/`](process/)                         |
+| 作为 AI 助手在本仓库工作       | [AGENTS.md](../AGENTS.md)                      |
+| 提交代码前要知道的规范         | [CONTRIBUTING.md](../CONTRIBUTING.md)          |
 
 ## 目录
 
