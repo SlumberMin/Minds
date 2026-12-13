@@ -2,44 +2,9 @@
 //! plus the review cases ADR-0012 adds. The renderer no longer evaluates rules,
 //! so these are the only place the semantics are pinned.
 
+use super::test_support::*;
 use super::*;
-use crate::domain::{ApprovalChoice, Confidence, PathAccess, PathAccessKind};
-
-fn posix() -> MatchOptions {
-    MatchOptions::for_home("/home/u")
-}
-
-fn windows() -> MatchOptions {
-    MatchOptions::for_home("C:\\Users\\U")
-}
-
-fn custom(path: &str, is_directory: bool, read: PathDecision, write: PathDecision) -> PathRule {
-    PathRule {
-        id: "file-custom-1".into(),
-        source: RuleSource::Custom,
-        path: path.into(),
-        is_directory,
-        read,
-        write,
-        delete: PathDecision::Deny,
-    }
-}
-
-fn set_with(rule: PathRule) -> PathRuleSet {
-    PathRuleSet {
-        preset_version: PRESET_VERSION,
-        customized: false,
-        rules: std::iter::once(rule).chain(preset_rules()).collect(),
-    }
-}
-
-fn policy_with(rules: PathRuleSet) -> ApprovalPolicy {
-    ApprovalPolicy {
-        mode: PolicyMode::AskBeforeWrite,
-        rules,
-        hooks: Vec::new(),
-    }
-}
+use crate::domain::Confidence;
 
 #[test]
 fn normalizes_home_separators_and_trailing_slashes() {
@@ -200,58 +165,6 @@ fn the_mode_never_loosens_a_deny() {
         effective_decision(PolicyMode::AskBeforeWrite, Write, PathDecision::Allow),
         PathDecision::Allow
     );
-}
-
-fn choice(id: &str, intent: ApprovalIntent) -> ApprovalChoice {
-    ApprovalChoice {
-        id: id.into(),
-        label: id.into(),
-        intent,
-    }
-}
-
-/// The real three-option write approval: two approves and one deny.
-fn pending(paths: Vec<PathAccess>) -> PendingApproval {
-    PendingApproval {
-        request_id: "req-1".into(),
-        tool: "write".into(),
-        call_id: Some("call-1".into()),
-        choices: vec![
-            choice("Approve", ApprovalIntent::Approve),
-            choice("Approve write for this session", ApprovalIntent::Approve),
-            choice("Deny", ApprovalIntent::Deny),
-        ],
-        paths,
-    }
-}
-
-fn write_to(path: &str) -> PathAccess {
-    PathAccess {
-        path: path.into(),
-        access: PathAccessKind::Write,
-    }
-}
-
-fn answer(value: &str) -> UiAnswer {
-    UiAnswer::Choice {
-        request_id: "req-1".into(),
-        value: value.into(),
-    }
-}
-
-fn denying_hook() -> HookSpec {
-    HookSpec {
-        id: "guard".into(),
-        event: HookEvent::PermissionRequest,
-        matcher: None,
-        command: if cfg!(windows) {
-            "exit /B 2".into()
-        } else {
-            "exit 2".into()
-        },
-        timeout_s: 5,
-        status_message: None,
-    }
 }
 
 #[test]

@@ -1,14 +1,13 @@
 {
 	"id": "docs-readme-beta",
 	"kind": "docs",
-	"prompt": "阅读 src/beta.ts，把它的导出函数写进 README.md 的 API 小节。",
+	"prompt": "在一行按「函数名() 返回 '字符串'」写出导出函数的无参签名和返回值。只替换 README.md 的「API」小节中的待补充内容。",
 	"files": {
-		"src/beta.ts": "export function betaThing(){return 'beta';}\n",
-		"README.md": "# 项目\n\n## API\n\n待补充。\n"
+		"README.md": "# 项目\n\n## API\n\n待补充。\n",
+		"src/beta.ts": "export function betaThing(){return 'beta';}\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "README.md",
-		"text": "betaThing"
+		"type": "files",
+		"paths": ["README.md"]
 	}
 }

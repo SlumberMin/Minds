@@ -6,7 +6,7 @@
  * session cannot hold different opinions about whether an engine is usable.
  */
 import { create } from "zustand";
-import type { EngineStatus } from "../../../bridge";
+import { downloadRuntime, type EngineStatus, pinnedRuntimeVersion } from "../../../bridge";
 import { useEngineStore } from "../../engine/model/engine-store";
 import { useApprovalPolicyStore } from "../../settings/model/approval-policy-store";
 import {
@@ -165,6 +165,7 @@ export const useWizardStore = create<WizardStore>()((set, get) => ({
 				// The pinned version, not "latest": the RPC client is matched to a
 				// range and the service's latest has already moved past it.
 				const version = await pinnedRuntimeVersion();
+				if (!version) throw new Error("无法确定要下载的 Runtime 版本");
 				await downloadRuntime(version);
 				set((state) => beginVerifying(state));
 				// Detection re-runs so the wizard shows the runtime it just got,
@@ -237,25 +238,4 @@ function stepForVerification(state: WizardState): WizardState {
 	return verdict === "version-mismatch"
 		? versionMismatch(state, runtime)
 		: verificationPassed(state, runtime);
-}
-
-/**
- * The runtime version Minds pins.
- *
- * Read from the shell rather than hard-coded here: `runtime.lock` is the single
- * source of truth, and a second copy in the renderer would drift silently.
- */
-async function pinnedRuntimeVersion(): Promise<string> {
-	const { pinnedRuntimeVersion: read } = await import("../../../bridge");
-	const version = await read();
-	if (version.length === 0) {
-		throw new Error("无法确定要下载的 Runtime 版本");
-	}
-	return version;
-}
-
-/** Download and verify the pinned runtime. */
-async function downloadRuntime(version: string): Promise<void> {
-	const { downloadRuntime: download } = await import("../../../bridge");
-	await download(version);
 }

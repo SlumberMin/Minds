@@ -10,7 +10,7 @@
  */
 import { cn } from "@minds/ui";
 import { GitBranch, ListTree } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { SessionSummaryDto } from "../../../bridge";
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { useSessionListStore } from "../../sessions/model/session-list-store";
@@ -37,6 +37,8 @@ export function SessionSidebar({
 }: SessionSidebarProps) {
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const switchTo = useConversationStore((state) => state.switchTo);
+	const refreshHistory = useConversationStore((state) => state.refreshHistory);
+	const fork = useRef<typeof refreshHistory | null>(null);
 	/** While a search is running, the results replace the session list. */
 	const [searching, setSearching] = useState(false);
 
@@ -110,8 +112,20 @@ export function SessionSidebar({
 			) : sessionId ? (
 				<div className="flex min-h-0 flex-1 flex-col">
 					<BranchTreeView
+						key={sessionId}
 						sessionId={sessionId}
-						onChanged={() => void useSessionListStore.getState().load()}
+						onForked={() => {
+							// Forking writes a separate session. Its parent stays on the same leaf.
+							fork.current = refreshHistory;
+						}}
+						onChanged={() => {
+							void useSessionListStore.getState().load();
+							if (fork.current === refreshHistory) {
+								fork.current = null;
+								return;
+							}
+							return refreshHistory();
+						}}
 					/>
 				</div>
 			) : (

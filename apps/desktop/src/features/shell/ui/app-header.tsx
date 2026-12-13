@@ -61,7 +61,11 @@ export function AppHeader({
 	const live = phase === "streaming" || phase === "awaiting-input";
 
 	return (
-		<header className="workbench-toolbar" data-tauri-drag-region>
+		<header
+			className="workbench-toolbar"
+			data-busy={live || pendingCount > 0 ? "true" : undefined}
+			data-tauri-drag-region
+		>
 			<div className="workbench-heading">
 				{view !== "settings" && (
 					<IconButton
@@ -85,8 +89,13 @@ export function AppHeader({
 			</div>
 			<div className="workbench-tools">
 				{sessionId && (
-					<span className="workbench-status" role="status" data-live={live ? "true" : undefined}>
-						{STATUS[phase]}
+					<span
+						className="workbench-status"
+						title={STATUS[phase]}
+						role="status"
+						data-live={live ? "true" : undefined}
+					>
+						<span>{STATUS[phase]}</span>
 					</span>
 				)}
 				{model && view !== "settings" && (

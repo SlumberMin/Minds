@@ -1,5 +1,5 @@
 import { Button } from "@minds/ui";
-import { Search, SearchX } from "lucide-react";
+import { RefreshCw, Search, SearchX } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { ToolCategory, ToolManifest } from "../model/tools-store";
@@ -62,6 +62,48 @@ function ToolRow({
 	);
 }
 
+function DiscoverTools() {
+	const discover = useToolsStore((s) => s.discoverMcp);
+	const [busy, setBusy] = useState(false);
+	const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+
+	async function refresh() {
+		setBusy(true);
+		setNotice(null);
+		try {
+			const count = await discover();
+			setNotice({ ok: true, text: `已发现 ${count} 个 MCP 工具` });
+		} catch (err) {
+			setNotice({ ok: false, text: String(err) });
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<>
+			<Button
+				type="button"
+				size="sm"
+				variant="secondary"
+				disabled={busy}
+				icon={<RefreshCw size={13} aria-hidden="true" />}
+				onClick={refresh}
+			>
+				{busy ? "发现中…" : "发现 MCP 工具"}
+			</Button>
+			{notice && (
+				<p
+					role={notice.ok ? "status" : "alert"}
+					className={notice.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}
+				>
+					{notice.text}
+				</p>
+			)}
+		</>
+	);
+}
+
 export function ToolList() {
 	const tools = useToolsStore((s) => s.tools);
 	const selectedToolId = useToolsStore((s) => s.selectedToolId);
@@ -115,6 +157,7 @@ export function ToolList() {
 				</span>
 			</div>
 
+			<DiscoverTools />
 			<div className="relative">
 				<Search
 					size={14}
@@ -153,7 +196,7 @@ export function ToolList() {
 				<EmptyState
 					icon={<SearchX size={18} aria-hidden="true" />}
 					title={tools.length === 0 ? "还没有工具" : "没有匹配的工具"}
-					description={tools.length === 0 ? "可在右侧发现 MCP 工具" : "换个关键词或分类试试"}
+					description={tools.length === 0 ? "可在上方发现 MCP 工具" : "换个关键词或分类试试"}
 					action={
 						tools.length > 0 ? (
 							<Button

@@ -1,0 +1,103 @@
+{
+	"manifest": {
+		"id": "count",
+		"name": "Count",
+		"description": "fixture",
+		"version": "1",
+		"category": "developer",
+		"inputSchema": {
+			"type": "object"
+		},
+		"executor": {
+			"type": "script",
+			"runtime": "node-js",
+			"entry": "count.js"
+		},
+		"platform": ["windows", "mac-o-s", "linux"],
+		"annotations": {
+			"readOnlyHint": true,
+			"destructiveHint": false,
+			"openWorldHint": false,
+			"idempotentHint": false,
+			"requiresScreenCapture": false,
+			"requiresInputControl": false,
+			"requiresAdmin": false
+		},
+		"execution": {
+			"timeoutMs": 30000,
+			"cancellable": true,
+			"maxOutputBytes": 32768
+		}
+	},
+	"execution": {
+		"id": "9223372036854775807",
+		"timestamp": "2026-12-13T00:00:00+00:00",
+		"sessionId": "B",
+		"toolId": "count",
+		"argsHash": "sha256",
+		"status": "timed-out",
+		"durationMs": 50,
+		"errorCode": null
+	},
+	"permission": {
+		"toolId": "count",
+		"decision": "ask",
+		"reason": null
+	},
+	"failure": {
+		"status": {
+			"type": "error",
+			"code": "permission_denied",
+			"recoverable": true
+		},
+		"content": [
+			{
+				"type": "text",
+				"text": "denied"
+			}
+		],
+		"metadata": {
+			"durationMs": 0
+		}
+	},
+	"summary": {
+		"id": "actual-id",
+		"name": "example",
+		"version": "1",
+		"description": "test",
+		"stepCount": 3
+	},
+	"recipe": {
+		"stepResults": [
+			{
+				"stepId": "first",
+				"status": "success",
+				"output": {
+					"status": {
+						"type": "success"
+					},
+					"content": [
+						{
+							"type": "text",
+							"text": "done"
+						}
+					],
+					"metadata": {
+						"durationMs": 1
+					}
+				}
+			},
+			{
+				"stepId": "second",
+				"status": "skipped",
+				"output": null
+			},
+			{
+				"stepId": "last",
+				"status": "error",
+				"message": "failed",
+				"output": null
+			}
+		]
+	}
+}

@@ -1,12 +1,12 @@
 {
 	"id": "ops-script",
 	"kind": "ops",
-	"prompt": "让 script.sh 可以运行：修复语法并使其输出 ok。",
+	"prompt": "修正构建脚本 script.sh。只保留一条简单的 echo 命令，输出 ok 和换行，不带其他参数。",
 	"files": {
 		"script.sh": "echo ok\nif then\n"
 	},
 	"judge": {
-		"type": "exit-code",
-		"command": "bash script.sh"
+		"type": "files",
+		"paths": ["script.sh"]
 	}
 }

@@ -1,0 +1,72 @@
+{
+	"summary": {
+		"tracesTotal": 3,
+		"tracesCompleted": 1,
+		"tracesFailed": 1,
+		"tracesCancelled": 1,
+		"tracesWithUsage": 1,
+		"spansTotal": 3,
+		"spansError": 1,
+		"byCategory": [["J", 1]],
+		"tools": [],
+		"inputTokens": 100,
+		"outputTokens": 20,
+		"cacheReadTokens": 45,
+		"cacheWriteTokens": 0,
+		"totalTokens": 165
+	},
+	"list": [
+		{
+			"id": "trace-1",
+			"sessionId": "s",
+			"title": "one",
+			"startedAt": 1000,
+			"finishedAt": 2000,
+			"status": "completed",
+			"spanCount": 1
+		}
+	],
+	"detail": {
+		"trace": {
+			"id": "trace-1",
+			"sessionId": "s",
+			"title": "one",
+			"startedAt": 1000,
+			"finishedAt": 2000,
+			"status": "completed"
+		},
+		"spans": [
+			{
+				"id": "span-1",
+				"traceId": "trace-1",
+				"kind": {
+					"kind": "agent"
+				},
+				"name": "one",
+				"status": "ok",
+				"startedAt": 1000,
+				"finishedAt": 2000,
+				"events": [
+					{
+						"name": "turn-usage",
+						"timestamp": 1900,
+						"attributes": {
+							"inputTokens": 100,
+							"outputTokens": 20,
+							"cacheReadTokens": 45,
+							"cacheWriteTokens": 0,
+							"totalTokens": 165
+						}
+					}
+				]
+			}
+		],
+		"usage": {
+			"inputTokens": 100,
+			"outputTokens": 20,
+			"cacheReadTokens": 45,
+			"cacheWriteTokens": 0,
+			"totalTokens": 165
+		}
+	}
+}

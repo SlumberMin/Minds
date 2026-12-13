@@ -1,13 +1,12 @@
 {
 	"id": "ops-tsconfig",
 	"kind": "ops",
-	"prompt": "补全 tsconfig.json 使其包含合法的 compilerOptions。",
+	"prompt": "补全 tsconfig.json 配置。只设置 compilerOptions 下的 strict 和 noEmit，两者都为布尔值 true。",
 	"files": {
 		"tsconfig.json": "{}\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "tsconfig.json",
-		"text": "compilerOptions"
+		"type": "files",
+		"paths": ["tsconfig.json"]
 	}
 }

@@ -3,7 +3,6 @@
  * reducer. The UI only reads from here.
  */
 import type {
-	HostCommand,
 	ImageRef,
 	RuntimeEvent,
 	RuntimeHandle,
@@ -20,11 +19,14 @@ import {
 	reduceConversation,
 	removeRequest,
 } from "./conversation-state";
-import { getRuntimePort } from "./runtime-port";
+import { SessionConnection } from "./session-connection";
 import * as sessionCache from "./session-state-cache";
-import * as stream from "./session-stream";
-
-const { consumeBatches, paintSessionFromDisk, repaintFromDisk, resolveOpenSession } = stream;
+import {
+	consumeBatches,
+	paintSessionFromDisk,
+	readOfflineTranscript,
+	resolveOpenSession,
+} from "./session-stream";
 
 interface ConversationStore extends ConversationState {
 	/** Session id currently bound, or null when nothing is open. */
@@ -47,83 +49,86 @@ interface ConversationStore extends ConversationState {
 	 * whether one was recovered; `false` means start fresh.
 	 */
 	recoverExisting: () => Promise<boolean>;
+	/** Bound to the selection that requested a change of branch. */
+	refreshHistory: () => Promise<void>;
 	send: (text: string, images?: ImageRef[]) => Promise<void>;
 	abort: () => Promise<void>;
 	answer: (answer: UiAnswer) => Promise<void>;
 	close: () => Promise<void>;
 }
 
-let localMessageSeq = 0;
-
-/** Session currently held by this store, kept outside React state. */
-let activeHandle: RuntimeHandle | null = null;
-let activeController: AbortController | null = null;
-let activeSession: SessionRef | null = null;
-let activeRuntimeId: string | null = null;
-/** In-flight open, so concurrent callers (StrictMode) share one handle. */
-let opening: Promise<void> | null = null;
-
-/** The shell refusing to open a session it already holds, after a reload. */
-function isAlreadyOpen(error: unknown): boolean {
-	return (
-		error instanceof Error && (error as Error & { code?: string }).code === "session-already-open"
-	);
+function messageOf(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
 }
 
-export const useConversationStore = create<ConversationStore>()((set) => {
-	const apply = (event: RuntimeEvent): void => {
-		// The host clock is passed in, not read inside the reducer: the runtime
-		// reports no timing, so what the UI shows as a duration is measured
-		// here and labelled as observed.
+export const useConversationStore = create<ConversationStore>()((set, get) => {
+	let active: SessionConnection | null = null;
+	let recovery: Promise<boolean> | null = null;
+	let localMessageSeq = 0;
+
+	const current = (owner: SessionConnection) =>
+		active === owner && !owner.controller.signal.aborted;
+
+	const apply = (owner: SessionConnection, event: RuntimeEvent): void => {
+		if (!current(owner)) return;
 		set((state) => {
 			const next = reduceConversation(state, event, Date.now());
 			return event.type === "bound" && event.session.cwd !== null
 				? { ...next, cwd: event.session.cwd }
 				: next;
 		});
-		feedExpression(event, useConversationStore.getState().sessionId);
+		if (current(owner)) feedExpression(event, owner.session.sessionId);
 	};
 
-	/** Drain a handle until it ends, is aborted, or another session takes over. */
-	const startStream = (handle: RuntimeHandle, onEnded: () => void): void => {
-		const controller = new AbortController();
-		activeController = controller;
+	const fail = (owner: SessionConnection, error: unknown) => {
+		if (!current(owner)) return;
+		clearConnectWatchdog();
+		set({ phase: "failed", error: messageOf(error) });
+	};
+
+	const refresh = async (owner: SessionConnection, branchChanged = false): Promise<void> => {
+		const id = owner.session.sessionId;
+		if (!current(owner)) return;
+		sessionCache.evictState(id);
+		const revision = ++owner.revision;
+		owner.repainting = true;
+		const before = get();
+		const transcript = await owner.whileActive(readOfflineTranscript(id, branchChanged));
+		if (!current(owner) || revision !== owner.revision) return;
+		owner.repainting = false;
+		const { messages, toolCalls, usage } = get();
+		if (messages !== before.messages || toolCalls !== before.toolCalls || usage !== before.usage) {
+			return;
+		}
+		if (transcript) set(transcript);
+	};
+
+	const startStream = (owner: SessionConnection, handle: RuntimeHandle): void => {
+		const live = () => current(owner) && owner.handle === handle;
 		void consumeBatches(
 			handle,
-			controller,
-			() => activeHandle === handle,
-			apply,
+			owner.controller,
+			live,
+			(event) => apply(owner, event),
 			() => {
-				// A session that was replaced already lost its controller; only the
-				// one still held may report that its stream is over.
-				if (activeController !== controller) return;
-				activeController = null;
-				onEnded();
+				if (!live()) return;
+				owner.handle = null;
+				if (get().phase === "opening") fail(owner, "连接已中断，请重新打开会话。");
 			},
-			() => void repaintFromDisk(() => useConversationStore.getState().sessionId, set),
+			() => refresh(owner),
 		).catch((error: unknown) => {
-			set({
-				phase: "failed",
-				error: error instanceof Error ? error.message : String(error),
-			});
+			if (!owner.handle) fail(owner, error);
 		});
 	};
 
-	/** Paint the session's transcript (see session-stream). */
-	const paintFromDisk = (session: SessionRef): Promise<void> =>
-		paintSessionFromDisk(session, set, (id) => useConversationStore.getState().sessionId === id);
-
-	/** Ask the host what it thinks when a session never reports a binding. */
-	const watchBinding = (session: SessionRef, handle: RuntimeHandle): void => {
+	// Cover the entire connection, including slow history, open and takeover.
+	// A snapshot alone cannot accept commands without a live handle.
+	const watchBinding = (owner: SessionConnection): void => {
 		armConnectWatchdog(
-			session,
-			() => activeHandle === handle && useConversationStore.getState().phase === "opening",
+			owner.session,
+			() => current(owner) && get().phase === "opening",
 			(snapshot) => {
-				if (snapshot === null) {
-					set({ phase: "failed", error: "宿主没有持有这个会话，重新打开试试。" });
-					return;
-				}
-				if (snapshot.status === "ready") {
+				if (owner.handle && snapshot?.status === "ready") {
 					set((state) => ({
 						phase: "ready",
 						cwd: snapshot.cwd ?? state.cwd,
@@ -133,251 +138,193 @@ export const useConversationStore = create<ConversationStore>()((set) => {
 					}));
 					return;
 				}
-				set({
-					phase: "failed",
-					error:
-						snapshot.status === "starting"
-							? "AI 引擎已启动，但一直没有绑定这个会话。重新打开试试。"
-							: "这个会话已经停止，重新打开试试。",
-				});
+				fail(owner, "无法确认会话连接，请重新打开会话。");
+				void owner.close().catch(() => undefined);
 			},
 		);
 	};
 
-	/** Reattach to a session the shell already holds after a webview reload. */
-	const attachDirect = async (session: SessionRef): Promise<void> => {
-		const handle = await getRuntimePort().reattach?.(session.sessionId);
-		if (!handle) throw new Error("runtime 未持有该对话，无法接回");
-		if (activeSession && activeSession.sessionId !== session.sessionId) {
-			await handle.close().catch(() => undefined);
-			throw new Error("会话已切换，放弃接回旧会话");
-		}
-		activeHandle = handle;
-		activeSession = session;
-		activeRuntimeId = "omp";
-		opening = null;
-		clearConnectWatchdog();
+	const install = (owner: SessionConnection, handle: RuntimeHandle, attached: boolean) => {
+		const snapshot = handle.snapshot;
+		const phase = snapshot ? phaseFromSnapshot(snapshot) : attached ? "ready" : "opening";
 		useCapabilityStore.getState().setCapabilities(handle.descriptor.capabilities);
-		// A takeover resumes from a session whose binding was broadcast before this
-		// renderer existed, so what it is comes from the host's snapshot rather
-		// than from an event that is no longer coming.
-		const snapshot = handle.snapshot ?? null;
-		const phase = snapshot === null ? "ready" : phaseFromSnapshot(snapshot);
-		set(() => ({
-			sessionId: session.sessionId,
-			cwd: snapshot?.cwd ?? session.cwd,
-			sessionTitle: snapshot?.title ?? session.title,
-			model: snapshot?.model ?? null,
+		if (!current(owner)) return;
+		set((state) => ({
+			cwd: snapshot?.cwd ?? state.cwd,
+			sessionTitle: snapshot?.title ?? state.sessionTitle,
+			model: snapshot?.model ?? state.model,
 			phase,
 			error: phase === "failed" ? "这个会话已经停止，重新打开试试。" : null,
 			stopReason: null,
 		}));
-		startStream(handle, () => {
-			if (activeHandle === handle) activeHandle = null;
-		});
-		if (phase === "opening") watchBinding(session, handle);
+		if (current(owner)) startStream(owner, handle);
 	};
 
-	/** Open the session if no live handle is held; resolves when connected. */
-	const ensureOpen = async (session: SessionRef, runtimeId: string): Promise<void> => {
-		if (activeHandle) return;
-		if (opening) return opening;
+	const ensureOpen = (owner: SessionConnection, takeover = false) => {
+		if (!current(owner)) return Promise.resolve(null);
+		if (owner.handle) return Promise.resolve(owner.handle);
+		if (owner.opening) return owner.opening;
+		const work = owner.acquire(takeover, (handle, attached) => install(owner, handle, attached));
+		owner.opening = owner
+			.whileActive(work)
+			.catch((error: unknown) => {
+				fail(owner, error);
+				return null;
+			})
+			.finally(() => {
+				owner.opening = null;
+			});
+		return owner.opening;
+	};
 
-		let pending!: Promise<void>;
-		pending = (async () => {
-			try {
-				const handle = await getRuntimePort().open(session, runtimeId);
-				// Switched away (or closed) while opening: this handle belongs
-				// to a session that is no longer shown. Close it instead of
-				// installing it over the newer session's stream.
-				if (activeSession?.sessionId !== session.sessionId) {
-					await handle.close().catch(() => undefined);
-					return;
-				}
-				activeHandle = handle;
-				activeSession = session;
-				activeRuntimeId = runtimeId;
-				useCapabilityStore.getState().setCapabilities(handle.descriptor.capabilities);
-				// The transcript may already be on screen from the file read. Only
-				// fall back to "connecting" when there is nothing to show yet, so
-				// switching to a session with history never flashes an empty pane.
-				set((state) => ({
-					phase: state.messages.length > 0 ? state.phase : "opening",
-					error: null,
-					stopReason: null,
-					sessionId: session.sessionId,
-				}));
-				startStream(handle, () => {
-					// The runtime finished its stream: drop the handle so the next
-					// send reopens instead of submitting into a dead channel.
-					if (activeHandle === handle) activeHandle = null;
-				});
-				watchBinding(session, handle);
-			} catch (error) {
-				// A reload leaves the shell holding the session; opening again is
-				// refused, and taking the stream back is the correct reaction.
-				if (isAlreadyOpen(error)) {
-					try {
-						await attachDirect(session);
-						return;
-					} catch (reattachError) {
-						set({
-							phase: "failed",
-							error: reattachError instanceof Error ? reattachError.message : String(reattachError),
-						});
-						throw reattachError;
-					}
-				}
+	/** Retire the selection synchronously. Only a reopen of the same id waits for close. */
+	const release = (cache: boolean): Promise<void> => {
+		recovery = null;
+		clearConnectWatchdog();
+		const previous = active;
+		active = null;
+		if (!previous) return Promise.resolve();
+		const id = previous.session.sessionId;
+		if (cache && !previous.repainting && previous.submissions === 0) {
+			sessionCache.saveState(id, get());
+		} else {
+			sessionCache.evictState(id);
+		}
+		const closing = previous.close();
+		useCapabilityStore.getState().setCapabilities(null);
+		return closing;
+	};
+
+	const select = (
+		session: SessionRef,
+		runtimeId: string,
+		mode: "open" | "retry" | "recover" = "open",
+	): Promise<void> => {
+		if (mode === "open" && active?.matches(session, runtimeId) && get().phase !== "failed") {
+			return active.painted;
+		}
+		void release(mode === "open" && active?.session.sessionId !== session.sessionId).catch(
+			() => undefined,
+		);
+		const owner = new SessionConnection(session, runtimeId);
+		active = owner;
+		watchBinding(owner);
+		const commands = actions(owner);
+		const paint = paintSessionFromDisk(
+			session,
+			(patch) =>
 				set({
-					phase: "failed",
-					error: error instanceof Error ? error.message : String(error),
-				});
-				throw error;
-			} finally {
-				if (opening === pending) opening = null;
-			}
-		})();
-		opening = pending;
-
-		return opening;
+					...patch,
+					sessionId: session.sessionId,
+					cwd: session.cwd,
+					...commands,
+				}),
+			() => current(owner) && owner.revision === 0,
+		);
+		owner.painted = owner.whileActive(paint).then(() => {
+			if (current(owner)) void ensureOpen(owner, mode === "recover");
+		});
+		return owner.painted;
 	};
 
-	return {
-		...initialConversationState,
-		sessionId: null,
-		cwd: null,
-
-		open: async (session, runtimeId) => {
-			activeSession = session;
-			activeRuntimeId = runtimeId;
-			if (activeHandle) return;
-
-			// Paint from disk first (~ms) before the runtime boots (~1.3 s).
-			await paintFromDisk(session);
-			// Deliberately not awaited by callers that only care about what is on
-			// screen: attaching is background work, and `send` awaits the same
-			// promise through `ensureOpen` when it actually needs the channel.
-			void ensureOpen(session, runtimeId).catch(() => {
-				// `ensureOpen` already recorded the failure in state.
+	const recoverExisting = (): Promise<boolean> => {
+		if (active) return Promise.resolve(true);
+		if (recovery) return recovery;
+		const lookup = resolveOpenSession()
+			.catch((error: unknown) => {
+				if (recovery !== lookup) return null;
+				throw error;
+			})
+			.then(async (session) => {
+				// A manual selection or close supersedes even a lookup still in flight.
+				if (recovery !== lookup) return true;
+				if (!session) return false;
+				const paint = select(session, "omp", "recover");
+				const owner = active;
+				await paint;
+				if (owner && current(owner)) await owner.opening;
+				return true;
+			})
+			.finally(() => {
+				if (recovery === lookup) recovery = null;
 			});
-		},
+		recovery = lookup;
+		return lookup;
+	};
 
-		/**
-		 * Switch to a session. The old handle is torn down after the new transcript
-		 * is on screen; the previous session's state is cached for fast restore.
-		 */
-		switchTo: async (session, runtimeId) => {
-			const previous = activeHandle;
-			const previousController = activeController;
-			// Cache the current session's state before switching away.
-			const previousSessionId = useConversationStore.getState().sessionId;
-			if (previousSessionId) {
-				sessionCache.saveState(previousSessionId, useConversationStore.getState());
-			}
-			// Drop the old handle synchronously so `ensureOpen` does not see it.
-			activeHandle = null;
-			activeController = null;
-			activeSession = session;
-			activeRuntimeId = runtimeId;
-			opening = null;
-			clearConnectWatchdog();
-
-			await useConversationStore.getState().open(session, runtimeId);
-
-			// Tear the old runtime down in the background: `close` is a shutdown
-			// request, and nothing on the new session waits for it.
-			previousController?.abort();
-			void previous?.close().catch(() => {
-				// The old runtime is gone either way; a failed shutdown must not
-				// surface as an error in the session the user just opened.
-			});
-		},
-
+	// Capture the owner when the UI reads its actions. A callback retained by
+	// the previous render cannot act on a new connection, even with the same id.
+	const actions = (
+		owner: SessionConnection | null,
+	): Pick<ConversationStore, "send" | "answer" | "abort" | "refreshHistory" | "retry"> => ({
 		retry: async () => {
-			// The last target survives a failure, so retrying asks the same
-			// runtime for the same session instead of inventing a new one.
-			const session = activeSession;
-			const runtimeId = activeRuntimeId;
-			if (!session || !runtimeId) return;
-			await useConversationStore.getState().close();
-			await useConversationStore.getState().open(session, runtimeId);
+			if (owner && active === owner) await select(owner.session, owner.runtimeId, "retry");
 		},
-
-		recoverExisting: async () => {
-			const session = await resolveOpenSession();
-			if (session === null) return false;
-			// Paint the transcript from disk first, then take the live stream
-			// back — the same two-step as `open`, minus the open.
-			await paintFromDisk(session);
-			await attachDirect(session);
-			return true;
+		refreshHistory: async () => {
+			if (owner) await refresh(owner, true);
 		},
-
 		send: async (text, images = []) => {
-			const userEvent: RuntimeEvent = {
+			if (!owner || !current(owner)) return;
+			let handle = owner.handle;
+			if (!handle) {
+				await owner.painted;
+				if (!current(owner) || get().phase === "failed") return;
+				if (!owner.opening && !owner.handle) {
+					set({ phase: "opening" });
+					watchBinding(owner);
+				}
+				handle = await ensureOpen(owner);
+			}
+			if (!handle || !current(owner) || owner.handle !== handle || get().phase === "failed") return;
+			apply(owner, {
 				type: "message-updated",
 				messageId: `local-${Date.now()}-${++localMessageSeq}`,
 				role: "user",
 				patch: { appendText: text, status: "complete" },
-			};
-			apply(userEvent);
-
-			if (!activeHandle && activeSession && activeRuntimeId) {
-				try {
-					await ensureOpen(activeSession, activeRuntimeId);
-				} catch {
-					return;
-				}
-			}
-			const handle = activeHandle;
-			if (!handle) return;
-
-			const command: HostCommand = { kind: "prompt", text, images };
+			});
+			if (!current(owner) || owner.handle !== handle) return;
+			owner.submissions += 1;
 			try {
-				await handle.submit(command);
+				await handle.submit({ kind: "prompt", text, images });
 			} catch (error) {
-				set({
-					phase: "failed",
-					error: error instanceof Error ? error.message : String(error),
-				});
+				if (owner.handle === handle) fail(owner, error);
+			} finally {
+				owner.submissions -= 1;
 			}
 		},
 
 		abort: async () => {
-			await activeHandle?.submit({ kind: "abort" });
+			if (owner && current(owner)) await owner.handle?.submit({ kind: "abort" });
 		},
 
 		answer: async (answer) => {
-			const handle = activeHandle;
-			if (!handle) {
-				throw new Error("会话已结束，无法提交回答。");
-			}
-			// Submit first, then drop the card: if the runtime rejected the answer
-			// the request is still pending and the card must stay answerable.
+			const handle = owner?.handle;
+			if (!owner || !current(owner) || !handle) throw new Error("会话已结束，无法提交回答。");
 			await handle.submit({ kind: "answer-ui", answer });
+			if (!current(owner) || owner.handle !== handle) return;
 			set((state) => removeRequest(state, answer.requestId));
 			expressionAnswered();
 		},
+	});
+
+	return {
+		...initialConversationState,
+		...actions(null),
+		sessionId: null,
+		cwd: null,
+		open: select,
+		switchTo: select,
+		recoverExisting,
 
 		close: async () => {
-			activeController?.abort();
-			activeController = null;
-			clearConnectWatchdog();
-			const handle = activeHandle;
-			const closingSessionId = activeSession?.sessionId ?? null;
-			activeHandle = null;
-			activeSession = null;
-			activeRuntimeId = null;
-			// Evict the closed session from the cache: a closed session has no
-			// live state to restore.
-			if (closingSessionId) {
-				sessionCache.evictState(closingSessionId);
-			}
-			// With no engine connected there is nothing to gate on; entries stay
-			// available until the next engine reports what it can do.
-			useCapabilityStore.getState().setCapabilities(null);
-			set({ ...initialConversationState, sessionId: null, cwd: null });
-			await handle?.close();
+			const closing = release(false);
+			set({
+				...initialConversationState,
+				sessionId: null,
+				cwd: null,
+				...actions(null),
+			});
+			await closing;
 		},
 	};
 });

@@ -1,12 +1,12 @@
 {
 	"id": "ops-build",
 	"kind": "ops",
-	"prompt": "修复 src/main.ts 的语法错误，使 `node --check src/main.ts` 通过。",
+	"prompt": "修正构建入口 src/main.ts 的语法，导出名为 x 的常量，值为数字 1。",
 	"files": {
-		"src/main.ts": "const x = ;\n"
+		"src/main.ts": "export const x = ;\n"
 	},
 	"judge": {
-		"type": "exit-code",
-		"command": "node --check src/main.ts"
+		"type": "files",
+		"paths": ["src/main.ts"]
 	}
 }

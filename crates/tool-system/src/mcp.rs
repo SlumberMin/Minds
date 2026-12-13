@@ -5,8 +5,7 @@
 //! allowing unified tool management across native, script, and MCP tools.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
@@ -58,6 +57,7 @@ pub(crate) fn apply_filtered_env(command: &mut Command) {
 pub struct McpToolDefinition {
     pub name: String,
     pub description: Option<String>,
+    #[serde(rename = "inputSchema", alias = "input_schema")]
     pub input_schema: Option<Value>,
 }
 
@@ -120,246 +120,8 @@ impl McpClient for MockMcpClient {
     }
 }
 
-/// MCP server client over stdio JSON-RPC 2.0.
-///
-/// Spawns a child process and communicates via line-delimited JSON-RPC on
-/// stdin/stdout. This is the standard MCP transport for local servers.
-pub struct StdioMcpClient {
-    name: String,
-    stdin: Mutex<std::process::ChildStdin>,
-    /// Response lines from the dedicated reader thread. Requests are
-    /// serialized by `call_lock`, so lines arrive in response order.
-    lines: Mutex<std::sync::mpsc::Receiver<String>>,
-    call_lock: Mutex<()>,
-    /// Job Object keeps the child's whole process tree in one kill group.
-    _job: minds_process_job::ProcessJob,
-    /// Drain threads: stdout reader + stderr sink. Kept so they are joined
-    /// (not detached) when the client drops and the pipes close.
-    _reader: std::thread::JoinHandle<()>,
-    _stderr_drain: std::thread::JoinHandle<()>,
-    /// The child itself, kept for its Job Object lifetime; stdin/stdout were
-    /// moved out at spawn.
-    _child: Child,
-}
-
-/// How long a single MCP request may wait for its response.
-const MCP_RESPONSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-
-impl StdioMcpClient {
-    /// Spawn an MCP server process and initialize the connection.
-    ///
-    /// The `command` is the server binary (e.g. "node", "python"), and `args`
-    /// are its arguments (e.g. ["server.js"]). The child process is expected
-    /// to speak JSON-RPC 2.0 over newline-delimited JSON on stdin/stdout.
-    pub fn spawn(name: &str, command: &str, args: &[&str]) -> Result<Self, ToolError> {
-        let mut process = Command::new(command);
-        process
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        apply_filtered_env(&mut process);
-        let child = process
-            .spawn()
-            .map_err(|e| ToolError::Executor(format!("failed to spawn MCP server {name}: {e}")))?;
-
-        let job = minds_process_job::ProcessJob::new()
-            .map_err(|e| ToolError::Executor(format!("failed to create job for {name}: {e}")))?;
-        job.assign(&child)
-            .map_err(|e| ToolError::Executor(format!("failed to assign {name} to job: {e}")))?;
-
-        // Dedicated reader thread owns stdout for the client's whole life:
-        // buffering survives across calls (a per-call BufReader would drop
-        // bytes it had already read past the first line), and recv_timeout
-        // bounds every read so a silent server cannot deadlock its callers.
-        let mut child = child;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| ToolError::Executor("stdin not available".into()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| ToolError::Executor("stdout not available".into()))?;
-        let (line_tx, line_rx) = std::sync::mpsc::channel::<String>();
-        let reader = std::thread::spawn(move || {
-            let mut buffered = BufReader::new(stdout);
-            let mut line = String::new();
-            loop {
-                line.clear();
-                match buffered.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if line_tx.send(line.clone()).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        });
-        // stderr is drained and discarded: an unread pipe fills at 64 KiB
-        // and then blocks the server mid-response.
-        let mut stderr_pipe = child.stderr.take();
-        let stderr_drain = std::thread::spawn(move || {
-            if let Some(mut pipe) = stderr_pipe.take() {
-                let mut sink = [0u8; 4096];
-                loop {
-                    match pipe.read(&mut sink) {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => {}
-                    }
-                }
-            }
-        });
-
-        let mut client = Self {
-            name: name.to_string(),
-            stdin: Mutex::new(stdin),
-            lines: Mutex::new(line_rx),
-            call_lock: Mutex::new(()),
-            _job: job,
-            _reader: reader,
-            _stderr_drain: stderr_drain,
-            _child: child,
-        };
-
-        client.initialize()?;
-        Ok(client)
-    }
-
-    fn initialize(&mut self) -> Result<(), ToolError> {
-        let result = self.call_raw(
-            "initialize",
-            json!({
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": { "name": "minds", "version": "0.1.0" }
-            }),
-        )?;
-        if result.get("error").is_some() {
-            return Err(ToolError::Executor(format!(
-                "MCP server {} initialize failed: {}",
-                self.name, result["error"]
-            )));
-        }
-        // Send initialized notification (no response expected)
-        self.send_notification("notifications/initialized", json!({}))?;
-        Ok(())
-    }
-
-    fn send_notification(&self, method: &str, params: Value) -> Result<(), ToolError> {
-        let msg = json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        });
-        let mut stdin = self
-            .stdin
-            .lock()
-            .map_err(|e| ToolError::Executor(format!("{e}")))?;
-        let line = serde_json::to_string(&msg)
-            .map_err(|e| ToolError::Executor(format!("serialize: {e}")))?;
-        writeln!(stdin, "{line}").map_err(|e| ToolError::Executor(format!("write: {e}")))?;
-        stdin
-            .flush()
-            .map_err(|e| ToolError::Executor(format!("flush: {e}")))?;
-        Ok(())
-    }
-
-    fn call_raw(&self, method: &str, params: Value) -> Result<Value, ToolError> {
-        let msg = json!({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": method,
-            "params": params,
-        });
-
-        // Serialize request/response pairs: the reader thread delivers
-        // lines in order, and this lock keeps one call in flight at a time.
-        let _call_guard = self
-            .call_lock
-            .lock()
-            .map_err(|e| ToolError::Executor(format!("{e}")))?;
-        {
-            let mut stdin = self
-                .stdin
-                .lock()
-                .map_err(|e| ToolError::Executor(format!("{e}")))?;
-            let line = serde_json::to_string(&msg)
-                .map_err(|e| ToolError::Executor(format!("serialize: {e}")))?;
-            writeln!(stdin, "{line}").map_err(|e| ToolError::Executor(format!("write: {e}")))?;
-            stdin
-                .flush()
-                .map_err(|e| ToolError::Executor(format!("flush: {e}")))?;
-        }
-
-        let lines = self
-            .lines
-            .lock()
-            .map_err(|e| ToolError::Executor(format!("{e}")))?;
-        let deadline = std::time::Instant::now() + MCP_RESPONSE_TIMEOUT;
-        loop {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            if remaining.is_zero() {
-                return Err(ToolError::Executor(format!(
-                    "MCP server {} timed out waiting for {method}",
-                    self.name
-                )));
-            }
-            let response_line = lines.recv_timeout(remaining).map_err(|e| {
-                ToolError::Executor(format!("read from MCP server {}: {e}", self.name))
-            })?;
-            let value: Value = serde_json::from_str(&response_line)
-                .map_err(|e| ToolError::Executor(format!("parse response: {e}")))?;
-            // Skip notifications and stray frames; the response carries id 1.
-            if value.get("id").and_then(Value::as_i64) == Some(1) || !value.get("method").is_some()
-            {
-                return Ok(value);
-            }
-        }
-    }
-}
-
-impl McpClient for StdioMcpClient {
-    fn list_tools(&self) -> Result<Vec<McpToolDefinition>, ToolError> {
-        let response = self.call_raw("tools/list", json!({}))?;
-        let tools = response
-            .get("result")
-            .and_then(|r| r.get("tools"))
-            .and_then(|t| t.as_array())
-            .ok_or_else(|| ToolError::Executor("invalid tools list response".into()))?;
-
-        tools
-            .iter()
-            .map(|t| {
-                Ok(McpToolDefinition {
-                    name: t
-                        .get("name")
-                        .and_then(|n| n.as_str())
-                        .ok_or_else(|| ToolError::Executor("tool missing name".into()))?
-                        .to_string(),
-                    description: t
-                        .get("description")
-                        .and_then(|d| d.as_str())
-                        .map(String::from),
-                    input_schema: t.get("inputSchema").cloned(),
-                })
-            })
-            .collect()
-    }
-
-    fn call_tool(&self, name: &str, args: Value) -> Result<Value, ToolError> {
-        let response = self.call_raw("tools/call", json!({ "name": name, "arguments": args }))?;
-        response
-            .get("result")
-            .cloned()
-            .ok_or_else(|| ToolError::Executor(format!("tool call failed: {response}")))
-    }
-
-    fn server_name(&self) -> &str {
-        &self.name
-    }
-}
+mod stdio;
+pub use stdio::StdioMcpClient;
 
 /// MCP executor that routes tool calls to MCP servers.
 pub struct McpExecutor {
@@ -383,33 +145,50 @@ impl McpExecutor {
     pub fn discover_tools(&self) -> Result<Vec<ToolManifest>, ToolError> {
         let mut tools = Vec::new();
 
-        for (server_name, client) in &self.clients {
-            let mcp_tools = client.list_tools()?;
-            for mcp_tool in mcp_tools {
-                let manifest = ToolManifest {
-                    id: format!("mcp_{}_{}", server_name, mcp_tool.name),
-                    name: mcp_tool.name.clone(),
-                    description: mcp_tool
-                        .description
-                        .unwrap_or_else(|| format!("MCP tool: {}", mcp_tool.name)),
-                    version: "0.1.0".into(),
-                    category: ToolCategory::Developer,
-                    pack_id: Some(format!("mcp:{server_name}")),
-                    input_schema: mcp_tool
-                        .input_schema
-                        .unwrap_or_else(|| json!({"type": "object"})),
-                    output_schema: None,
-                    executor: ExecutorRef::Mcp {
-                        server: server_name.clone(),
-                        tool: mcp_tool.name,
-                    },
-                    platform: vec![], // All platforms (MCP is cross-platform)
-                    dependencies: vec![],
-                    annotations: ToolAnnotations::default(),
-                    execution: ExecutionPolicy::default(),
-                };
-                tools.push(manifest);
-            }
+        for client in self.clients.values() {
+            tools.extend(Self::manifests(client.as_ref())?);
+        }
+        Ok(tools)
+    }
+
+    /// List once, before publishing a live client. Failed servers are not retained.
+    pub fn discover_client(
+        &mut self,
+        client: Arc<dyn McpClient>,
+    ) -> Result<Vec<ToolManifest>, ToolError> {
+        let tools = Self::manifests(client.as_ref())?;
+        self.register_client(client);
+        Ok(tools)
+    }
+
+    fn manifests(client: &dyn McpClient) -> Result<Vec<ToolManifest>, ToolError> {
+        let server_name = client.server_name();
+        let mut tools = Vec::new();
+        let mcp_tools = client.list_tools()?;
+        for mcp_tool in mcp_tools {
+            let manifest = ToolManifest {
+                id: format!("mcp_{}_{}", server_name, mcp_tool.name),
+                name: mcp_tool.name.clone(),
+                description: mcp_tool
+                    .description
+                    .unwrap_or_else(|| format!("MCP tool: {}", mcp_tool.name)),
+                version: "0.1.0".into(),
+                category: ToolCategory::Developer,
+                pack_id: Some(format!("mcp:{server_name}")),
+                input_schema: mcp_tool
+                    .input_schema
+                    .unwrap_or_else(|| json!({"type": "object"})),
+                output_schema: None,
+                executor: ExecutorRef::Mcp {
+                    server: server_name.to_owned(),
+                    tool: mcp_tool.name,
+                },
+                platform: vec![], // All platforms (MCP is cross-platform)
+                dependencies: vec![],
+                annotations: ToolAnnotations::default(),
+                execution: ExecutionPolicy::default(),
+            };
+            tools.push(manifest);
         }
 
         Ok(tools)
@@ -441,7 +220,13 @@ impl ToolExecutor for McpExecutor {
 
                 let result = client.call_tool(tool_name, args)?;
 
-                // Convert MCP result to ToolResult
+                if result.get("isError") == Some(&Value::Bool(true)) {
+                    let message = result["content"]
+                        .as_array()
+                        .and_then(|items| items.iter().find_map(|item| item["text"].as_str()))
+                        .unwrap_or("MCP tool reported an error");
+                    return Ok(ToolResult::error("mcp_error", message, 0));
+                }
                 Ok(ToolResult::json(result, 0))
             }
             _ => Err(ToolError::Executor(format!(

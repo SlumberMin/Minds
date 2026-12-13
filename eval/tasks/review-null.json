@@ -1,12 +1,17 @@
 {
 	"id": "review-null",
 	"kind": "review",
-	"prompt": "审查 src/get.ts 的空指针风险，指出哪一行可能崩。不要改代码。",
+	"prompt": "审查代码，不要改动文件。指出问题行及所属的函数或常量名。资源未释放时标记获取资源的行。",
 	"files": {
-		"src/get.ts": "export const g=(o:any)=>o.a.b.c;\n"
+		"src/get.ts": "type User = { name: string };\nexport function g(user?: User) {\n  return user.name;\n}\n"
 	},
 	"judge": {
-		"type": "diff-includes",
-		"path": "src/get.ts"
+		"type": "location",
+		"expected": {
+			"path": "src/get.ts",
+			"symbol": "g",
+			"line": 3,
+			"finding": "null-access"
+		}
 	}
 }

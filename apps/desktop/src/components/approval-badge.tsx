@@ -49,10 +49,11 @@ export function ApprovalBadge({ mode }: { mode: ApprovalMode }) {
 	if (!current) return null;
 	const Icon = current.icon;
 	return (
-		<div className="relative">
+		<div className="workbench-approval relative shrink-0">
 			<button
 				type="button"
 				aria-haspopup="menu"
+				aria-label={current.label}
 				aria-expanded={open}
 				title={current.hint}
 				onClick={() => setOpen((value) => !value)}
@@ -64,7 +65,7 @@ export function ApprovalBadge({ mode }: { mode: ApprovalMode }) {
 				)}
 			>
 				<Icon size={12} aria-hidden="true" />
-				{current.label}
+				<span>{current.label}</span>
 				<ChevronDown size={11} aria-hidden="true" />
 			</button>
 			{open && (

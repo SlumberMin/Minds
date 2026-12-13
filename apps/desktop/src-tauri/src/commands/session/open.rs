@@ -41,7 +41,8 @@ pub fn launch_mode(mode: minds_runtime::approval::PolicyMode) -> minds_runtime_o
 /// Shared by `open_session` and the warm-up path so there is exactly one place
 /// that assembles a launch — a second copy is how the warm process and the cold
 /// one drift apart.
-pub fn omp_factory(
+fn omp_factory(
+    profile: crate::policy_inject::LaunchProfile,
     session_id: Option<String>,
     cwd: Option<String>,
     mode: minds_runtime_omp::ApprovalMode,
@@ -66,18 +67,14 @@ pub fn omp_factory(
             replay_history: false,
             switch_to: switch_to.clone(),
             tool_gateway: Some(gateway.clone()),
-            append_system_prompt: Some({
-                let mut prompt = crate::policy_inject::stable_prefix();
-                let layer = crate::capability_inject::policy_layer();
-                if !layer.is_empty() {
-                    prompt.push_str("\n\n");
-                    prompt.push_str(&layer);
-                }
-                prompt
-            }),
+            append_system_prompt: Some(profile.prefix.clone()),
         };
-        let adapter = minds_runtime_omp::OmpAdapter::start(launch, info.version.map(|v| v.raw))
-            .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
+        let adapter = minds_runtime_omp::OmpAdapter::start_with_template(
+            launch,
+            info.version.map(|v| v.raw),
+            profile.template.clone(),
+        )
+        .map_err(|error| crate::session::SessionError::Runtime(error.to_string()))?;
         Ok(Box::new(adapter) as Box<dyn minds_runtime::RuntimeAdapter>)
     })
 }
@@ -88,6 +85,7 @@ pub fn omp_factory(
 /// warm adapter launched under a different policy is left alone and the session
 /// takes the cold path instead, so the user never gets a mode they did not pick.
 pub struct WarmOmp {
+    profile: crate::policy_inject::LaunchProfile,
     runtime: crate::warm_runtime::SharedWarmRuntime,
     mode: minds_runtime_omp::ApprovalMode,
 }
@@ -98,14 +96,22 @@ pub struct WarmOmp {
 /// `switch_session` when the user opens something, which costs 0.25 s against
 /// ~1.1 s for a cold start. Failure is silent: the fallback is the cold path.
 pub fn warm_omp(
+    app: &AppHandle,
     mode: minds_runtime_omp::ApprovalMode,
     gateway: minds_tool_system::SharedGateway,
 ) -> WarmOmp {
+    let profile = crate::policy_inject::LaunchProfile::load(app);
     WarmOmp {
         runtime: std::sync::Arc::new(crate::warm_runtime::WarmRuntime::start(omp_factory(
-            None, None, mode, None, gateway,
+            profile.clone(),
+            None,
+            None,
+            mode,
+            None,
+            gateway,
         ))),
         mode,
+        profile,
     }
 }
 
@@ -185,13 +191,18 @@ pub fn open_session(
         .map(|dir| dir.join("traces.db"))
         .unwrap_or_else(|_| std::path::PathBuf::from("traces.db"));
     let trace_observer = TraceObserver::new(session_id.clone(), trace_db_path);
-    let (_policy, evidence_observer) = crate::policy_inject::attach(
-        &app,
-        &session_id,
+    let profile = crate::policy_inject::LaunchProfile::load(&app);
+    let session_policy = crate::policy_inject::SessionPolicy::new(profile.resolver.clone());
+    let evidence_observer = crate::evidence_observer::EvidenceObserver::new(
         cwd.as_deref()
             .map(std::path::Path::new)
             .map(std::path::PathBuf::from),
     );
+    let registry = app
+        .state::<crate::policy_registry::PolicyRegistry>()
+        .inner()
+        .clone();
+    let entry = (session_policy.clone(), evidence_observer.clone());
     let sink: BatchSink = std::sync::Arc::new(move |mut batch: EventBatch| {
         // The Bound event reports the cwd the runtime actually runs in; it is
         // not rewritten to the requested one (warm reuse now requires the
@@ -200,6 +211,7 @@ pub fn open_session(
         for event in &batch.events {
             recorder.record(&batch_session_id, event);
             trace_observer.observe(event);
+            session_policy.observe(event);
             if let Some(notice) = evidence_observer.observe(event) {
                 notices.push(RuntimeEvent::Notice { notice });
             }
@@ -227,6 +239,7 @@ pub fn open_session(
             })
         }
         RuntimeChoice::Omp => omp_factory(
+            profile.clone(),
             Some(session_id.clone()),
             cwd.clone(),
             mode,
@@ -261,6 +274,7 @@ pub fn open_session(
             && cwd.is_none()
             && session_exists(&session_id)
             && warm.mode == mode
+            && warm.profile.matches(&profile)
         {
             warm.runtime.take().ok()
         } else {
@@ -299,14 +313,25 @@ pub fn open_session(
                 }
                 _ => {}
             }
-            let _ = adapter.submit(minds_runtime::domain::HostCommand::SwitchSession {
-                session_id: session_id.clone(),
-            });
+            adapter
+                .submit(minds_runtime::domain::HostCommand::SwitchSession {
+                    session_id: session_id.clone(),
+                })
+                .map_err(|e| RpcError::from(e.to_string()))?;
         }
         crate::logging::info("session", "using the pre-started runtime");
     }
-    match sessions.open_with(session_id, factory, warm, sink, PumpConfig::default()) {
-        Ok(descriptor) => Ok(descriptor),
+    match sessions.open_with(
+        session_id.clone(),
+        factory,
+        warm,
+        sink,
+        PumpConfig::default(),
+    ) {
+        Ok(descriptor) => {
+            registry.insert(&session_id, entry.0, entry.1);
+            Ok(descriptor)
+        }
         Err(error) => {
             crate::logging::error("session", &format!("open failed: {error}"));
             Err(RpcError::from(error))
@@ -345,51 +370,4 @@ fn session_exists(session_id: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `list_runtimes` must offer a real OMP first when one is installed, so the
-    /// renderer opens it rather than the demo script. The synthetic runtime is
-    /// always present as the fallback.
-    #[test]
-    fn list_runtimes_reports_omp_first_when_installed() {
-        let runtimes = tauri::async_runtime::block_on(list_runtimes());
-        assert!(!runtimes.is_empty(), "at least the synthetic runtime");
-        assert!(
-            runtimes
-                .iter()
-                .any(|runtime| runtime.id == "synthetic:demo"),
-            "the synthetic runtime must always be available"
-        );
-
-        let installed = minds_runtime::locate().is_some();
-        if installed {
-            assert_eq!(
-                runtimes[0].id, "omp",
-                "an installed OMP must come first so the renderer prefers it"
-            );
-            assert!(runtimes[0].capabilities.approvals);
-        } else {
-            assert!(runtimes.iter().all(|runtime| runtime.id != "omp"));
-        }
-    }
-
-    #[test]
-    fn only_yolo_stops_asking_the_runtime() {
-        use minds_runtime::approval::PolicyMode;
-        // Read-only has no runtime equivalent, so it asks for everything and the
-        // host refuses the writes itself.
-        assert_eq!(
-            launch_mode(PolicyMode::ReadOnly),
-            minds_runtime_omp::ApprovalMode::AlwaysAsk
-        );
-        assert_eq!(
-            launch_mode(PolicyMode::AskBeforeWrite),
-            minds_runtime_omp::ApprovalMode::AlwaysAsk
-        );
-        assert_eq!(
-            launch_mode(PolicyMode::Yolo),
-            minds_runtime_omp::ApprovalMode::Yolo
-        );
-    }
-}
+mod tests;

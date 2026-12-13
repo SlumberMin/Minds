@@ -1,18 +1,12 @@
 import { Button } from "@minds/ui";
-import {
-	Braces,
-	Cpu,
-	Info,
-	MousePointerClick,
-	Play,
-	RefreshCw,
-	ShieldCheck,
-	Timer,
-} from "lucide-react";
+import { Braces, Cpu, Info, MousePointerClick, Play, ShieldCheck, Timer } from "lucide-react";
 import { useState } from "react";
 
+import { useConversationStore } from "../../conversation/model/conversation-store";
+import { toolInputs } from "../api/tools-api";
 import { useToolsStore } from "../model/tools-store";
 
+import { STATUS_META } from "./execution-history";
 import { Badge, EmptyState, formatMs, KeyValue, Page, PageHeader, Section } from "./kit";
 import { CATEGORY_LABELS } from "./tool-list";
 
@@ -64,17 +58,16 @@ function PermissionControl({
 
 export function ToolDetail() {
 	const selectedToolId = useToolsStore((s) => s.selectedToolId);
-	const getToolById = useToolsStore((s) => s.getToolById);
+	const tool = useToolsStore((s) => s.tools.find((item) => item.id === selectedToolId));
+	const sessionId = useConversationStore((s) => s.sessionId);
 	const execute = useToolsStore((s) => s.execute);
 	const isExecuting = useToolsStore((s) => s.isExecuting);
 	const lastResult = useToolsStore((s) => s.lastResult);
 	const error = useToolsStore((s) => s.error);
 	const setToolPermission = useToolsStore((s) => s.setToolPermission);
 	const permissions = useToolsStore((s) => s.permissions);
-	const discoverMcp = useToolsStore((s) => s.discoverMcp);
 
 	const [argsText, setArgsText] = useState("{}");
-	const [discovering, setDiscovering] = useState(false);
 
 	if (!selectedToolId) {
 		return (
@@ -82,27 +75,10 @@ export function ToolDetail() {
 				icon={<MousePointerClick size={18} aria-hidden="true" />}
 				title="选择一个工具"
 				description="从左侧列表选择工具查看详情、调整权限并试运行。"
-				action={
-					<Button
-						type="button"
-						size="sm"
-						variant="secondary"
-						disabled={discovering}
-						icon={<RefreshCw size={13} aria-hidden="true" />}
-						onClick={async () => {
-							setDiscovering(true);
-							await discoverMcp();
-							setDiscovering(false);
-						}}
-					>
-						{discovering ? "发现中…" : "发现 MCP 工具"}
-					</Button>
-				}
 			/>
 		);
 	}
 
-	const tool = getToolById(selectedToolId);
 	if (!tool) {
 		return (
 			<EmptyState
@@ -117,12 +93,8 @@ export function ToolDetail() {
 
 	const handleExecute = async () => {
 		try {
-			const parsed: unknown = JSON.parse(argsText);
-			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-				throw new Error("参数必须是 JSON 对象");
-			}
-			const args = parsed as Record<string, unknown>;
-			await execute(tool.id, args);
+			const args = toolInputs(JSON.parse(argsText));
+			await execute(tool.id, args, sessionId);
 		} catch (err) {
 			// JSON parse error — the error state won't catch this, show inline
 			useToolsStore.getState().setError(`参数格式错误：${String(err)}`);
@@ -130,7 +102,12 @@ export function ToolDetail() {
 	};
 
 	const a = tool.annotations;
-	const ok = lastResult?.status === "success";
+	const outcome = lastResult?.status;
+	const status =
+		outcome &&
+		STATUS_META[
+			outcome.type === "error" && outcome.code === "permission_denied" ? "denied" : outcome.type
+		];
 
 	return (
 		<Page>
@@ -191,7 +168,7 @@ export function ToolDetail() {
 					icon={<Play size={13} aria-hidden="true" />}
 					actions={
 						<div className="flex items-center gap-2">
-							<Badge tone={ok ? "primary" : "danger"}>{ok ? "成功" : lastResult.status}</Badge>
+							{status && <Badge tone={status.tone}>{status.label}</Badge>}
 							<span className="text-2xs tabular-nums text-muted-foreground">
 								{formatMs(lastResult.metadata.durationMs)}
 							</span>
@@ -215,7 +192,11 @@ export function ToolDetail() {
 			>
 				<PermissionControl
 					value={currentPerm?.decision}
-					onChange={(d) => void setToolPermission(tool.id, d)}
+					onChange={(d) =>
+						void setToolPermission(tool.id, d).catch((err: unknown) =>
+							useToolsStore.getState().setError(String(err)),
+						)
+					}
 				/>
 			</Section>
 
@@ -226,7 +207,11 @@ export function ToolDetail() {
 							{ label: "ID", value: <span className="font-mono">{tool.id}</span> },
 							{ label: "版本", value: <span className="tabular-nums">{tool.version}</span> },
 							{ label: "工具包", value: tool.packId ?? "内置" },
-							{ label: "平台", value: tool.platform.join(", ") || "全平台" },
+							{
+								label: "平台",
+								value:
+									tool.platform.map((p) => (p === "mac-o-s" ? "macOS" : p)).join(", ") || "全平台",
+							},
 						]}
 					/>
 				</Section>
@@ -234,7 +219,7 @@ export function ToolDetail() {
 					<KeyValue
 						items={[
 							{ label: "类型", value: tool.executor.type },
-							...(tool.executor.function
+							...(tool.executor.type === "native"
 								? [
 										{
 											label: "函数",
@@ -242,7 +227,9 @@ export function ToolDetail() {
 										},
 									]
 								: []),
-							...(tool.executor.server ? [{ label: "服务器", value: tool.executor.server }] : []),
+							...(tool.executor.type === "mcp"
+								? [{ label: "服务器", value: tool.executor.server }]
+								: []),
 						]}
 					/>
 				</Section>

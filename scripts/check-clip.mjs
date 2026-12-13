@@ -29,6 +29,7 @@ const MAX_FONT_SIZES = 4;
 /** Stylesheets that define the glass tiers and the raised-control language. */
 const MATERIAL_FILES = new Set([
 	"packages/ui/src/styles/glass.css",
+	"packages/ui/src/styles/motion-controls.css",
 	"packages/ui/src/styles/motion.css",
 	"apps/desktop/src/features/glass/ui/glass-overlay.css",
 ]);

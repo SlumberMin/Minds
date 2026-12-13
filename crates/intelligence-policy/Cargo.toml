@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+minds-runtime = { path = "../runtime" }
+minds-context-compiler = { path = "../context-compiler" }
 serde = { workspace = true }
 thiserror = "2"
 toml = "0.9"

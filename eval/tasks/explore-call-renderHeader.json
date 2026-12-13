@@ -1,14 +1,18 @@
 {
 	"id": "explore-call-renderHeader",
 	"kind": "explore",
-	"prompt": "哪些文件调用了 renderHeader？列出调用点。",
+	"prompt": "查找 renderHeader 的实际调用点，忽略导入和定义。只读。",
 	"files": {
-		"src/ui.ts": "export function renderHeader() { return 1; }\n",
-		"src/main.ts": "import { renderHeader } from \"./config\";\nrenderHeader();\n"
+		"src/ui.ts": "// ui\n\nexport function renderHeader(title: string) {\n  return title.toUpperCase();\n}\n",
+		"src/main.ts": "import { renderHeader } from \"./ui\";\n\nexport const run = () =>\n  renderHeader('{}');\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "src/main.ts",
-		"text": "renderHeader"
+		"type": "location",
+		"expected": {
+			"path": "src/main.ts",
+			"symbol": "renderHeader",
+			"line": 4,
+			"finding": "call"
+		}
 	}
 }

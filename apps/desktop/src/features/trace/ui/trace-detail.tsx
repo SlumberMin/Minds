@@ -4,7 +4,7 @@
  */
 
 import { GanttChart } from "lucide-react";
-import type { SpanData, SpanKind } from "../../../bridge/trace";
+import type { SpanData, SpanKind, TurnUsage } from "../../../bridge/trace";
 import { useTraceStore } from "../model/trace-store";
 import { SpanDetailPanel } from "./span-detail-panel";
 import "./waterfall.css";
@@ -135,8 +135,45 @@ function WaterfallRow({
 	);
 }
 
+export function TurnUsageLine({ usage }: { usage: TurnUsage | null }) {
+	const show = (n: number | null) => (n === null ? "未知" : n.toLocaleString());
+	return (
+		<p className="trace-detail__usage">
+			{usage === null ? (
+				"本轮用量未知"
+			) : (
+				<>
+					本轮用量 {show(usage.totalTokens)} Token · 输入 {show(usage.inputTokens)} · 输出{" "}
+					{show(usage.outputTokens)} · 缓存读取 {show(usage.cacheReadTokens)} · 缓存写入{" "}
+					{show(usage.cacheWriteTokens)}
+				</>
+			)}
+		</p>
+	);
+}
+
 export function TraceDetail() {
-	const { selectedTrace, selectedSpanId, selectSpan } = useTraceStore();
+	const { selectedTrace, selectedSpanId, selectSpan, selectedTraceId, selectTrace, detailError } =
+		useTraceStore();
+
+	if (selectedTraceId && !selectedTrace) {
+		return detailError ? (
+			<div className="trace-detail__empty" role="alert">
+				<span>读取追踪详情失败，{detailError}</span>
+				<button
+					type="button"
+					className="trace-retry"
+					onClick={() => void selectTrace(selectedTraceId)}
+				>
+					重试
+				</button>
+			</div>
+		) : (
+			<div className="trace-detail__empty" role="status" aria-busy="true">
+				正在读取追踪详情…
+			</div>
+		);
+	}
 
 	if (selectedTrace === null) {
 		return (
@@ -151,7 +188,9 @@ export function TraceDetail() {
 	}
 
 	const { trace, spans } = selectedTrace;
-	const traceEnd = trace.finishedAt ?? Math.max(...spans.map((s) => s.finishedAt ?? s.startedAt));
+	const traceEnd =
+		trace.finishedAt ??
+		spans.reduce((end, span) => Math.max(end, span.finishedAt ?? span.startedAt), trace.startedAt);
 	const layouts = computeLayout(spans, trace.startedAt, traceEnd);
 	const selectedSpan = selectedSpanId ? spans.find((s) => s.id === selectedSpanId) : null;
 
@@ -165,6 +204,7 @@ export function TraceDetail() {
 				</span>
 				<span className="trace-detail__count">{spans.length} spans</span>
 			</header>
+			<TurnUsageLine usage={selectedTrace.usage} />
 			<div className="trace-detail__body">
 				<div className="waterfall">
 					<TimeAxis traceStart={trace.startedAt} traceEnd={traceEnd} />

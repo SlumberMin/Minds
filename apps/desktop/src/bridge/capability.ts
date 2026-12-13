@@ -1,7 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Mirror of `Status` in crates/capability (ADR-0030). */
-export type CapabilityState = "installed" | "verifying" | "ready" | "failed" | "disabled";
+export type CapabilityState =
+	| "not-installed"
+	| "unsupported"
+	| "installed"
+	| "verifying"
+	| "ready"
+	| "failed"
+	| "disabled";
 
 export interface CapabilityEntry {
 	id: string;
@@ -9,12 +16,14 @@ export interface CapabilityEntry {
 	kind: string;
 	summary: string;
 	state: CapabilityState;
-	/** Which check failed and why; only for `failed`. */
+	/** Failed check or the reason verification is unavailable. */
 	failure: string | null;
 	passed: string[];
 }
 
 const STATES: readonly CapabilityState[] = [
+	"not-installed",
+	"unsupported",
 	"installed",
 	"verifying",
 	"ready",
@@ -29,7 +38,8 @@ function toError(error: unknown): Error {
 }
 
 function obj(value: unknown, path: string): Record<string, unknown> {
-	if (typeof value !== "object" || value === null) throw new Error(`${path}: expected an object`);
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		throw new Error(`${path}: expected an object`);
 	return value as Record<string, unknown>;
 }
 
@@ -39,8 +49,18 @@ function str(record: Record<string, unknown>, key: string, path: string): string
 	return field;
 }
 
+function check(value: unknown): string {
+	if (
+		typeof value !== "string" ||
+		!["installed", "tools-available", "runtime-loadable", "live-test"].includes(value)
+	)
+		throw new Error("能力验证项目无效");
+	return value;
+}
+
 export function parseCapabilities(value: unknown): CapabilityEntry[] {
 	if (!Array.isArray(value)) throw new Error("capabilities: expected an array");
+	const ids = new Set<string>();
 	return value.map((item, index) => {
 		const path = `capabilities[${index}]`;
 		const entry = obj(item, path);
@@ -51,13 +71,19 @@ export function parseCapabilities(value: unknown): CapabilityEntry[] {
 		if (!STATES.includes(raw as CapabilityState))
 			throw new Error(`${path}.status.state: unknown ${raw}`);
 		const state = raw as CapabilityState;
-		const passed = Array.isArray(status.passed)
-			? status.passed.filter((p): p is string => typeof p === "string")
-			: [];
-		const failure =
-			state === "failed" ? `${String(status.check ?? "")}：${String(status.reason ?? "")}` : null;
+		const id = str(manifest, "id", path);
+		if (!/^[a-z0-9-]{1,64}$/.test(id) || ids.has(id)) throw new Error("能力标识无效或重复");
+		ids.add(id);
+		if (state === "verifying" && !Array.isArray(status.passed)) throw new Error("缺少验证进度");
+		const passed = Array.isArray(status.passed) ? status.passed.map(check) : [];
+		let failure = null;
+		if (state === "failed" || state === "unsupported") {
+			const reason = str(status, "reason", path);
+			if (!reason.trim()) throw new Error("缺少验证说明");
+			failure = state === "failed" ? `${check(status.check)}：${reason}` : reason;
+		}
 		return {
-			id: str(manifest, "id", path),
+			id,
 			name: str(manifest, "name", path),
 			kind: str(manifest, "kind", path),
 			summary: str(policy, "summary", path),
@@ -77,7 +103,43 @@ async function call(command: string, args?: Record<string, unknown>): Promise<Ca
 }
 
 export const capabilityList = () => call("capability_list");
-export const capabilityInstall = (id: string) => call("capability_install", { id });
-export const capabilityVerify = (id: string) => call("capability_verify", { id });
+
+function base64url(bytes: Uint8Array): string {
+	return btoa(String.fromCharCode(...bytes))
+		.replaceAll("+", "-")
+		.replaceAll("/", "_")
+		.replaceAll("=", "");
+}
+
+/** A cancel operation only ever applies to this installation attempt. */
+export async function capabilityInstall(
+	id: string,
+	registerCancel?: (cancel: () => Promise<void>) => void,
+): Promise<CapabilityEntry[]> {
+	if (id !== "context7") return call("capability_install", { id });
+	const requestId = crypto.randomUUID();
+	let submitted = false;
+	let cancelled = false;
+	registerCancel?.(async () => {
+		cancelled = true;
+		if (submitted)
+			await call("capability_install", { id, request: { action: "cancel", requestId } });
+	});
+	const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+	const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+	if (cancelled) throw new Error("已取消 Context7 安装，可重新安装。");
+	submitted = true;
+	return call("capability_install", {
+		id,
+		request: { action: "start", requestId, verifier, challenge: base64url(new Uint8Array(hash)) },
+	});
+}
+
+export async function capabilityVerify(id: string): Promise<CapabilityEntry[]> {
+	const entries = await call("capability_verify", { id });
+	const target = entries.find((entry) => entry.id === id);
+	if (target?.state !== "ready") throw new Error(target?.failure ?? "验证步骤未全部完成。");
+	return entries;
+}
 export const capabilitySetEnabled = (id: string, enabled: boolean) =>
 	call("capability_set_enabled", { id, enabled });

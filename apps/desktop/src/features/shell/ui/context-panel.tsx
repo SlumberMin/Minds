@@ -26,6 +26,7 @@ import { SubagentPanel } from "../../conversation/ui/subagent-panel";
 import { ToolCallList } from "../../conversation/ui/tool-call-list";
 import { UsagePanel } from "../../conversation/ui/usage-panel";
 import { useShellStore } from "../model/shell-store";
+import { TurnInspector } from "./turn-inspector";
 
 type PanelView = "pending" | "execution" | "usage";
 
@@ -219,6 +220,7 @@ function PendingQueue({ requests }: { requests: readonly UiRequest[] }) {
 /** What the agent is doing right now: its tool calls and its subagents. */
 function ExecutionView() {
 	const toolCalls = useConversationStore((state) => state.toolCalls);
+	const latestTurn = useConversationStore((state) => state.turns.at(-1)?.id);
 	const subagents = useConversationStore((state) => state.subagents);
 	const sessionTitle = useConversationStore((state) => state.sessionTitle);
 	const phase = useConversationStore((state) => state.phase);
@@ -227,13 +229,18 @@ function ExecutionView() {
 
 	return (
 		<div className="space-y-3">
+			<TurnInspector />
 			{subagentGate.enabled ? (
 				<SubagentPanel subagents={subagents} taskTitle={sessionTitle} taskPhase={phase} />
 			) : (
 				<p className="text-2xs text-muted-foreground">{subagentGate.reason}</p>
 			)}
 			{toolGate.enabled ? (
-				<ToolCallList calls={toolCalls} />
+				<ToolCallList
+					calls={toolCalls.filter((call) =>
+						latestTurn ? call.turnId === latestTurn : call.turnId === null,
+					)}
+				/>
 			) : (
 				<p className="text-2xs text-muted-foreground">{toolGate.reason}</p>
 			)}

@@ -335,15 +335,23 @@ pub fn switch_model(
     model_id: String,
 ) -> Result<(), SettingsRpcError> {
     let sessions = app.state::<crate::session::SessionManager>();
+    let policy = app
+        .state::<crate::policy_registry::PolicyRegistry>()
+        .get(&session_id);
+    let command = minds_runtime::domain::HostCommand::SwitchModel {
+        provider: provider.clone(),
+        model_id: model_id.clone(),
+    };
     sessions
-        .submit(
-            &session_id,
-            minds_runtime::domain::HostCommand::SwitchModel { provider, model_id },
-        )
+        .submit(&session_id, command)
         .map_err(|error| SettingsRpcError {
             code: "session".into(),
             message: error.to_string(),
-        })
+        })?;
+    if let Some((policy, _)) = policy {
+        policy.requested_model(provider, model_id);
+    }
+    Ok(())
 }
 
 /// Change how hard the model thinks for the open session.

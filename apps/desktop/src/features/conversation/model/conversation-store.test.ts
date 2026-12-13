@@ -1,112 +1,14 @@
-import type {
-	HostCommand,
-	RuntimeBatch,
-	RuntimeDescriptor,
-	RuntimeHandle,
-	RuntimePort,
-	SessionRef,
-	SessionSnapshot,
-} from "@minds/runtime-contract";
-import { AsyncQueue } from "@minds/runtime-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConversationStore } from "./conversation-store";
+import {
+	deferred,
+	FakeHandle,
+	port,
+	readySnapshot,
+	session,
+	settle,
+} from "./conversation-store.fixture";
 import { setRuntimePort } from "./runtime-port";
-
-const descriptor: RuntimeDescriptor = {
-	id: "omp",
-	kind: "omp",
-	displayName: "OMP",
-	version: null,
-	source: "system",
-	capabilities: {
-		streaming: true,
-		toolCalls: true,
-		interrupt: true,
-		uiRequests: true,
-		approvals: true,
-		sessionList: false,
-		subagents: true,
-		modelSwitch: true,
-	},
-};
-
-const session = (sessionId: string): SessionRef => ({ sessionId, cwd: null, title: null });
-
-const readySnapshot: SessionSnapshot = {
-	sessionId: "s1",
-	runtimeId: "omp",
-	status: "ready",
-	cursor: 4,
-	retainedFrom: 1,
-	cwd: "/repo",
-	title: "任务",
-	model: {
-		provider: "provider",
-		modelId: "model",
-		modelName: "Model",
-		thinkingLevel: "high",
-		thinkingLevels: ["auto", "low", "high"],
-	},
-};
-
-class FakeHandle implements RuntimeHandle {
-	readonly descriptor = descriptor;
-	readonly snapshot: SessionSnapshot | null;
-	readonly submitted: HostCommand[] = [];
-	readonly acked: number[] = [];
-	#queue = new AsyncQueue<RuntimeBatch>();
-
-	constructor(snapshot: SessionSnapshot | null = null) {
-		this.snapshot = snapshot;
-	}
-
-	push(batch: RuntimeBatch): void {
-		this.#queue.push(batch);
-	}
-
-	async submit(command: HostCommand): Promise<void> {
-		this.submitted.push(command);
-	}
-
-	events(signal?: AbortSignal): AsyncIterable<RuntimeBatch> {
-		return this.#iterate(signal);
-	}
-
-	async *#iterate(signal?: AbortSignal): AsyncGenerator<RuntimeBatch> {
-		for await (const batch of this.#queue) {
-			if (signal?.aborted) return;
-			yield batch;
-		}
-	}
-
-	async ack(seq: number): Promise<void> {
-		this.acked.push(seq);
-	}
-
-	async close(): Promise<void> {
-		this.#queue.end();
-	}
-}
-
-function port(options: {
-	open?: () => Promise<RuntimeHandle>;
-	reattach?: (sessionId: string) => Promise<RuntimeHandle | null>;
-	snapshot?: (sessionId: string) => Promise<SessionSnapshot | null>;
-}): RuntimePort {
-	return {
-		listRuntimes: async () => [descriptor],
-		open: options.open ?? (async () => new FakeHandle()),
-		reattach: options.reattach,
-		snapshot: options.snapshot,
-	};
-}
-
-/** Let the store's background open finish without moving the clock. */
-async function settle(): Promise<void> {
-	for (let round = 0; round < 5; round += 1) {
-		await vi.advanceTimersByTimeAsync(0);
-	}
-}
 
 const WATCHDOG_MS = 10_000;
 
@@ -219,6 +121,76 @@ describe("taking a session back", () => {
 });
 
 describe("switching sessions", () => {
+	it.each(["success", "failure"])("ignores a late reattach %s after switching", async (outcome) => {
+		const { promise, resolve, reject } = deferred<FakeHandle>();
+		const reattach = vi.fn(() => promise);
+		const old = new FakeHandle(readySnapshot);
+		const close = vi.spyOn(old, "close");
+		const next = new FakeHandle();
+		setRuntimePort(
+			port({
+				open: async ({ sessionId }) => {
+					if (sessionId === "s1") {
+						throw Object.assign(new Error("already open"), { code: "session-already-open" });
+					}
+					return next;
+				},
+				reattach,
+			}),
+		);
+		const store = useConversationStore.getState;
+		await store().open(session("s1"), "omp");
+		await settle();
+		expect(reattach).toHaveBeenCalledOnce();
+		const oldCallbacks = store();
+		await store().switchTo(session("s2"), "omp");
+		next.push({ seq: 1, events: [{ type: "bound", session: session("s2") }] });
+		await settle();
+		if (outcome === "success") resolve(old);
+		else reject(new Error("obsolete error"));
+		await oldCallbacks.send("old");
+		await oldCallbacks.abort();
+		await oldCallbacks.retry();
+		await settle();
+		expect(close).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0);
+		expect(next.submitted).toEqual([]);
+		expect(store()).toMatchObject({ sessionId: "s2", phase: "ready", error: null, messages: [] });
+	});
+
+	it("does not reopen a session that was closed before its handle arrived", async () => {
+		const { promise: opening, resolve } = deferred<FakeHandle>();
+		const old = new FakeHandle();
+		const close = vi.spyOn(old, "close");
+		setRuntimePort(port({ open: () => opening }));
+		const store = useConversationStore.getState;
+		await store().open(session("pending"), "omp");
+		const send = store().send("only for pending");
+		await store().close();
+		resolve(old);
+		await send;
+		await settle();
+		expect(close).toHaveBeenCalledOnce();
+		expect(old.submitted).toEqual([]);
+		expect(store()).toMatchObject({ sessionId: null, phase: "idle", error: null, messages: [] });
+	});
+
+	it("ignores an old snapshot even when A is selected again before it returns", async () => {
+		const { promise: pending, resolve } = deferred<typeof readySnapshot>();
+		const snapshot = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(null);
+		setRuntimePort(port({ snapshot }));
+		const store = useConversationStore.getState;
+		await store().open(session("s1"), "omp");
+		await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
+		await store().switchTo(session("s2"), "omp");
+		await store().switchTo(session("s1"), "omp");
+		resolve(readySnapshot);
+		await settle();
+		expect(store()).toMatchObject({ sessionId: "s1", phase: "opening", cwd: null });
+		await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
+		expect(store().phase).toBe("failed");
+		expect(snapshot).toHaveBeenCalledTimes(2);
+	});
+
 	it("keeps a replaced session's frames and watchdog out of the new one", async () => {
 		const first = new FakeHandle();
 		const second = new FakeHandle();

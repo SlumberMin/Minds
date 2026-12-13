@@ -1,15 +1,45 @@
 import { BreathOrb } from "@minds/ui";
 import { MessageSquarePlus } from "lucide-react";
-import type { ReactNode } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { ViewBoundary } from "../../../components/view-boundary";
 import { visibleMessages } from "../model/branch";
 import { currentRequest } from "../model/conversation-state";
 import { useConversationStore } from "../model/conversation-store";
 import { useTimelineWindow } from "../model/message-window";
 import { Composer } from "./composer";
 import { FollowScroll } from "./follow-scroll";
-import { type OpenPathHandler, TurnBlock } from "./turn-block";
-import { VirtualizedTranscript } from "./virtualized-transcript";
+import type { OpenPathHandler } from "./turn-block";
+
+// An empty workbench has a composer but no messages to parse or render.
+const TurnBlock = lazy(async () => {
+	const module = await import("./turn-block");
+	return { default: module.TurnBlock };
+});
+
+// The first window covers 50 rows. Only expanded histories need the virtualizer.
+const VirtualizedTranscript = lazy(async () => {
+	const module = await import("./virtualized-transcript");
+	return { default: module.VirtualizedTranscript };
+});
+
+// Mount FollowScroll with the resolved rows so its first measurement uses
+// the transcript's height. Loading history must leave the composer usable.
+function Transcript({ revision, children }: { revision: number; children: ReactNode }) {
+	return (
+		<ViewBoundary title="对话记录加载失败。">
+			<Suspense
+				fallback={
+					<p role="status" className="flex-1 text-sm text-muted-foreground">
+						正在加载对话记录…
+					</p>
+				}
+			>
+				<FollowScroll revision={revision}>{children}</FollowScroll>
+			</Suspense>
+		</ViewBoundary>
+	);
+}
 
 /**
  * The runtime is booting.
@@ -190,7 +220,7 @@ export function ConversationView({
 				</ul>
 			)}
 
-			<FollowScroll revision={revision}>
+			<Transcript revision={revision}>
 				{visible.length === 0 && toolCalls.length === 0 ? (
 					// Nothing to show yet: explain the wait only while it is genuinely
 					// happening. Once a transcript exists — including one painted from
@@ -238,7 +268,7 @@ export function ConversationView({
 							)}
 					</>
 				)}
-			</FollowScroll>
+			</Transcript>
 
 			{!readOnly && <Composer connecting={connecting} unavailable={failed} />}
 		</div>

@@ -5,12 +5,22 @@
  * tests can drive either side without a React tree.
  */
 import type { RuntimeEvent, RuntimeHandle, SessionRef } from "@minds/runtime-contract";
+import { isTauriHost, listOpenSessions, listSessions, readSessionHistory } from "../../../bridge";
 import {
 	type ConversationState,
 	initialConversationState,
 	reduceConversation,
 } from "./conversation-state";
 import * as sessionCache from "./session-state-cache";
+import { turnUsageOf } from "./usage-state";
+
+/** Turn ids can restart on reconnect. Deduplicate reports only within one source. */
+function measuredAlready(event: RuntimeEvent, measured: Set<string>): boolean {
+	if (event.type !== "turn-yielded" || !event.usage) return false;
+	if (measured.has(event.turnId)) return true;
+	measured.add(event.turnId);
+	return false;
+}
 
 /**
  * Drain a handle's batches until it ends, is aborted, or another session takes
@@ -25,17 +35,20 @@ export async function consumeBatches(
 	isCurrent: () => boolean,
 	apply: (event: RuntimeEvent) => void,
 	onEnded: () => void,
-	onGap?: () => void,
+	onGap?: () => Promise<void>,
 ): Promise<void> {
+	const measured = new Set<string>();
 	try {
 		for await (const batch of handle.events(controller.signal)) {
 			if (!isCurrent() || controller.signal.aborted) return;
 			for (const event of batch.events) {
+				if (!isCurrent() || controller.signal.aborted) return;
+				if (measuredAlready(event, measured)) continue;
 				apply(event);
 				// The host could not fill a gap: the file on disk is the authority.
-				if (isReplayGap(event)) onGap?.();
+				if (isReplayGap(event)) await onGap?.();
 			}
-			await handle.ack(batch.seq);
+			if (isCurrent() && !controller.signal.aborted) await handle.ack(batch.seq);
 		}
 	} catch (error) {
 		if (!controller.signal.aborted) {
@@ -45,15 +58,6 @@ export async function consumeBatches(
 		onEnded();
 	}
 }
-
-/**
- * Missed events the host can no longer replay: repaint the transcript from the
- * file, keeping the live phase. Later events keep folding on top. A session
- * switched away from in the meantime is left alone.
- */
-type SetConversationState = (
-	patch: Partial<ConversationState> | ((state: ConversationState) => Partial<ConversationState>),
-) => void;
 
 /**
  * Reset the transcript and paint it from the session file (or the cache).
@@ -66,38 +70,21 @@ type SetConversationState = (
  */
 export async function paintSessionFromDisk(
 	session: SessionRef,
-	set: SetConversationState,
-	isCurrentSession: (sessionId: string) => boolean,
+	set: (patch: Partial<ConversationState>) => void,
+	isCurrent: () => boolean,
 ): Promise<void> {
 	const cached = sessionCache.getCachedState(session.sessionId);
-	if (cached) {
-		set(() => ({
-			...cached,
-			sessionId: session.sessionId,
-			cwd: session.cwd ?? null,
-			phase: "opening",
-		}));
-		return;
-	}
-	set(() => ({
-		...initialConversationState,
-		sessionId: session.sessionId,
-		cwd: session.cwd ?? null,
+	set({
+		...(cached ?? initialConversationState),
+		sessionTitle: session.title ?? cached?.sessionTitle ?? null,
 		phase: "opening",
-	}));
+		stopReason: null,
+		error: null,
+	});
+	if (cached) return;
 	const transcript = await readOfflineTranscript(session.sessionId);
-	if (transcript === null) return;
-	if (!isCurrentSession(session.sessionId)) return;
-	set({ ...transcript, phase: "opening" });
-}
-
-export async function repaintFromDisk(
-	currentId: () => string | null,
-	set: (patch: Partial<ConversationState>) => void,
-): Promise<void> {
-	const id = currentId();
-	const transcript = id ? await readOfflineTranscript(id) : null;
-	if (transcript && currentId() === id) set(transcript);
+	if (!isCurrent() || !transcript) return;
+	set(transcript);
 }
 
 /** The notice the bridge inserts when the host's log no longer covers a gap. */
@@ -115,7 +102,6 @@ export function isReplayGap(event: RuntimeEvent): boolean {
  * failing the recovery.
  */
 export async function resolveOpenSession(): Promise<SessionRef | null> {
-	const { isTauriHost, listOpenSessions, listSessions } = await import("../../../bridge");
 	if (!isTauriHost) return null;
 	const ids = await listOpenSessions();
 	const sessionId = ids[0];
@@ -126,24 +112,23 @@ export async function resolveOpenSession(): Promise<SessionRef | null> {
 }
 
 /**
- * Fold the session file into a transcript, or `null` when there is nothing to
- * paint.
- *
- * Resolves as soon as the file has been read, which is what makes switching
- * sessions feel immediate: nothing here waits for a process to start. A failure
- * is silent by design — the runtime is about to provide the same transcript, and
- * a read error should not be the first thing the user sees on a new session.
+ * Fold one disk snapshot. Usage is a cumulative report and can be present
+ * even when there is no visible message (e.g. a usage-only assistant record).
+ * It replaces event totals without inventing a turn in the trend chart.
  */
 export async function readOfflineTranscript(
 	sessionId: string,
+	allowEmpty = false,
 ): Promise<Partial<ConversationState> | null> {
 	try {
-		const { isTauriHost, readSessionHistory } = await import("../../../bridge");
 		if (!isTauriHost) return null;
 		const history = await readSessionHistory(sessionId);
-		if (history.events.length === 0) return null;
+		if (!allowEmpty && history.events.length === 0 && !history.usage) return null;
 		let next = initialConversationState;
-		for (const event of history.events) next = reduceConversation(next, event);
+		const measured = new Set<string>();
+		for (const event of history.events) {
+			if (!measuredAlready(event, measured)) next = reduceConversation(next, event);
+		}
 		return {
 			messages: next.messages,
 			toolCalls: next.toolCalls,
@@ -152,10 +137,16 @@ export async function readOfflineTranscript(
 			nextSeq: next.nextSeq,
 			notices: next.notices,
 			nextNoticeId: next.nextNoticeId,
-			usage: next.usage,
+			usage: history.usage
+				? {
+						...turnUsageOf(history.usage),
+						turns: Math.max(1, next.usage.turns),
+						history: next.usage.history,
+					}
+				: next.usage,
 		};
 	} catch {
-		// Left to the live runtime.
+		// A missing or unreadable file must not prevent opening the live session.
 		return null;
 	}
 }

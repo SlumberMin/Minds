@@ -2,7 +2,8 @@ import { Button } from "@minds/ui";
 import { Play, Plus, Trash2, Workflow } from "lucide-react";
 import { useState } from "react";
 
-import { executeTool } from "../api/tools-api";
+import { useConversationStore } from "../../conversation/model/conversation-store";
+import { pipelineExecutor } from "../api/tools-api";
 import { type NodeRunStatus, runPipeline } from "../model/pipeline-run";
 import { useToolsStore } from "../model/tools-store";
 
@@ -51,11 +52,15 @@ export function PipelineEditor() {
 		setRunning(true);
 		setRunMessage(null);
 		setStatuses({});
-		const result = await runPipeline(nodes, edges, executeTool, (id, status) =>
-			setStatuses((prev) => ({ ...prev, [id]: status })),
+		const result = await runPipeline(
+			nodes,
+			edges,
+			pipelineExecutor(useConversationStore.getState().sessionId),
+			(id, status) => setStatuses((prev) => ({ ...prev, [id]: status })),
 		);
 		setRunMessage({ ok: result.ok, text: result.message });
 		setRunning(false);
+		void useToolsStore.getState().refreshExecutions();
 	};
 
 	const addNode = () => {

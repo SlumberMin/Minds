@@ -51,6 +51,10 @@ pub const ALL_CHECKS: [Check; 4] = [
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum Status {
+    /// Catalog only. Unlike Disabled there is no installation to re-enable.
+    NotInstalled,
+    /// This build has no applicable runtime verification for the capability.
+    Unsupported { reason: String },
     /// Manifest saved; not yet verified.
     Installed,
     /// Some checks passed.
@@ -146,7 +150,22 @@ fn clean(s: &str) -> String {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Registry {
+    #[serde(deserialize_with = "load_entries")]
     entries: Vec<Entry>,
+}
+
+// Old builds marked OpenUI Ready without running it. Downgrade on read, so
+// even the first session after an upgrade cannot receive those stale hints.
+fn load_entries<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Entry>, D::Error> {
+    let mut entries = Vec::<Entry>::deserialize(d)?;
+    for entry in &mut entries {
+        if entry.status != Status::Disabled
+            && let Some(status) = catalog::unsupported(&entry.manifest.id)
+        {
+            entry.status = status;
+        }
+    }
+    Ok(entries)
 }
 
 impl Registry {
@@ -156,6 +175,25 @@ impl Registry {
 
     pub fn get(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|e| e.manifest.id == id)
+    }
+
+    /// Missing catalog items and explicit user preferences are different.
+    pub fn with_catalog(&self) -> Vec<Entry> {
+        let mut out = self.entries.clone();
+        for manifest in catalog::builtin() {
+            let unsupported = catalog::unsupported(&manifest.id);
+            if let Some(entry) = out.iter_mut().find(|e| e.manifest.id == manifest.id) {
+                if let Some(status) = unsupported {
+                    entry.status = status;
+                }
+            } else {
+                out.push(Entry {
+                    manifest,
+                    status: unsupported.unwrap_or(Status::NotInstalled),
+                });
+            }
+        }
+        out
     }
 
     fn get_mut(&mut self, id: &str) -> Result<&mut Entry, RegistryError> {
@@ -170,17 +208,15 @@ impl Registry {
         if !valid_id(&manifest.id) {
             return Err(RegistryError::InvalidId(manifest.id));
         }
+        let status = catalog::unsupported(&manifest.id).unwrap_or(Status::Installed);
         match self.get_mut(&manifest.id) {
             Ok(entry) => {
                 entry.manifest = manifest;
                 if entry.status != Status::Disabled {
-                    entry.status = Status::Installed;
+                    entry.status = status;
                 }
             }
-            Err(_) => self.entries.push(Entry {
-                manifest,
-                status: Status::Installed,
-            }),
+            Err(_) => self.entries.push(Entry { manifest, status }),
         }
         Ok(())
     }
@@ -194,7 +230,10 @@ impl Registry {
         result: Result<(), String>,
     ) -> Result<&Status, RegistryError> {
         let entry = self.get_mut(id)?;
-        if entry.status == Status::Disabled {
+        if matches!(
+            entry.status,
+            Status::Disabled | Status::Unsupported { .. } | Status::NotInstalled
+        ) {
             return Ok(&entry.status);
         }
         entry.status = match (result, &entry.status) {
@@ -222,7 +261,7 @@ impl Registry {
         let entry = self.get_mut(id)?;
         entry.status = if enabled {
             // Re-enabling needs re-verification; never jump straight to Ready.
-            Status::Installed
+            catalog::unsupported(id).unwrap_or(Status::Installed)
         } else {
             Status::Disabled
         };

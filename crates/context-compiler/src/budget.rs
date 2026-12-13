@@ -77,92 +77,54 @@ pub fn allocate(total: usize, modules: &[ModuleBudget]) -> Vec<usize> {
         .iter()
         .map(|m| m.ceiling.map_or(m.floor, |cap| m.floor.min(cap)))
         .collect();
-    let floor_total: usize = floors.iter().sum();
-
-    // Not enough budget to honour every floor: share proportionally to
-    // weights over floors-as-weights so small budgets still favour the
-    // modules that declared larger floors.
-    if floor_total > total {
-        let weight_sum: u32 = modules.iter().map(|m| m.weight.max(1)).sum::<u32>().max(1);
-        let mut grants = vec![0usize; modules.len()];
-        let mut granted = 0usize;
-        for (index, module) in modules.iter().enumerate() {
-            let share =
-                total * usize::try_from(module.weight.max(1)).unwrap_or(0) / weight_sum as usize;
-            grants[index] = share.min(modules[index].ceiling.unwrap_or(usize::MAX));
-            granted += grants[index];
-        }
-        // Hand back the remainder (from rounding / ceilings) one by one in
-        // declaration order, respecting ceilings.
-        let mut index = 0;
-        while granted < total
-            && modules.iter().any(|m| {
-                m.ceiling.is_none_or(|cap| {
-                    let i = modules.iter().position(|x| std::ptr::eq(x, m)).unwrap_or(0);
-                    grants[i] < cap
-                })
-            })
-        {
-            let i = index % modules.len();
-            if modules[i].ceiling.is_none_or(|cap| grants[i] < cap) {
-                grants[i] += 1;
-                granted += 1;
-            }
-            index += 1;
-            if index > total * 4 + modules.len() {
-                break;
+    // Wider intermediates also cover usize::MAX budgets and u32::MAX weights.
+    let floor_total: u128 = floors.iter().map(|&floor| floor as u128).sum();
+    if floor_total > total as u128 {
+        // Scale the actual floors. A module with no floor cannot crowd out
+        // a pinned module while even its minimum allocation is unaffordable.
+        let mut grants: Vec<_> = floors
+            .iter()
+            .map(|&floor| (total as u128 * floor as u128 / floor_total) as usize)
+            .collect();
+        let mut leftover = total - grants.iter().sum::<usize>();
+        for (grant, floor) in grants.iter_mut().zip(floors) {
+            if leftover > 0 && *grant < floor {
+                *grant += 1;
+                leftover -= 1;
             }
         }
         return grants;
     }
 
-    // Water-filling: grant floors first, then distribute the remainder by
-    // weight among modules still below their ceiling.
-    let mut grants = floors.clone();
-    let mut remaining = total - floor_total;
-    loop {
-        if remaining == 0 {
+    let mut grants = floors;
+    let mut remaining = total - floor_total as usize;
+    while remaining > 0 {
+        let eligible = |i: usize| {
+            let m = &modules[i];
+            m.weight > 0 && m.ceiling.is_none_or(|cap| grants[i] < cap)
+        };
+        let indices: Vec<_> = (0..modules.len()).filter(|&i| eligible(i)).collect();
+        if indices.is_empty() {
             break;
         }
-        // Zero-weight modules keep only their floor: they are not eligible
-        // for the proportional remainder.
-        let eligible: Vec<usize> = modules
-            .iter()
-            .enumerate()
-            .filter(|(i, m)| m.weight > 0 && m.ceiling.is_none_or(|cap| grants[*i] < cap))
-            .map(|(i, _)| i)
-            .collect();
-        if eligible.is_empty() {
-            break;
+        let weights: u128 = indices.iter().map(|&i| u128::from(modules[i].weight)).sum();
+        // Every share in one round uses the same pool. Reducing the pool
+        // between modules would bias allocation toward the first layer.
+        let pool = remaining;
+        let mut capped = false;
+        for &i in &indices {
+            let m = &modules[i];
+            let share = (pool as u128 * u128::from(m.weight) / weights) as usize;
+            let headroom = m.ceiling.unwrap_or(usize::MAX) - grants[i];
+            let amount = share.min(headroom);
+            grants[i] += amount;
+            remaining -= amount;
+            capped |= amount == headroom;
         }
-        let weight_sum: u64 = eligible.iter().map(|&i| u64::from(modules[i].weight)).sum();
-        let mut progressed = false;
-        for &i in &eligible {
-            let cap = modules[i].ceiling.unwrap_or(usize::MAX);
-            let headroom = cap.saturating_sub(grants[i]);
-            let share = ((remaining as u64 * u64::from(modules[i].weight)) / weight_sum) as usize;
-            let grant = share.min(headroom).min(remaining);
-            if grant > 0 {
-                grants[i] += grant;
-                remaining -= grant;
-                progressed = true;
-            }
-        }
-        if !progressed {
-            // Rounding left a remainder smaller than any single share:
-            // give it out one token at a time in declaration order.
-            let mut index = 0;
-            while remaining > 0 {
-                let i = eligible[index % eligible.len()];
-                let cap = modules[i].ceiling.unwrap_or(usize::MAX);
-                if grants[i] < cap {
-                    grants[i] += 1;
-                    remaining -= 1;
-                }
-                index += 1;
-                if index > remaining * 4 + 16 {
-                    break;
-                }
+        if !capped {
+            // Only rounding remains, less than one token per eligible module.
+            for &i in indices.iter().take(remaining) {
+                grants[i] += 1;
             }
             break;
         }
@@ -233,5 +195,30 @@ mod tests {
         let grants = allocate(500, &modules);
         assert_eq!(grants[0], 50);
         assert_eq!(grants[1], 450);
+    }
+
+    #[test]
+    fn proportional_grants_use_the_same_pool_and_scale_floors() {
+        assert_eq!(allocate(800, &default_modules()), [363, 316, 121]);
+        let modules = [
+            ModuleBudget::new("pinned", 0).with_floor(60),
+            ModuleBudget::new("small", 1).with_floor(20),
+            ModuleBudget::new("optional", 100),
+        ];
+        assert_eq!(allocate(40, &modules), [30, 10, 0]);
+    }
+
+    #[test]
+    fn extreme_grants_cannot_wrap() {
+        let mut modules = [
+            ModuleBudget::new("a", u32::MAX),
+            ModuleBudget::new("b", u32::MAX),
+        ];
+        let expected = [usize::MAX.div_ceil(2), usize::MAX / 2];
+        assert_eq!(allocate(usize::MAX, &modules), expected);
+        for module in &mut modules {
+            module.floor = usize::MAX;
+        }
+        assert_eq!(allocate(usize::MAX, &modules), expected);
     }
 }

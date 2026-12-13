@@ -1,6 +1,9 @@
 //! Commands for active sessions and on-disk session records.
 
+mod answers;
 pub(crate) mod open;
+pub(crate) mod records;
+pub(crate) mod submit;
 
 use tauri::State;
 
@@ -128,148 +131,6 @@ pub fn rename_session(
         .map_err(RpcError::from)
 }
 
-/// Submit one host command to an open session.
-///
-/// An answer to an approval is reviewed here, before it can reach the runtime:
-/// the host checks it against the request it recorded itself, the user's path
-/// rules and the `PermissionRequest` hooks, and refuses anything that would
-/// allow what those forbid (ADR-0012). It never approves on the user's behalf.
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub fn submit_command(
-    app: tauri::AppHandle,
-    sessions: State<'_, SessionManager>,
-    pending: State<'_, crate::approval::PendingApprovals>,
-    policy: State<'_, crate::approval::ApprovalPolicyState>,
-    workspaces: State<'_, std::sync::Mutex<minds_workspace::WorkspaceRegistry>>,
-    policy_registry: State<'_, crate::policy_registry::PolicyRegistry>,
-    session_id: String,
-    command: HostCommand,
-) -> Result<(), RpcError> {
-    // L4 task contract: prepend the structured block once the user actually
-    // sends a prompt (ADR-0019, Q1-A). Recorded claims feed the evidence
-    // observer for the turn verdict.
-    let command = match command {
-        HostCommand::Prompt { text, images } => {
-            // L5: memory hits scoped to the session's workspace (ADR-0024).
-            let located = sessions
-                .snapshot(&session_id)
-                .and_then(|snapshot| snapshot.cwd)
-                .and_then(|cwd| {
-                    let registry = workspaces.lock().ok()?;
-                    let (id, _) = registry.locate(std::path::Path::new(&cwd))?;
-                    let root = registry.root(&id).ok().map(std::path::Path::to_path_buf);
-                    Some((id, root))
-                });
-            let (workspace_id, workspace_root) = match located {
-                Some((id, root)) => (Some(id), root),
-                None => (None, None),
-            };
-            // ADR-0029: explicit "记住：" lines in the user's own prompt become
-            // Confirm cards; nothing is written until the user accepts.
-            // If session override is enabled, candidates are auto-approved.
-            {
-                use tauri::Manager;
-                let scope = workspace_id
-                    .clone()
-                    .map_or(minds_memory::Scope::Global, minds_memory::Scope::Project);
-                let store = app
-                    .path()
-                    .app_data_dir()
-                    .map(|base| {
-                        minds_memory::MemoryStore::new(minds_memory::default_memory_root(&base))
-                    })
-                    .ok();
-                if let Some(store) = store {
-                    for card in app
-                        .state::<crate::memory_approval::MemoryApprovals>()
-                        .propose(&scope, &text, &store)
-                    {
-                        let _ = sessions.inject(
-                            &session_id,
-                            minds_runtime::domain::RuntimeEvent::UiRequested { request: card },
-                        );
-                    }
-                }
-            }
-            let text = crate::capability_inject::with_hints(text);
-            let text =
-                crate::context_inject::with_context(&app, workspace_id, workspace_root, text);
-            let text = match policy_registry.get(&session_id) {
-                Some((session_policy, observer)) => session_policy.prepare(&text, &observer),
-                None => text,
-            };
-            HostCommand::Prompt { text, images }
-        }
-        other => other,
-    };
-    if let HostCommand::AnswerUi { answer } = &command
-        && let Some(request) = pending.get(&session_id, answer.request_id())
-    {
-        let review = minds_runtime::approval::review_answer(
-            &policy.get(),
-            &request,
-            answer,
-            &crate::approval::match_options(&app),
-            Some(&session_id),
-        );
-        if let Some(refusal) = &review.refusal {
-            let message = crate::approval::refusal_message(refusal);
-            crate::logging::warn(
-                "approval",
-                &format!("refused an answer to {}: {refusal:?}", request.request_id),
-            );
-            return Err(RpcError {
-                code: "approval-denied".into(),
-                message,
-            });
-        }
-        if review.intent == minds_runtime::domain::ApprovalIntent::Approve {
-            crate::approval::snapshot_before_write(&app, &workspaces, &request);
-        }
-        pending.remove(&session_id, answer.request_id());
-    }
-    // A tool approval card is the host's own (S4): its answer, reviewed above
-    // like any other, wakes the waiting tool call and never reaches the runtime.
-    if let HostCommand::AnswerUi { answer } = &command
-        && crate::tool_approval::HostToolApprover::owns(answer.request_id())
-    {
-        use tauri::Manager;
-        app.state::<crate::tool_approval::HostToolApprover>()
-            .resolve(answer);
-        return Ok(());
-    }
-    // Memory approval cards are the host's own (ADR-0029): never forwarded.
-    if let HostCommand::AnswerUi { answer } = &command
-        && crate::memory_approval::MemoryApprovals::owns(answer.request_id())
-    {
-        use tauri::Manager;
-        let base = app.path().app_data_dir().map_err(|e| RpcError {
-            code: "memory".into(),
-            message: e.to_string(),
-        })?;
-        let store = minds_memory::MemoryStore::new(minds_memory::default_memory_root(&base));
-        app.state::<crate::memory_approval::MemoryApprovals>()
-            .resolve(&store, answer);
-        return Ok(());
-    }
-    // Anything still unclaimed here must be a known non-approval question.
-    // An answer to a request the host never recorded — evicted, lost, or
-    // fabricated — is refused rather than forwarded unreviewed: forwarding
-    // it could approve a tool call the host's rules would have denied.
-    if let HostCommand::AnswerUi { answer } = &command
-        && !pending.is_other_request(&session_id, answer.request_id())
-    {
-        return Err(RpcError {
-            code: "approval-denied".into(),
-            message: "未找到对应的待决请求，已拒绝转发该答复。".into(),
-        });
-    }
-    sessions
-        .submit(&session_id, command)
-        .map_err(RpcError::from)
-}
-
 /// The runtime's authoritative totals for an open session: message counts,
 /// token sums, cost, and context-window pressure when it knows them.
 #[tauri::command]
@@ -343,12 +204,15 @@ pub fn ack_batch(
 
 #[tauri::command]
 pub fn close_session(
+    registry: State<'_, crate::policy_registry::PolicyRegistry>,
     sessions: State<'_, SessionManager>,
     pending: State<'_, crate::approval::PendingApprovals>,
     session_id: String,
 ) -> Result<(), RpcError> {
+    sessions.close(&session_id).map_err(RpcError::from)?;
     pending.forget_session(&session_id);
-    sessions.close(&session_id).map_err(RpcError::from)
+    registry.remove(&session_id);
+    Ok(())
 }
 
 /// Delete a session from disk.
@@ -363,13 +227,13 @@ pub fn close_session(
 /// directory stays: it may hold other conversations.
 #[tauri::command]
 pub fn delete_session(
+    registry: State<'_, crate::policy_registry::PolicyRegistry>,
     sessions: State<'_, SessionManager>,
     pending: State<'_, crate::approval::PendingApprovals>,
     index: State<'_, crate::session::SessionIndexState>,
     session_id: String,
 ) -> Result<(), String> {
     if sessions.open_sessions().contains(&session_id) {
-        pending.forget_session(&session_id);
         sessions
             .close(&session_id)
             .map_err(|e| format!("无法关闭会话：{e}"))?;
@@ -383,6 +247,8 @@ pub fn delete_session(
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
     }
+    pending.forget_session(&session_id);
+    registry.remove(&session_id);
     let file = index
         .with_report(|report| {
             report
@@ -435,114 +301,4 @@ pub fn replay_session_batches(
     after_seq: u64,
 ) -> Option<crate::session::SessionReplay> {
     sessions.replay(&session_id, after_seq)
-}
-
-/// The conversation as a tree, for branch navigation.
-///
-/// A session file is a tree: rewinding and re-prompting leaves sibling branches
-/// in the same file. A flat transcript throws that away, which is why the tree is
-/// read separately and rendered with indentation.
-#[tauri::command]
-pub fn session_tree(
-    index: State<'_, crate::session::SessionIndexState>,
-    session_id: String,
-) -> minds_runtime_omp::branch_tree::BranchTree {
-    let empty = minds_runtime_omp::branch_tree::BranchTree::default();
-    let Some(session) = index.with_report(|report| {
-        report
-            .sessions
-            .into_iter()
-            .find(|session| session.id == session_id)
-    }) else {
-        return empty;
-    };
-    minds_runtime_omp::branch_tree::read_tree(&session.path).unwrap_or(empty)
-}
-
-/// A transcript read from disk, shaped for the renderer.
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionHistoryDto {
-    pub events: Vec<minds_runtime::domain::RuntimeEvent>,
-    pub usage: Option<minds_runtime::domain::UsageReport>,
-    pub malformed_lines: u32,
-}
-
-/// Read a session's transcript straight off disk.
-///
-/// This is what makes switching sessions instant: the same messages arrive
-/// without spawning a runtime, so the view can paint immediately and let the
-/// runtime attach in the background. A session written by a newer version, or
-/// one whose file has vanished, yields an empty transcript rather than an error.
-#[tauri::command]
-pub fn read_session_history(
-    index: State<'_, crate::session::SessionIndexState>,
-    session_id: String,
-) -> SessionHistoryDto {
-    let empty = SessionHistoryDto {
-        events: Vec::new(),
-        usage: None,
-        malformed_lines: 0,
-    };
-    let Some(session) = index.with_report(|report| {
-        report
-            .sessions
-            .into_iter()
-            .find(|session| session.id == session_id)
-    }) else {
-        return empty;
-    };
-    match minds_runtime_omp::offline_history::read_session_file(&session.path) {
-        Ok(history) => SessionHistoryDto {
-            events: history.events,
-            usage: history.usage,
-            malformed_lines: history.malformed_lines.min(u32::MAX as usize) as u32,
-        },
-        Err(_) => empty,
-    }
-}
-
-/// One session row for the list view.
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionSummaryDto {
-    pub id: String,
-    pub title: String,
-    pub timestamp: String,
-    pub cwd: String,
-    pub entry_count: u32,
-    pub malformed_lines: u32,
-    /// True when the session file is unreadable enough to be worth flagging.
-    pub degraded: bool,
-}
-
-/// List the sessions the runtime has on disk.
-///
-/// OMP has no session-list command (risk R1), so this reads its session
-/// directory read-only. A missing directory yields an empty list rather than an
-/// error: a fresh install has no sessions.
-#[tauri::command]
-pub fn list_sessions(
-    index: State<'_, crate::session::SessionIndexState>,
-) -> Vec<SessionSummaryDto> {
-    let report = index.with_report(|report| report);
-    report
-        .sessions
-        .into_iter()
-        .map(|session| SessionSummaryDto {
-            // RPC mode forces title generation off, so prefer a derived title
-            // from the first user message over a placeholder.
-            title: session
-                .title
-                .filter(|title| !title.trim().is_empty())
-                .or(session.first_user_text)
-                .unwrap_or_else(|| "未命名会话".to_string()),
-            id: session.id,
-            timestamp: session.timestamp,
-            cwd: session.cwd,
-            entry_count: session.entry_count.min(u32::MAX as usize) as u32,
-            malformed_lines: session.malformed_lines.min(u32::MAX as usize) as u32,
-            degraded: session.malformed_lines > 0,
-        })
-        .collect()
 }

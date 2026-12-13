@@ -1,13 +1,12 @@
 {
 	"id": "implement-chunk",
 	"kind": "implement",
-	"prompt": "实现 chunk(arr, n)：按 n 切分成二维数组。",
+	"prompt": "实现 chunk(arr, n)，按正整数 n 切成二维数组，末组可不足 n 个。保留原数组。",
 	"files": {
-		"src/chunk.ts": "export function chunk(a:any[],n:number){return [a];}\n"
+		"src/chunk.ts": "export function chunk(a:unknown[],n:number){return [a];}\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "src/chunk.ts",
-		"text": "slice"
+		"type": "files",
+		"paths": ["src/chunk.ts"]
 	}
 }

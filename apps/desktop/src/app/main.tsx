@@ -2,8 +2,7 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { currentWindowLabel } from "../bridge/window";
 import { ContextMenuPortalProvider } from "../components/context-menu";
-import { GlassOverlay } from "../features/glass/ui/glass-overlay";
-import { App } from "./App";
+import { ViewBoundary } from "../components/view-boundary";
 import "../styles/index.css";
 
 const root = document.getElementById("root");
@@ -11,43 +10,48 @@ if (!root) {
 	throw new Error("#root element is missing");
 }
 
-/**
- * Which shell this renderer is.
- *
- * The glass overlay is a second window of the same app, not a second app: it
- * loads the same bundle, and the window label says which part to mount. It is
- * always dark — a floating glass panel reads on any wallpaper that way, and
- * its scrim is tuned for it.
- */
+// Both webviews share this HTML entry. The floating panel's scrim needs the
+// dark theme before its own stylesheet arrives, even on a light wallpaper.
 const isGlass = currentWindowLabel() === "glass";
 if (isGlass) {
 	document.documentElement.dataset.window = "glass";
 	document.documentElement.classList.add("dark");
 }
 
-/** Dev-only Agent Expression Playground: `/?playground=expression`. */
-const isPlayground =
-	import.meta.env.DEV &&
-	new URLSearchParams(window.location.search).get("playground") === "expression";
-const ExpressionPlayground = lazy(() =>
-	import("../features/expression/ui/playground").then((m) => ({ default: m.ExpressionPlayground })),
-);
-
-function Shell() {
-	if (isPlayground) {
-		return (
-			<Suspense fallback={null}>
-				<ExpressionPlayground />
-			</Suspense>
-		);
+// Each webview only needs one shell. In particular the glass window never
+// needs to evaluate the workbench's stores or mount its runtime.
+const Shell = lazy(async () => {
+	if (
+		import.meta.env.DEV &&
+		new URLSearchParams(location.search).get("playground") === "expression"
+	) {
+		const { ExpressionPlayground } = await import("../features/expression/ui/playground");
+		return { default: ExpressionPlayground };
 	}
-	return isGlass ? <GlassOverlay /> : <App />;
-}
+	if (isGlass) {
+		const { GlassOverlay } = await import("../features/glass/ui/glass-overlay");
+		return { default: GlassOverlay };
+	}
+	const { App } = await import("./App");
+	return { default: App };
+});
 
 createRoot(root).render(
 	<StrictMode>
 		<ContextMenuPortalProvider>
-			<Shell />
+			<ViewBoundary title="窗口加载失败。">
+				<Suspense
+					fallback={
+						isGlass ? null : (
+							<p role="status" className="sr-only">
+								正在打开工作台…
+							</p>
+						)
+					}
+				>
+					<Shell />
+				</Suspense>
+			</ViewBoundary>
 		</ContextMenuPortalProvider>
 	</StrictMode>,
 );

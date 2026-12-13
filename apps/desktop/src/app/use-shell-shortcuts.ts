@@ -1,4 +1,5 @@
 import { type Dispatch, type SetStateAction, useEffect } from "react";
+import { isTauriHost, openGlassOverlay } from "../bridge";
 import type { View } from "../components/nav-rail";
 import { gateOf, useCapabilityStore } from "../features/conversation/model/capability-store";
 import { canAbort, useConversationStore } from "../features/conversation/model/conversation-store";
@@ -8,7 +9,6 @@ import { useShellStore } from "../features/shell/model/shell-store";
 /** Open the native-glass palette; `false` means fall back to the CSS one. */
 async function openNativePalette(): Promise<boolean> {
 	try {
-		const { isTauriHost, openGlassOverlay } = await import("../bridge");
 		return isTauriHost ? await openGlassOverlay() : false;
 	} catch {
 		return false;

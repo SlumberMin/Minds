@@ -1,9 +1,13 @@
 # kind -> 策略文件、默认验收声明、预算。声明名与 minds-verification 的 ClaimKind 对齐。
 
+[kind.general]
+file = "general.md"
+acceptance = []
+
 [kind.explore]
 file = "explore.md"
 keywords = ["搜索", "查找", "定位", "search", "find", "where"]
-acceptance = ["FileChanged"]
+acceptance = []
 budget = { tool_calls = 30, minutes = 10 }
 skills = ["repository-research"]
 
@@ -31,7 +35,7 @@ skills = ["verify-before-done"]
 [kind.review]
 file = "review.md"
 keywords = ["审计", "security review", "audit"]
-acceptance = ["FileChanged"]
+acceptance = []
 budget = { tool_calls = 40, minutes = 15 }
 skills = ["security-review"]
 

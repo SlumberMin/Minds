@@ -46,6 +46,43 @@ fn disabled_is_never_reenabled_automatically() {
 }
 
 #[test]
+fn catalog_distinguishes_uninstalled_disabled_and_unsupported() {
+    let mut reg = Registry::default();
+    reg.install(catalog::context7()).expect("install");
+    reg.set_enabled("context7", false).expect("disable");
+    let entries = reg.with_catalog();
+    let status = |id: &str| {
+        &entries
+            .iter()
+            .find(|e| e.manifest.id == id)
+            .expect("entry")
+            .status
+    };
+    assert_eq!(status("anysearch"), &Status::NotInstalled);
+    assert_eq!(status("context7"), &Status::Disabled);
+    assert!(matches!(status("openui"), Status::Unsupported { .. }));
+    assert_eq!(entries.len(), catalog::builtin().len());
+    assert_eq!(reg.entries().len(), 1);
+}
+
+#[test]
+fn unsupported_renderer_cannot_be_promoted_or_injected() {
+    let mut reg = Registry::default();
+    ready(&mut reg, catalog::openui());
+    reg.set_enabled("openui", false).expect("off");
+    reg.set_enabled("openui", true).expect("on");
+    for c in ALL_CHECKS {
+        reg.record("openui", c, Ok(())).expect("record");
+    }
+    assert!(matches!(
+        reg.get("openui").expect("entry").status,
+        Status::Unsupported { .. }
+    ));
+    assert!(compose_policy_layer(&reg).is_empty());
+    assert!(task_hints(&reg, "图表").1.is_empty());
+}
+
+#[test]
 fn policy_layer_lists_only_ready() {
     let mut reg = Registry::default();
     ready(&mut reg, catalog::anysearch());

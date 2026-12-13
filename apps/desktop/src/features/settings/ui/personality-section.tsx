@@ -207,8 +207,7 @@ export function PersonalitySection() {
 					</fieldset>
 
 					<p className="text-2xs leading-relaxed text-muted-foreground">
-						改动即时生效，写入引擎配置。高级用户也可直接编辑配置文件后运行{" "}
-						<code className="rounded bg-accent px-1 font-mono">omp-style compose</code>。
+						偏好保存在 Minds 中，重新打开会话后生效。单独启动引擎时仍使用原有配置。
 					</p>
 				</div>
 			)}

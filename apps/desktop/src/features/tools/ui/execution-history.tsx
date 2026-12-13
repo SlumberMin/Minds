@@ -15,8 +15,7 @@ export const STATUS_META: Record<ToolExecution["status"], { label: string; tone:
 };
 
 export function ExecutionHistory() {
-	const getRecentExecutions = useToolsStore((s) => s.getRecentExecutions);
-	const recentExecutions = getRecentExecutions(100);
+	const recentExecutions = useToolsStore((s) => s.executions).slice(0, 100);
 
 	return (
 		<div className="flex flex-col gap-1 p-3">

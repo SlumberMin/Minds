@@ -27,20 +27,6 @@ interface SessionStatsState {
 
 let inflight: { sessionId: string; promise: Promise<void> } | null = null;
 
-async function fetchStats(
-	sessionId: string,
-	set: (update: Partial<SessionStatsState>) => void,
-	current: () => SessionStatsState,
-): Promise<void> {
-	try {
-		const stats = await sessionStats(sessionId);
-		// A session switch mid-query must not paint the old session's numbers.
-		if (current().sessionId === sessionId) set({ stats, failed: false, loading: false });
-	} catch {
-		if (current().sessionId === sessionId) set({ failed: true, loading: false });
-	}
-}
-
 export const useSessionStatsStore = create<SessionStatsState>()((set, get) => ({
 	sessionId: null,
 	stats: null,
@@ -58,7 +44,16 @@ export const useSessionStatsStore = create<SessionStatsState>()((set, get) => ({
 				? { sessionId, loading: true, stats: null, failed: false }
 				: { sessionId, loading: true },
 		);
-		const promise = fetchStats(sessionId, set, get);
+		// The same id may have been selected again (A → B → A). Only the
+		// request for this visit may complete its loading state.
+		const promise = sessionStats(sessionId).then(
+			(stats) => {
+				if (inflight?.promise === promise) set({ stats, failed: false, loading: false });
+			},
+			() => {
+				if (inflight?.promise === promise) set({ failed: true, loading: false });
+			},
+		);
 		inflight = { sessionId, promise };
 		void promise.finally(() => {
 			if (inflight?.promise === promise) inflight = null;

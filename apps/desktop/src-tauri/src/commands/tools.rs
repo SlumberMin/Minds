@@ -3,101 +3,77 @@
 //!
 //! These commands bridge the frontend tools feature to the MTS backend.
 
+mod discovery;
+mod recipes;
+mod records;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde_json::Value;
 use tauri::{Manager, State};
 
 use minds_tool_system::{
-    CallContext, ExecutionContext, McpClient, Recipe, RecipeExecutor, StdioMcpClient, ToolBundle,
-    ToolManifest, export_tools, generate_docs, generate_tool_doc, reload_recipes,
+    CallContext, RecipeResult, RuleDecision, SharedGateway, ToolBundle, ToolManifest, ToolResult,
+    export_tools, generate_docs, generate_tool_doc,
 };
 
+use crate::session::SessionManager;
 use crate::tool_system::MtsState;
 
-/// Tool execution record from the audit log.
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolExecutionRecord {
-    pub id: i64,
-    pub timestamp: String,
-    pub session_id: String,
-    pub tool_id: String,
-    pub args_hash: String,
-    pub status: String,
-    pub duration_ms: u64,
-    pub error_code: Option<String>,
-}
+pub use records::{RecipeSummary, ToolExecutionRecord, ToolPermissionRecord};
 
-/// Tool permission rule.
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ToolPermissionRecord {
-    pub tool_id: String,
-    pub decision: String,
-    pub reason: Option<String>,
-}
-
-/// Recipe summary for the list view.
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RecipeSummary {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-    pub version: String,
-    pub step_count: usize,
-}
-
-fn manifest_to_value(tool: &ToolManifest) -> Value {
-    serde_json::to_value(tool).unwrap_or(Value::Null)
+fn gateway(mts: &Mutex<MtsState>) -> Result<SharedGateway, String> {
+    Ok(mts
+        .lock()
+        .map_err(|e| format!("锁失败：{e}"))?
+        .gateway
+        .clone())
 }
 
 /// List all registered tools.
 #[tauri::command]
-pub fn list_tools(mts: State<'_, Mutex<MtsState>>) -> Result<Vec<Value>, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
+pub fn list_tools(mts: State<'_, Mutex<MtsState>>) -> Result<Vec<ToolManifest>, String> {
+    let gateway = gateway(&mts)?;
+    let registry = gateway
         .0
         .registry()
         .lock()
         .map_err(|e| format!("锁失败：{e}"))?;
-    Ok(registry
-        .all()
-        .iter()
-        .map(|t| manifest_to_value(t))
-        .collect())
+    Ok(registry.all().into_iter().cloned().collect())
 }
 
 /// Get a single tool by ID.
 #[tauri::command]
-pub fn get_tool(id: String, mts: State<'_, Mutex<MtsState>>) -> Result<Option<Value>, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
+pub fn get_tool(
+    id: String,
+    mts: State<'_, Mutex<MtsState>>,
+) -> Result<Option<ToolManifest>, String> {
+    let gateway = gateway(&mts)?;
+    let registry = gateway
         .0
         .registry()
         .lock()
         .map_err(|e| format!("锁失败：{e}"))?;
-    Ok(registry.get(&id).map(manifest_to_value))
+    Ok(registry.get(&id).cloned())
 }
 
 /// Search tools by name/description.
 #[tauri::command]
-pub fn search_tools(query: String, mts: State<'_, Mutex<MtsState>>) -> Result<Vec<Value>, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
+pub fn search_tools(
+    query: String,
+    mts: State<'_, Mutex<MtsState>>,
+) -> Result<Vec<ToolManifest>, String> {
+    let gateway = gateway(&mts)?;
+    let registry = gateway
         .0
         .registry()
         .lock()
         .map_err(|e| format!("锁失败：{e}"))?;
-    Ok(registry
-        .search(&query)
-        .iter()
-        .map(|t| manifest_to_value(t))
-        .collect())
+    Ok(registry.search(&query).into_iter().cloned().collect())
 }
 
 /// List recent tool executions from the audit log.
@@ -126,22 +102,7 @@ pub fn list_tool_executions(
 
     let entries = log.query(&filter).map_err(|e| format!("查询失败：{e}"))?;
 
-    Ok(entries
-        .into_iter()
-        .map(|entry| ToolExecutionRecord {
-            id: entry.id,
-            timestamp: entry.timestamp.to_rfc3339(),
-            session_id: entry.session_id,
-            tool_id: entry.tool_id,
-            args_hash: entry.args_hash,
-            status: serde_json::to_string(&entry.status)
-                .unwrap_or_default()
-                .trim_matches('"')
-                .to_string(),
-            duration_ms: entry.duration_ms,
-            error_code: entry.error_code,
-        })
-        .collect())
+    Ok(entries.into_iter().map(ToolExecutionRecord::from).collect())
 }
 
 /// List tool permission rules.
@@ -149,9 +110,8 @@ pub fn list_tool_executions(
 pub fn list_tool_permissions(
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<Vec<ToolPermissionRecord>, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let perms = state
-        .gateway
+    let gateway = gateway(&mts)?;
+    let perms = gateway
         .0
         .permissions()
         .read()
@@ -161,10 +121,7 @@ pub fn list_tool_permissions(
         .iter()
         .map(|rule| ToolPermissionRecord {
             tool_id: rule.pattern.clone(),
-            decision: serde_json::to_string(&rule.decision)
-                .unwrap_or_default()
-                .trim_matches('"')
-                .to_string(),
+            decision: rule.decision,
             reason: rule.reason.clone(),
         })
         .collect())
@@ -174,27 +131,22 @@ pub fn list_tool_permissions(
 #[tauri::command]
 pub fn set_tool_permission(
     tool_id: String,
-    decision: String,
+    decision: RuleDecision,
     reason: Option<String>,
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<(), String> {
-    let rule_decision = match decision.as_str() {
-        "allow" => minds_tool_system::RuleDecision::Allow,
-        "deny" => minds_tool_system::RuleDecision::Deny,
-        "ask" => minds_tool_system::RuleDecision::Ask,
-        other => return Err(format!("未知权限决策：{other}")),
-    };
-
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let mut perms = state
-        .gateway
+    if tool_id.trim().is_empty() {
+        return Err("工具 ID 不能为空".into());
+    }
+    let gateway = gateway(&mts)?;
+    let mut perms = gateway
         .0
         .permissions()
         .write()
         .map_err(|e| format!("锁失败：{e}"))?;
     perms.add_rule(minds_tool_system::ToolRule {
         pattern: tool_id,
-        decision: rule_decision,
+        decision,
         reason,
     });
     Ok(())
@@ -209,199 +161,73 @@ pub fn set_tool_permission(
 #[tauri::command]
 pub async fn execute_tool(
     tool_id: String,
-    args: Value,
+    args: serde_json::Map<String, Value>,
+    session_id: Option<String>,
+    sessions: State<'_, SessionManager>,
     mts: State<'_, Mutex<MtsState>>,
-) -> Result<Value, String> {
-    let gateway = {
+) -> Result<ToolResult, String> {
+    let gateway = gateway(&mts)?;
+    let mut ctx = CallContext::manual(session_id.as_deref().unwrap_or("manual"));
+    if let Some(id) = session_id {
+        ctx.workspace = recipes::session_workspace(&sessions, &id)?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        gateway
+            .0
+            .invoke(&tool_id, Value::Object(args), &ctx)
+            .map(|outcome| outcome.into_result())
+            .map_err(|e| format!("工具执行失败：{e}"))
+    })
+    .await
+    .map_err(|e| format!("执行任务失败：{e}"))?
+}
+
+#[tauri::command]
+pub async fn discover_mcp_tools(mts: State<'_, Mutex<MtsState>>) -> Result<usize, String> {
+    let (gateway, mcp) = {
         let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-        std::sync::Arc::clone(&state.gateway.0)
+        (state.gateway.clone(), state.mcp.clone())
     };
-    let ctx = CallContext::manual(format!("tool-{tool_id}"));
-    match gateway.invoke(&tool_id, args, &ctx) {
-        Ok(outcome) => Ok(serde_json::to_value(outcome.into_result()).unwrap_or(Value::Null)),
-        Err(minds_tool_system::ToolError::NotFound(id)) => Err(format!("工具未找到：{id}")),
-        Err(e) => Err(format!("{e}")),
-    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = minds_runtime_omp::mcp::config_path().ok_or("无法确定用户目录")?;
+        discovery::refresh(&path, &gateway.0, &mcp)
+    })
+    .await
+    .map_err(|e| format!("发现任务失败：{e}"))?
 }
 
-/// Discover tools from configured MCP servers.
-///
-/// Reads the MCP config snapshot, spawns a StdioMcpClient for each enabled
-/// stdio server, discovers tools, and registers them in the tool registry.
 #[tauri::command]
-pub async fn discover_mcp_tools(
-    app: tauri::AppHandle,
+pub fn list_recipes(
+    path: Option<String>,
     mts: State<'_, Mutex<MtsState>>,
-) -> Result<usize, String> {
-    let snapshot = commands_mcp_snapshot(&app)?;
-    let servers = snapshot
-        .get("servers")
-        .and_then(|s| s.as_array())
-        .cloned()
-        .unwrap_or_default();
-
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let mut total = 0;
-
-    for server in &servers {
-        let name = server.get("name").and_then(|n| n.as_str()).unwrap_or("");
-        let enabled = server
-            .get("enabled")
-            .and_then(|e| e.as_bool())
-            .unwrap_or(true);
-        let transport = server
-            .get("transport")
-            .and_then(|t| t.as_str())
-            .unwrap_or("stdio");
-
-        if !enabled || transport != "stdio" {
-            continue;
-        }
-
-        let command = server.get("target").and_then(|t| t.as_str()).unwrap_or("");
-        if command.is_empty() {
-            continue;
-        }
-
-        let client = match StdioMcpClient::spawn(name, command, &[]) {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-
-        let _tools = match client.list_tools() {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
-
-        {
-            let mut mcp = state.mcp.lock().map_err(|e| format!("锁失败：{e}"))?;
-            mcp.register_client(std::sync::Arc::new(client));
-            let discovered = mcp.discover_tools().unwrap_or_default();
-            total += discovered.len();
-
-            let mut registry = state
-                .gateway
-                .0
-                .registry()
-                .lock()
-                .map_err(|e| format!("锁失败：{e}"))?;
-            for tool in discovered {
-                registry.register(tool);
-            }
-        }
-    }
-
-    Ok(total)
+) -> Result<Vec<RecipeSummary>, String> {
+    let dir = PathBuf::from(path.as_deref().unwrap_or("recipes"));
+    recipes::refresh(&dir, &gateway(&mts)?.0)
 }
 
-/// Read the MCP config snapshot via the existing mcp command module.
-fn commands_mcp_snapshot(app: &tauri::AppHandle) -> Result<Value, String> {
-    let config_dir = app
-        .path()
-        .home_dir()
-        .map(|h| h.join(".omp").join("agent"))
-        .map_err(|e| format!("无法获取主目录：{e}"))?;
-    let mcp_path = config_dir.join("mcp.json");
-    if !mcp_path.exists() {
-        return Ok(serde_json::json!({"servers": []}));
-    }
-    let content =
-        std::fs::read_to_string(&mcp_path).map_err(|e| format!("读取 MCP 配置失败：{e}"))?;
-    serde_json::from_str(&content).map_err(|e| format!("解析 MCP 配置失败：{e}"))
-}
-
-/// List available recipes from a directory.
-#[tauri::command]
-pub fn list_recipes(path: Option<String>) -> Result<Vec<RecipeSummary>, String> {
-    let dir = path
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("recipes"));
-
-    if !dir.exists() {
-        return Ok(Vec::new());
-    }
-
-    let recipes = Recipe::load_dir(&dir).map_err(|e| format!("加载配方失败：{e}"))?;
-    Ok(recipes
-        .into_iter()
-        .map(|r| RecipeSummary {
-            id: r.id,
-            name: r.name,
-            description: r.description,
-            version: r.version,
-            step_count: r.steps.len(),
-        })
-        .collect())
-}
-
-/// Execute a recipe from a YAML file.
 #[tauri::command]
 pub async fn execute_recipe(
-    path: String,
-    inputs: Value,
+    recipe_id: String,
+    session_id: String,
+    inputs: HashMap<String, Value>,
+    sessions: State<'_, SessionManager>,
     mts: State<'_, Mutex<MtsState>>,
-) -> Result<Value, String> {
-    let recipe = Recipe::from_yaml_file(&std::path::PathBuf::from(&path))
-        .map_err(|e| format!("加载配方失败：{e}"))?;
-
-    // Take only the shared gateway handle under the lock; recipe execution
-    // (which may block on an approval card) runs outside every lock.
-    let gateway = {
-        let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-        state.gateway.clone()
-    };
-
-    let input_map: std::collections::HashMap<String, Value> = match inputs {
-        Value::Object(map) => map.into_iter().collect(),
-        _ => std::collections::HashMap::new(),
-    };
-
-    let recipe_id = recipe.id.clone();
+) -> Result<RecipeResult, String> {
+    let gateway = gateway(&mts)?;
+    let sessions = sessions.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let registry = gateway.0.registry();
-        let registry_guard = registry.lock().map_err(|e| format!("锁失败：{e}"))?;
-        let exec_ctx = ExecutionContext::new(format!("recipe-{recipe_id}"));
-        let executor = RecipeExecutor::with_gateway(
-            &registry_guard,
-            gateway.0.executor().as_ref(),
-            &gateway.0,
-        );
-        let result = executor
-            .execute(&recipe, input_map, &exec_ctx)
-            .map_err(|e| format!("执行配方失败：{e}"))?;
-        Ok::<Value, String>(serde_json::to_value(&result).unwrap_or(Value::Null))
+        recipes::run(&gateway.0, &sessions, &session_id, &recipe_id, inputs)
     })
     .await
     .map_err(|e| format!("执行配方任务失败：{e}"))?
 }
 
-/// Reload tools from a directory (hot-reload support).
 #[tauri::command]
 pub fn reload_tools(
     recipes_path: Option<String>,
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<usize, String> {
-    let dir = recipes_path
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("recipes"));
-
-    let recipes = reload_recipes(&dir)?;
-    let count = recipes.len();
-
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let mut registry = state
-        .gateway
-        .0
-        .registry()
-        .lock()
-        .map_err(|e| format!("锁失败：{e}"))?;
-
-    for recipe in recipes {
-        let manifest = minds_tool_system::recipe::recipe_to_manifest(&recipe);
-        registry.register(manifest);
-    }
-
-    Ok(count)
+    list_recipes(recipes_path, mts).map(|recipes| recipes.len())
 }
 
 /// Generate markdown documentation for a tool.
@@ -410,9 +236,8 @@ pub fn generate_tool_documentation(
     tool_id: String,
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<String, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
+    let gateway = gateway(&mts)?;
+    let registry = gateway
         .0
         .registry()
         .lock()
@@ -428,9 +253,8 @@ pub fn generate_tool_documentation(
 /// Generate documentation for all tools.
 #[tauri::command]
 pub fn generate_all_documentation(mts: State<'_, Mutex<MtsState>>) -> Result<String, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
+    let gateway = gateway(&mts)?;
+    let registry = gateway
         .0
         .registry()
         .lock()
@@ -447,15 +271,13 @@ pub fn export_tool_bundle(
     output_path: String,
     mts: State<'_, Mutex<MtsState>>,
 ) -> Result<String, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
+    let gateway = gateway(&mts)?;
+    let registry = gateway
         .0
         .registry()
         .lock()
         .map_err(|e| format!("锁失败：{e}"))?;
-    let perms = state
-        .gateway
+    let perms = gateway
         .0
         .permissions()
         .read()
@@ -470,6 +292,8 @@ pub fn export_tool_bundle(
     };
 
     let permissions = perms.rules().to_vec();
+    drop(registry);
+    drop(perms);
     let bundle = export_tools(&tools, &permissions, &[]);
 
     let path = std::path::PathBuf::from(&output_path);
@@ -487,9 +311,8 @@ pub fn import_tool_bundle(
     let path = std::path::PathBuf::from(&input_path);
     let bundle = ToolBundle::load_from_file(&path)?;
 
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let mut registry = state
-        .gateway
+    let gateway = gateway(&mts)?;
+    let mut registry = gateway
         .0
         .registry()
         .lock()
@@ -511,9 +334,8 @@ pub fn import_tool_bundle(
 /// Get tool dependency graph as JSON.
 #[tauri::command]
 pub fn get_tool_dependency_graph(mts: State<'_, Mutex<MtsState>>) -> Result<Value, String> {
-    let state = mts.lock().map_err(|e| format!("锁失败：{e}"))?;
-    let registry = state
-        .gateway
+    let gateway = gateway(&mts)?;
+    let registry = gateway
         .0
         .registry()
         .lock()

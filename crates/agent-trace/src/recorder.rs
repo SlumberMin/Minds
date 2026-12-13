@@ -16,7 +16,6 @@ pub struct TraceRecorder {
     current_trace: Option<Trace>,
     spans: Vec<Span>,
     active_spans: HashMap<String, SpanBuilder>,
-    next_id: u64,
 }
 
 impl Default for TraceRecorder {
@@ -31,21 +30,16 @@ impl TraceRecorder {
             current_trace: None,
             spans: Vec::new(),
             active_spans: HashMap::new(),
-            // Seed from the clock so a restarted recorder cannot mint span
-            // ids that collide with rows already in the database.
-            next_id: now_micros().max(0) as u64,
         }
     }
 
     fn mint_id(&mut self) -> String {
-        self.next_id += 1;
-        format!("span-{}", self.next_id)
+        format!("span-{}", crate::new_id())
     }
 
     /// Start a new trace for a conversation turn.
     pub fn begin_trace(&mut self, session_id: Option<String>, title: Option<String>) -> TraceId {
-        self.next_id += 1;
-        let id = format!("trace-{}-{}", now_micros(), self.next_id);
+        let id = format!("trace-{}", crate::new_id());
         let trace = Trace {
             id: id.clone(),
             session_id,
@@ -82,6 +76,15 @@ impl TraceRecorder {
         };
         self.active_spans.insert(id.clone(), builder);
         Some(id)
+    }
+
+    /// The runtime already aggregated all model calls in this turn.
+    pub fn record_turn_usage(&mut self, span_id: &str, usage: &crate::usage::TurnUsage) {
+        if let Some(builder) = self.active_spans.get_mut(span_id)
+            && builder.kind == SpanKind::Agent
+        {
+            usage.record(&mut builder.events);
+        }
     }
 
     /// Finish the agent span with the given status.
@@ -242,41 +245,34 @@ impl TraceRecorder {
 
     /// Finish the current trace.
     pub fn finish_trace(&mut self, status: TraceStatus) -> Option<Trace> {
+        self.close_active(status);
         let trace = self.current_trace.as_mut()?;
         trace.status = status;
         trace.finished_at = Some(now_micros());
-        // Close any still-active spans.
-        let active_keys: Vec<String> = self.active_spans.keys().cloned().collect();
-        for key in active_keys {
-            if let Some(builder) = self.active_spans.remove(&key) {
-                self.spans.push(builder.finish_with_error(SpanError {
-                    kind: "trace-ended".into(),
-                    message: "trace finished while span was still active".into(),
-                    category: ErrorCategory::ExecutionFailure,
-                    recovery_action: RecoveryAction::None,
-                }));
-            }
-        }
         Some(trace.clone())
     }
 
-    /// Take the completed trace and its spans, clearing the recorder.
-    /// Any still-active spans are closed with an error.
-    pub fn take_completed(&mut self) -> Option<(Trace, Vec<Span>)> {
-        let mut trace = self.current_trace.take()?;
-        trace.finished_at = Some(now_micros());
-        // Close any still-active spans.
-        let active_keys: Vec<String> = self.active_spans.keys().cloned().collect();
-        for key in active_keys {
-            if let Some(builder) = self.active_spans.remove(&key) {
-                self.spans.push(builder.finish_with_error(SpanError {
+    fn close_active(&mut self, status: TraceStatus) {
+        for (_, builder) in self.active_spans.drain() {
+            let span = if status == TraceStatus::Cancelled {
+                builder.finish(SpanStatus::Unset, None)
+            } else {
+                builder.finish_with_error(SpanError {
                     kind: "trace-ended".into(),
                     message: "trace finished while span was still active".into(),
                     category: ErrorCategory::ExecutionFailure,
                     recovery_action: RecoveryAction::None,
-                }));
-            }
+                })
+            };
+            self.spans.push(span);
         }
+    }
+
+    /// Take the completed trace and its spans, clearing the recorder.
+    pub fn take_completed(&mut self) -> Option<(Trace, Vec<Span>)> {
+        let mut trace = self.current_trace.take()?;
+        trace.finished_at.get_or_insert_with(now_micros);
+        self.close_active(trace.status);
         let spans = std::mem::take(&mut self.spans);
         Some((trace, spans))
     }

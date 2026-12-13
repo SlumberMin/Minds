@@ -1,373 +1,183 @@
-//! Eval runner — drives OMP via RPC to execute eval tasks and judge results.
-//!
-//! Usage: `cargo run --bin eval-runner -- [--live] [--repeat N] [--tasks TASK_ID...] [--limit N]`
-//!        `cargo run --bin eval-runner -- --compare BASE.json CAND.json`
-//!
-//! Each task runs in an isolated temp directory. With `--live` the runner
-//! spawns the real OMP (`$MINDS_OMP_BIN` or `omp` on PATH) in rpc-ui mode
-//! with `--approval-mode yolo` (safe: temp dir, disposable), submits the
-//! prompt, waits for the turn to settle, then judges the result against the
-//! task's criteria (exit-code, file-contains, diff-includes, diff-excludes).
-//! Without `--live` it only judges the seed files — a structural check that
-//! the judge logic works, NOT a model run; output says so plainly.
+//! Default: offline judge and policy controls. Only --live may launch a runtime.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Instant;
-
+mod behavior;
+mod controls;
 mod experiment;
+mod judge;
+mod live;
 mod metrics;
+mod proposal;
+mod report;
+mod task;
 
-use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Deserialize)]
-struct Task {
-    id: String,
-    #[allow(dead_code)]
-    kind: String,
-    #[allow(dead_code)]
-    prompt: String,
-    #[serde(default)]
-    files: HashMap<String, String>,
-    judge: Judge,
-}
+use anyhow::{Context, Result, bail, ensure};
+use minds_intelligence_policy::PolicyResolver;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "kebab-case")]
-enum Judge {
-    #[serde(rename = "exit-code")]
-    ExitCode { command: String },
-    #[serde(rename = "file-contains")]
-    FileContains { path: String, text: String },
-    #[serde(rename = "diff-includes")]
-    DiffIncludes { path: String },
-    #[serde(rename = "diff-excludes")]
-    DiffExcludes { path: String },
-}
+use crate::report::Run;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct TaskResult {
-    pub task_id: String,
-    #[serde(default)]
-    pub kind: String,
-    pub passed: bool,
-    pub duration_ms: u64,
-    error: Option<String>,
-}
-
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    if args.iter().any(|a| a == "--compare") {
-        run_compare(&args);
-        return;
+fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [mode, prompt] if mode == "--classify" || mode == "--policy" => {
+            let policy = PolicyResolver::embedded();
+            let kind = policy.resolve(prompt, None).contract.kind;
+            if mode == "--classify" {
+                println!("{}", kind.as_str());
+            } else {
+                println!(
+                    "{}",
+                    serde_json::json!({
+                        "kind": kind,
+                        "prefix": policy.stable_prefix(),
+                        "prepared": policy.prepare(prompt, "", "", None),
+                    })
+                );
+            }
+            Ok(())
+        }
+        [mode, a, b] if mode == "--compare" => {
+            let read = |path: &str| -> Result<Run> {
+                serde_json::from_slice(&std::fs::read(path).with_context(|| path.to_owned())?)
+                    .with_context(|| format!("{path} 缺少有效实跑元数据，旧数组与离线自检不可比较"))
+            };
+            experiment::print(&read(a)?, &read(b)?)
+        }
+        _ => run(Path::new("eval"), args),
     }
-    let tasks_dir = PathBuf::from("eval/tasks");
-    let mut tasks: Vec<Task> = Vec::new();
-    let mut limit: Option<usize> = None;
-    let mut repeat: usize = 1;
-    let mut filter: Vec<String> = Vec::new();
-    let live = args.iter().any(|a| a == "--live");
+}
 
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
+fn run(root: &Path, args: Vec<String>) -> Result<()> {
+    let mut live = false;
+    let mut limit = None;
+    let mut repeat = 1;
+    let mut filter = Vec::new();
+    let mut output = None;
+    let mut args = args.into_iter().peekable();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--live" => live = true,
+            "--tasks" => {
+                let before = filter.len();
+                while args.peek().is_some_and(|arg| !arg.starts_with("--")) {
+                    filter.push(args.next().unwrap());
+                }
+                ensure!(filter.len() > before, "--tasks 缺少题号");
+            }
             "--limit" => {
-                i += 1;
-                limit = args.get(i).and_then(|s| s.parse().ok());
+                let count: usize = args.next().context("--limit 缺少数值")?.parse()?;
+                ensure!(count > 0, "--limit 必须为正整数");
+                limit = Some(count);
             }
             "--repeat" => {
-                i += 1;
-                repeat = args
-                    .get(i)
-                    .and_then(|s| s.parse().ok())
-                    .filter(|n: &usize| *n >= 1)
-                    .unwrap_or(1);
+                repeat = args.next().context("--repeat 缺少数值")?.parse()?;
+                ensure!(repeat > 0, "--repeat 必须为正整数");
             }
-            "--tasks" => {
-                i += 1;
-                while i < args.len() && !args[i].starts_with("--") {
-                    filter.push(args[i].clone());
-                    i += 1;
-                }
-                continue;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-
-    if let Ok(entries) = std::fs::read_dir(&tasks_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
-                continue;
-            }
-            if let Ok(text) = std::fs::read_to_string(&path)
-                && let Ok(task) = serde_json::from_str::<Task>(&text)
-                && (filter.is_empty() || filter.contains(&task.id))
-            {
-                tasks.push(task);
-            }
+            "--output" => output = Some(PathBuf::from(args.next().context("--output 缺少路径")?)),
+            _ => bail!("无效命令或参数 {flag}"),
         }
     }
-
-    tasks.sort_by(|a, b| a.id.cmp(&b.id));
-    if let Some(n) = limit {
-        tasks.truncate(n);
-    }
-
-    println!(
-        "Running {} tasks x{} ({})...",
-        tasks.len(),
-        repeat,
-        if live {
-            "live omp run"
-        } else {
-            "structural seed judge — not a model run"
-        }
+    ensure!(
+        live || (output.is_none() && repeat == 1),
+        "--output 和多遍评测仅适用于 --live"
     );
-    let mut results: Vec<TaskResult> = Vec::new();
-    let mut passed = 0;
-
-    for _repetition in 0..repeat {
-        for task in &tasks {
-            print!("  {} ... ", task.id);
-            let start = Instant::now();
-            match run_task(task, live) {
-                Ok(true) => {
-                    println!("✓");
-                    passed += 1;
-                    results.push(TaskResult {
-                        task_id: task.id.clone(),
-                        kind: task.kind.clone(),
-                        passed: true,
-                        duration_ms: start.elapsed().as_millis() as u64,
-                        error: None,
-                    });
-                }
-                Ok(false) => {
-                    println!("✗");
-                    results.push(TaskResult {
-                        task_id: task.id.clone(),
-                        kind: task.kind.clone(),
-                        passed: false,
-                        duration_ms: start.elapsed().as_millis() as u64,
-                        error: Some("judge failed".into()),
-                    });
-                }
-                Err(e) => {
-                    println!("✗ {e}");
-                    results.push(TaskResult {
-                        task_id: task.id.clone(),
-                        kind: task.kind.clone(),
-                        passed: false,
-                        duration_ms: start.elapsed().as_millis() as u64,
-                        error: Some(e),
-                    });
-                }
-            }
+    let mut tasks = task::load(root)?;
+    for id in &filter {
+        ensure!(tasks.iter().any(|t| &t.id == id), "未知题号 {id}");
+    }
+    tasks.retain(|task| filter.is_empty() || filter.contains(&task.id));
+    if let Some(limit) = limit {
+        tasks.truncate(limit);
+    }
+    let policy = PolicyResolver::embedded();
+    controls::check(&tasks, &policy)?;
+    let mut disagreements = 0;
+    for task in &tasks {
+        let routed = policy.resolve(&task.prompt, None).contract.kind;
+        if routed != task.kind {
+            println!("  {} 标注 {:?}，生产分类 {routed:?}", task.id, task.kind);
+            disagreements += 1;
         }
     }
-
-    println!("\n{}/{} passed", passed, results.len());
-    let stats = metrics::summarize(&results);
-    println!("overall: {}", metrics::format_summary(&stats));
-    for (kind, kind_stats) in metrics::by_kind(&results) {
-        println!("  {kind}: {}", metrics::format_summary(&kind_stats));
-    }
-    if repeat > 1 {
-        let mut per_task: std::collections::BTreeMap<&str, (usize, usize)> =
-            std::collections::BTreeMap::new();
-        for result in &results {
-            let entry = per_task.entry(result.task_id.as_str()).or_default();
-            entry.1 += 1;
-            if result.passed {
-                entry.0 += 1;
-            }
-        }
-        println!("per-task pass counts over {repeat} runs:");
-        for (task_id, (won, total)) in per_task {
-            println!("  {task_id}: {won}/{total}");
-        }
+    println!("生产策略分类与标签分歧 {disagreements}/{}", tasks.len());
+    if !live {
+        behavior::check(tasks.iter().map(|t| t.id.as_str()))?;
+        println!(
+            "离线自检完成，{} 题已核对空白、正确、错误和越界对照，并验证内置种子及参考解。未调用模型，未生成模型成绩。",
+            tasks.len()
+        );
+        return Ok(());
     }
 
-    // Write results to eval/results.json
-    let results_path = PathBuf::from("eval/results.json");
-    if let Ok(json) = serde_json::to_string_pretty(&results) {
-        let _ = std::fs::write(&results_path, json);
-        println!("Results written to {}", results_path.display());
-    }
-}
-
-fn run_task(task: &Task, live: bool) -> Result<bool, String> {
-    // Create a temp directory for this task.
-    let temp_dir =
-        std::env::temp_dir().join(format!("minds-eval-{}-{}", task.id, std::process::id()));
-    let _ = std::fs::remove_dir_all(&temp_dir);
-    std::fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
-
-    // Write seed files.
-    for (path, content) in &task.files {
-        let full_path = temp_dir.join(path);
-        if let Some(parent) = full_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        std::fs::write(&full_path, content).map_err(|e| e.to_string())?;
-    }
-
-    if live {
-        run_live_prompt(task, &temp_dir)?;
-    }
-
-    let result = judge_task(task, &temp_dir)?;
-
-    // Cleanup, unless asked to keep the directory for inspection.
-    if std::env::var_os("MINDS_EVAL_KEEP").is_none() {
-        let _ = std::fs::remove_dir_all(&temp_dir);
-    } else {
-        eprintln!("[eval] kept {}", temp_dir.display());
-    }
-
-    Ok(result)
-}
-
-/// Spawn the real runtime in the task's temp directory, submit the prompt,
-/// and wait for the turn to settle (bounded). Approval mode is yolo
-/// because the directory is disposable and nobody is there to answer a
-/// card; the frame receiver is kept alive but unused (prompt_and_wait
-/// correlates its own result).
-fn run_live_prompt(task: &Task, work_dir: &Path) -> Result<(), String> {
-    let binary = std::env::var("MINDS_OMP_BIN").unwrap_or_else(|_| "omp".to_string());
-    let mut child = Command::new(&binary)
-        .args(["--mode", "rpc-ui", "--approval-mode", "yolo", "--no-title"])
-        .current_dir(work_dir)
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("spawn {binary}: {e}"))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "runtime stdout unavailable".to_string())?;
-    let stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| "runtime stdin unavailable".to_string())?;
-    let (client, _frames) =
-        omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default())
-            .map_err(|e| format!("connect {binary}: {e}"))?;
-    let prompt = omp_rpc::PromptCommand {
-        message: task.prompt.clone(),
-        images: None,
-        streaming_behavior: None,
-    };
-    let waited = client.prompt_and_wait(&prompt, std::time::Duration::from_secs(300));
-    if std::env::var_os("MINDS_EVAL_DEBUG").is_some() {
-        match &waited {
-            Ok(turn) => eprintln!("[eval-debug] prompt turn ok: {turn:?}"),
-            Err(error) => eprintln!("[eval-debug] prompt turn error: {error}"),
-        }
-    }
-    let _ = client.close();
-    let _ = child.kill();
-    let _ = child.wait();
-    let turn = waited.map_err(|e| format!("prompt failed: {e}"))?;
-    // A settled-but-errored turn (provider quota, auth, ...) arrives as Ok
-    // with an error status: surface its message instead of letting the
-    // judge report a bare "judge failed" that hides the real cause.
-    if let Some(result) = &turn.result
-        && result.status == omp_rpc::PromptStatus::Error
-    {
-        let detail = result
-            .error
-            .as_ref()
-            .map(|error| error.message.clone())
-            .unwrap_or_else(|| "unknown provider error".to_string());
-        return Err(format!("provider error: {detail}"));
-    }
+    let path = output.unwrap_or_else(|| root.join("results.json"));
+    ensure!(
+        !path.try_exists()?,
+        "{} 已存在，请用 --output 指定新文件",
+        path.display()
+    );
+    let directory = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(directory)?;
+    println!(
+        "--live 隔离策略评测，{} 题 × {repeat} 次。无宿主项目、宿主网关或工具，静态判定，不执行文件提案。",
+        tasks.len()
+    );
+    let report = report::run_live(&tasks, repeat, &policy)?;
+    serde_json::to_writer_pretty(file.as_file_mut(), &report)?;
+    file.persist_noclobber(&path)?;
+    metrics::print(&report.results);
+    println!("实跑记录已保存到 {}", path.display());
     Ok(())
 }
 
-fn read_optional(path: PathBuf) -> Option<String> {
-    std::fs::read_to_string(path).ok()
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn judge_task(task: &Task, work_dir: &Path) -> Result<bool, String> {
-    match &task.judge {
-        Judge::ExitCode { command } => {
-            // `sh` does not exist on a stock Windows install; use cmd there,
-            // matching the shell selection the hooks runner makes.
-            let (program, flag) = if cfg!(windows) {
-                ("cmd", "/C")
-            } else {
-                ("sh", "-c")
-            };
-            let status = Command::new(program)
-                .arg(flag)
-                .arg(command)
-                .current_dir(work_dir)
-                .status()
-                .map_err(|e| e.to_string())?;
-            Ok(status.success())
-        }
-        Judge::FileContains { path, text } => {
-            let full_path = work_dir.join(path);
-            let content = std::fs::read_to_string(&full_path).map_err(|e| e.to_string())?;
-            Ok(content.contains(text))
-        }
-        Judge::DiffIncludes { path } => {
-            // Changed relative to the seed snapshot (or newly created).
-            Ok(read_optional(work_dir.join(path)) != task.files.get(path).cloned())
-        }
-        Judge::DiffExcludes { path } => {
-            // Untouched relative to the seed snapshot (still absent counts
-            // as untouched; appearing counts as a change).
-            Ok(read_optional(work_dir.join(path)) == task.files.get(path).cloned())
-        }
+    #[test]
+    fn offline_controls_leave_no_results_and_do_not_replace_an_existing_report() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("tasks");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("review-null.json"),
+            include_str!("../tasks/review-null.json"),
+        )
+        .unwrap();
+        let output = root.path().join("results.json");
+        run(root.path(), vec![]).unwrap();
+        assert!(!output.exists());
+        std::fs::write(&output, "saved").unwrap();
+        run(root.path(), vec![]).unwrap();
+        assert_eq!(std::fs::read_to_string(output).unwrap(), "saved");
+        assert!(run(root.path(), vec!["--tasks".into(), "missing".into()]).is_err());
+        let path = dir.join("review-null.json");
+        let seed = std::fs::read_to_string(&path).unwrap();
+        let mut changed: serde_json::Value = serde_json::from_str(&seed).unwrap();
+        changed["files"]["src/get.ts"] = "replacement".into();
+        std::fs::write(&path, changed.to_string()).unwrap();
+        assert!(task::load(root.path()).is_err());
+        std::fs::write(&path, seed).unwrap();
+        std::fs::write(dir.join("broken.json"), "{").unwrap();
+        assert!(run(root.path(), vec![]).is_err());
     }
-}
 
-/// `--compare BASELINE.json CANDIDATE.json`: A/B comparison over two stored
-/// result files (each a JSON array of task results as written by a run).
-fn run_compare(args: &[String]) {
-    let position = args.iter().position(|a| a == "--compare").expect("flag");
-    let (Some(base_path), Some(cand_path)) = (args.get(position + 1), args.get(position + 2))
-    else {
-        eprintln!("usage: eval-runner --compare BASELINE.json CANDIDATE.json");
-        std::process::exit(2);
-    };
-    let load = |path: &str| -> Vec<TaskResult> {
-        let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"));
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse {path}: {e}"))
-    };
-    let baseline = load(base_path);
-    let candidate = load(cand_path);
-    let base_outcomes: Vec<bool> = baseline.iter().map(|r| r.passed).collect();
-    let cand_outcomes: Vec<bool> = candidate.iter().map(|r| r.passed).collect();
-    let report = experiment::compare(&base_outcomes, &cand_outcomes);
-    println!(
-        "baseline: {}/{} passed ({:.1}%), Wilson [{:.3}, {:.3}]",
-        report.baseline.passed,
-        report.baseline.n,
-        report.baseline.rate * 100.0,
-        report.baseline.wilson_low,
-        report.baseline.wilson_high,
-    );
-    println!(
-        "candidate: {}/{} passed ({:.1}%), Wilson [{:.3}, {:.3}]",
-        report.candidate.passed,
-        report.candidate.n,
-        report.candidate.rate * 100.0,
-        report.candidate.wilson_low,
-        report.candidate.wilson_high,
-    );
-    println!(
-        "delta: {:+.1}pp, z={:.2}, p={:.3}",
-        report.delta * 100.0,
-        report.z,
-        report.p_value,
-    );
-    println!("verdict: {}", report.verdict);
+    #[test]
+    fn production_policy_keeps_readonly_intent_and_passthrough_commands() {
+        let policy = PolicyResolver::embedded();
+        for (raw, expected) in [
+            ("审查这次失败的构建，不要修改代码", "review"),
+            ("帮我查一下今天最新的相关技术动态", "explore"),
+            ("你好", "general"),
+        ] {
+            let text = policy.prepare(raw, "失败时可重试", "配置", None);
+            assert_eq!(policy.resolve(raw, None).contract.kind.as_str(), expected);
+            assert_eq!(text.matches(raw).count(), 1);
+            assert!(!text.contains("FileChanged"));
+        }
+        assert_eq!(policy.prepare("/compact", "失败", "配置", None), "/compact");
+    }
 }

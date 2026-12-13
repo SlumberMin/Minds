@@ -17,21 +17,37 @@ fn scope(workspace_id: Option<String>) -> Scope {
     workspace_id.map_or(Scope::Global, Scope::Project)
 }
 
-/// Whether "本会话都允许" is enabled for memory approvals.
-#[tauri::command]
-pub fn memory_session_override_enabled(
-    approvals: tauri::State<'_, crate::memory_approval::MemoryApprovals>,
-) -> bool {
-    approvals.session_override_enabled()
+/// Memory consent belongs to the open session that produced the card.
+fn memory_card(
+    policies: &crate::policy_registry::PolicyRegistry,
+    session_id: &str,
+    request_id: &str,
+) -> Result<crate::memory_approval::MemoryApprovals, String> {
+    policies
+        .get(session_id)
+        .map(|(session, _)| session.memory)
+        .filter(|memory| memory.contains(request_id))
+        .ok_or_else(|| "记忆确认卡已失效".to_owned())
 }
 
-/// Toggle "本会话都允许" for memory approvals in this session.
+#[tauri::command]
+pub fn memory_session_override_enabled(
+    policies: tauri::State<'_, crate::policy_registry::PolicyRegistry>,
+    session_id: String,
+    request_id: String,
+) -> Result<bool, String> {
+    Ok(memory_card(&policies, &session_id, &request_id)?.session_override_enabled())
+}
+
 #[tauri::command]
 pub fn memory_set_session_override(
-    approvals: tauri::State<'_, crate::memory_approval::MemoryApprovals>,
+    policies: tauri::State<'_, crate::policy_registry::PolicyRegistry>,
+    session_id: String,
+    request_id: String,
     enabled: bool,
-) {
-    approvals.set_session_override(enabled);
+) -> Result<(), String> {
+    memory_card(&policies, &session_id, &request_id)?.set_session_override(enabled);
+    Ok(())
 }
 
 #[tauri::command]

@@ -6,7 +6,7 @@
 //! trimming happened. Compression is lossy by design and says so — a digest
 //! that pretends to be complete is worse than none.
 
-use crate::estimate_tokens;
+use crate::{estimate_tokens, tokens, units};
 
 /// One compressible history entry: a turn, a tool result, a note.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,10 +48,11 @@ impl HistoryEntry {
 pub struct CompressionReport {
     /// Entries after compression, in the original order.
     pub entries: Vec<String>,
-    /// Tokens before and after.
+    /// Estimated tokens before and after joining entries with a single LF.
+    /// Pinned entries and minimum stubs can exceed the requested budget.
     pub tokens_before: usize,
     pub tokens_after: usize,
-    /// How many entries were reduced to their first line.
+    /// Number of distinct entries reduced to a digest or a stub.
     pub compressed: usize,
 }
 
@@ -65,60 +66,71 @@ pub struct CompressionReport {
 ///    carrying only their id.
 /// 3. Pinned entries are never touched.
 pub fn compress_to_budget(entries: &[HistoryEntry], budget: usize) -> CompressionReport {
-    let tokens_before: usize = entries.iter().map(HistoryEntry::tokens).sum();
-    let mut texts: Vec<String> = entries.iter().map(|e| e.text.clone()).collect();
-    let mut compressed = 0usize;
-
-    let total = |texts: &[String]| texts.iter().map(|t| estimate_tokens(t)).sum::<usize>();
-
-    // Pass 1: first-line digest, oldest unpinned first.
-    for index in (0..entries.len()).rev() {
-        if total(&texts) <= budget {
-            break;
-        }
-        if entries[index].pinned {
-            continue;
-        }
-        let digest = first_line_digest(&texts[index]);
-        if digest.len() < texts[index].len() {
-            texts[index] = digest;
-            compressed += 1;
-        }
-    }
-
-    // Pass 2: id-only stub for whatever is still too large.
-    for index in (0..entries.len()).rev() {
-        if total(&texts) <= budget {
-            break;
-        }
-        if entries[index].pinned {
-            continue;
-        }
-        let stub = format!("[{} 已压缩]", entries[index].id);
-        if estimate_tokens(&stub) < estimate_tokens(&texts[index]) {
-            texts[index] = stub;
-            compressed += 1;
+    let mut texts: Vec<_> = entries.iter().map(|entry| entry.text.clone()).collect();
+    let mut sizes: Vec<_> = texts.iter().map(|text| units(text)).collect();
+    let mut total = sizes.iter().sum::<usize>() + entries.len().saturating_sub(1) * units("\n");
+    let tokens_before = tokens(total);
+    for digest_pass in [true, false] {
+        for (i, entry) in entries.iter().enumerate() {
+            if tokens(total) <= budget {
+                break;
+            }
+            if entry.pinned {
+                continue;
+            }
+            let candidate = if digest_pass {
+                let Some(digest) = first_line_digest(&entry.text) else {
+                    continue;
+                };
+                digest
+            } else {
+                format!("[{} 已压缩]", entry.id)
+            };
+            let size = units(&candidate);
+            if size < sizes[i] {
+                total -= sizes[i] - size;
+                sizes[i] = size;
+                texts[i] = candidate;
+            }
         }
     }
 
-    let tokens_after = total(&texts);
+    let compressed = entries
+        .iter()
+        .zip(&texts)
+        .filter(|(entry, text)| entry.text.as_str() != text.as_str())
+        .count();
     CompressionReport {
         entries: texts,
         tokens_before,
-        tokens_after,
+        tokens_after: tokens(total),
         compressed,
     }
 }
 
-/// First line of `text`, capped so a single very long line still shrinks.
-fn first_line_digest(text: &str) -> String {
-    let first = text.lines().next().unwrap_or_default().trim_end();
+/// Only shorten a long line at an unambiguous boundary. Complex sequences
+/// (combining marks, joined emoji, flags) stay intact. If there is no such
+/// boundary the second pass can use the labelled stub instead.
+fn first_line_digest(text: &str) -> Option<String> {
     const CAP_CHARS: usize = 160;
-    let mut digest: String = first.chars().take(CAP_CHARS).collect();
-    if first.chars().count() > CAP_CHARS {
-        digest.push('…');
+    let first = text.lines().next()?.trim_end();
+    if first.is_empty() {
+        return None;
     }
-    digest
+    let simple = |c: char| c.is_ascii() || ('\u{4e00}'..='\u{9fff}').contains(&c);
+    let mut previous_simple = false;
+    let mut boundary = None;
+    for (index, (offset, ch)) in first.char_indices().enumerate() {
+        let current_simple = simple(ch);
+        if previous_simple && current_simple {
+            boundary = Some(offset);
+        }
+        if index == CAP_CHARS {
+            return boundary.map(|end| format!("{}…", &first[..end]));
+        }
+        previous_simple = current_simple;
+    }
+    Some(first.to_owned())
 }
 
 #[cfg(test)]
@@ -167,8 +179,57 @@ mod tests {
     #[test]
     fn digest_keeps_first_line_and_marks_truncation() {
         let long = format!("{}\nsecond line", "y".repeat(200));
-        let digest = first_line_digest(&long);
+        let digest = first_line_digest(&long).expect("safe cut");
         assert!(digest.ends_with('…'));
         assert!(digest.chars().count() <= 161);
+    }
+
+    #[test]
+    fn joined_cost_includes_separators_and_rounds_once() {
+        for texts in [
+            vec![],
+            vec!["abcd", "中文"],
+            vec!["a", "b", "c"],
+            vec!["🙂", "ä", "🧑‍💻"],
+        ] {
+            let entries = texts
+                .iter()
+                .map(|t| HistoryEntry::pinned("goal", *t))
+                .collect::<Vec<_>>();
+            let report = compress_to_budget(&entries, 0);
+            assert_eq!(report.tokens_before, estimate_tokens(&texts.join("\n")));
+            assert_eq!(report.tokens_after, report.tokens_before);
+            assert_eq!(report.entries, texts);
+            assert_eq!(report.compressed, 0);
+        }
+    }
+
+    #[test]
+    fn exact_boundary_preserves_recent_entry_and_counts_each_change_once() {
+        let entries = [
+            HistoryEntry::new("first", "旧\n补充信息"),
+            HistoryEntry::new("second", "新\nabcd"),
+        ];
+        let budget = estimate_tokens("旧\n新\nabcd");
+        let report = compress_to_budget(&entries, budget);
+        assert_eq!(report.entries, ["旧", "新\nabcd"]);
+        assert_eq!(report.tokens_after, budget);
+        assert_eq!(report.compressed, 1);
+        let report = compress_to_budget(&[HistoryEntry::new("x", "汉".repeat(300))], 8);
+        assert_eq!(report.compressed, 1);
+        assert_eq!(report.entries, ["[x 已压缩]"]);
+        assert_eq!(report.tokens_after, estimate_tokens(&report.entries[0]));
+    }
+
+    #[test]
+    fn digest_never_splits_a_multibyte_or_joined_symbol() {
+        let han = first_line_digest(&"中".repeat(161)).unwrap();
+        assert_eq!(han, format!("{}…", "中".repeat(160)));
+        for cluster in ["e\u{301}", "👩‍💻", "🇨🇳", "👍🏽"] {
+            let text = format!("{}{cluster}rest", "x".repeat(159));
+            let digest = first_line_digest(&text).unwrap();
+            assert!(digest.trim_end_matches('…').chars().all(|c| c == 'x'));
+        }
+        assert!(first_line_digest(&"👩‍💻".repeat(100)).is_none());
     }
 }

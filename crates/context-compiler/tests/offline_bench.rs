@@ -37,7 +37,7 @@ fn large_repo_forces_trimming_without_overrun() {
         .filter(|l| !l.trim().is_empty())
         .map(str::to_string)
         .collect();
-    let raw: usize = items.iter().map(|s| estimate_tokens(s)).sum();
+    let raw = estimate_tokens(&items.join("\n"));
     println!(
         "pressure: {} candidate lines, raw {raw} tokens",
         items.len()
@@ -58,7 +58,8 @@ fn large_repo_forces_trimming_without_overrun() {
             "  budget {budget:>4}: used {:>4}, dropped {dropped}",
             out.ledger.used
         );
-        assert!(out.ledger.used <= budget);
+        assert_eq!(out.ledger.used, estimate_tokens(&out.text));
+        assert!(out.ledger.used <= budget / 2);
         if raw > budget {
             assert!(dropped > 0, "budget {budget} should force trimming");
         }
@@ -99,11 +100,12 @@ fn benchmark_tasks_never_overrun_budget() {
             format!("- task kind: {}", task["kind"].as_str().unwrap_or("?")),
             format!("- prompt echo: {prompt}"),
         ];
-        raw_total += map_items
+        let candidates = map_items
             .iter()
             .chain(&memory_items)
-            .map(|s| estimate_tokens(s))
-            .sum::<usize>();
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        raw_total += estimate_tokens(&candidates.join("\n"));
         for (i, budget) in BUDGETS.iter().enumerate() {
             let out = compile(&CompileRequest {
                 layers: vec![
@@ -123,6 +125,7 @@ fn benchmark_tasks_never_overrun_budget() {
                 budget: *budget,
                 modules: None,
             });
+            assert_eq!(out.ledger.used, estimate_tokens(&out.text), "{id}");
             assert!(
                 out.ledger.used <= *budget,
                 "{id}: used {} > budget {budget}",

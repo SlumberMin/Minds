@@ -14,6 +14,7 @@ mod approval;
 mod capability_inject;
 mod commands;
 mod context_inject;
+mod downloaded;
 mod evidence_observer;
 mod glass_overlay;
 mod logging;
@@ -130,7 +131,7 @@ pub fn run() {
             // before anything asks for one. Done here rather than in `locate`
             // because the location is Tauri's to know.
             if let Ok(base) = app.path().app_data_dir() {
-                let downloaded = latest_downloaded_runtime(&base);
+                let downloaded = downloaded::latest_downloaded_runtime(&base);
                 if let Some(path) = downloaded.as_ref() {
                     logging::info("runtime", &format!("downloaded: {}", path.display()));
                 }
@@ -188,7 +189,11 @@ pub fn run() {
                 .lock()
                 .map(|state| state.gateway.clone())
                 .unwrap_or_else(|_| minds_host_tools::standalone_gateway());
-            app.manage(commands::session::open::warm_omp(mode, gateway));
+            app.manage(commands::session::open::warm_omp(
+                app.handle(),
+                mode,
+                gateway,
+            ));
 
             // Warm the settings cache in the background: the probe costs ~750 ms
             // (it boots Node), and the settings page must open instantly. This
@@ -236,7 +241,6 @@ pub fn run() {
             Ok(())
         })
         .manage(policy_registry::PolicyRegistry::default())
-        .manage(memory_approval::MemoryApprovals::default())
         .manage(session::SessionManager::new())
         .manage(approval::PendingApprovals::new())
         // One index for every command: its cache is keyed by file size and mtime,
@@ -286,7 +290,8 @@ pub fn run() {
             commands::glass::dismiss_glass_overlay,
             commands::session::open::list_runtimes,
             commands::session::open::open_session,
-            commands::session::submit_command,
+            commands::session::submit::submit_command,
+            policy_inject::turn_policy,
             commands::session::session_stats,
             commands::session::check_session_lease,
             commands::session::login_providers,
@@ -296,9 +301,9 @@ pub fn run() {
             commands::session::list_open_sessions,
             commands::session::session_snapshot,
             commands::session::replay_session_batches,
-            commands::session::list_sessions,
-            commands::session::read_session_history,
-            commands::session::session_tree,
+            commands::session::records::list_sessions,
+            commands::session::records::read_session_history,
+            commands::session::records::session_tree,
             commands::session::navigate_tree,
             commands::session::fork_session,
             commands::session::rename_session,
@@ -365,66 +370,4 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("Minds failed to start");
-}
-
-/// The newest runtime this app downloaded, if any.
-///
-/// Newest rather than fixed: a user who downloaded 19.4.6 then 19.4.8 should get
-/// the latter, and the directory name is the version.
-fn latest_downloaded_runtime(base: &std::path::Path) -> Option<std::path::PathBuf> {
-    let runtimes = base.join("runtimes");
-    let mut candidates: Vec<(String, std::path::PathBuf)> = std::fs::read_dir(&runtimes)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let directory = entry.path();
-            if !directory.is_dir() {
-                return None;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let binary = find_binary(&directory)?;
-            Some((name, binary))
-        })
-        .collect();
-    // Version strings sort lexicographically only for single-digit components, so
-    // compare numerically and fall back to the name.
-    candidates.sort_by(|left, right| compare_versions(&left.0, &right.0));
-    candidates.pop().map(|(_, path)| path)
-}
-
-/// The runtime binary inside a download directory.
-fn find_binary(directory: &std::path::Path) -> Option<std::path::PathBuf> {
-    let entries = std::fs::read_dir(directory).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("omp") && (name.ends_with(".exe") || !name.contains('.')) {
-            return Some(path);
-        }
-    }
-    None
-}
-
-/// Compare `MAJOR.MINOR.PATCH` strings; unparsable parts compare as zero.
-fn compare_versions(left: &str, right: &str) -> std::cmp::Ordering {
-    let parse = |value: &str| -> Vec<u64> {
-        value
-            .split('.')
-            .map(|part| part.parse::<u64>().unwrap_or(0))
-            .collect()
-    };
-    let left_parts = parse(left);
-    let right_parts = parse(right);
-    for index in 0..left_parts.len().max(right_parts.len()) {
-        let a = left_parts.get(index).copied().unwrap_or(0);
-        let b = right_parts.get(index).copied().unwrap_or(0);
-        match a.cmp(&b) {
-            std::cmp::Ordering::Equal => {}
-            other => return other,
-        }
-    }
-    std::cmp::Ordering::Equal
 }

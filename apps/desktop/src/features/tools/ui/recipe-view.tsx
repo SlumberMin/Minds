@@ -2,29 +2,38 @@ import { Button } from "@minds/ui";
 import { AlertTriangle, Braces, ClipboardList, Play, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { executeRecipe, listRecipes, type RecipeSummary } from "../api/tools-api";
+import { useConversationStore } from "../../conversation/model/conversation-store";
+import {
+	executeRecipe,
+	listRecipes,
+	type RecipeResult,
+	type RecipeSummary,
+	toolInputs,
+} from "../api/tools-api";
+import { useToolsStore } from "../model/tools-store";
 
 import { Badge, EmptyState, Page, PageHeader, Section, SkeletonList } from "./kit";
 
-function isErrorResult(v: unknown): boolean {
-	return typeof v === "object" && v !== null && "error" in v;
-}
-
 export function RecipeView() {
+	const sessionId = useConversationStore((s) =>
+		s.phase === "idle" || s.phase === "opening" || s.phase === "failed" ? null : s.sessionId,
+	);
 	const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [inputsText, setInputsText] = useState("{}");
 	const [running, setRunning] = useState(false);
-	const [result, setResult] = useState<unknown>(null);
+	const [result, setResult] = useState<RecipeResult | { error: string } | null>(null);
 
 	const refresh = useCallback(async () => {
 		setLoading(true);
+		setResult(null);
 		setError(null);
 		try {
 			setRecipes(await listRecipes());
 		} catch (err) {
+			setRecipes([]);
 			setError(String(err));
 		} finally {
 			setLoading(false);
@@ -38,24 +47,25 @@ export function RecipeView() {
 	const selected = recipes.find((r) => r.id === selectedId) ?? null;
 
 	const handleRun = async () => {
-		if (!selected) return;
+		if (!selected || !sessionId || running) return;
 		setRunning(true);
 		setResult(null);
 		try {
-			const parsed: unknown = JSON.parse(inputsText);
-			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-				throw new Error("输入必须是 JSON 对象");
-			}
-			const inputs = parsed as Record<string, unknown>;
-			setResult(await executeRecipe(selected.id, inputs));
+			const inputs = toolInputs(JSON.parse(inputsText));
+			const outcome = await executeRecipe(selected.id, inputs, sessionId);
+			if (outcome.stepResults.length !== selected.stepCount)
+				throw new Error("配方步骤数量已变更，请刷新列表");
+			setResult(outcome);
 		} catch (err) {
 			setResult({ error: String(err) });
 		} finally {
 			setRunning(false);
+			void useToolsStore.getState().refreshExecutions();
 		}
 	};
 
-	const failed = isErrorResult(result);
+	const failed =
+		result && ("error" in result || result.stepResults.some((step) => step.status === "error"));
 
 	return (
 		<div className="flex h-full min-h-0 flex-1">
@@ -69,7 +79,7 @@ export function RecipeView() {
 						type="button"
 						size="sm"
 						variant="ghost"
-						disabled={loading}
+						disabled={loading || running}
 						icon={<RefreshCw size={13} aria-hidden="true" />}
 						onClick={() => void refresh()}
 					>
@@ -94,6 +104,7 @@ export function RecipeView() {
 									<li key={recipe.id}>
 										<button
 											type="button"
+											disabled={running}
 											aria-current={active ? "true" : undefined}
 											onClick={() => {
 												setSelectedId(recipe.id);
@@ -141,7 +152,7 @@ export function RecipeView() {
 									size="md"
 									icon={<Play size={13} aria-hidden="true" />}
 									onClick={() => void handleRun()}
-									disabled={running}
+									disabled={running || loading || !sessionId || selected.stepCount === 0}
 								>
 									{running ? "执行中…" : "运行配方"}
 								</Button>
@@ -153,11 +164,21 @@ export function RecipeView() {
 								<span className="tabular-nums">{selected.stepCount} 步</span>
 							</Badge>
 						</div>
+						{(!sessionId || running || selected.stepCount === 0) && (
+							<p role="status" className="text-xs text-muted-foreground">
+								{running
+									? "如需审批，请在发起会话中处理。"
+									: !sessionId
+										? "请先打开会话，配方将使用该会话的工作目录和审批。"
+										: "配方没有可运行的步骤。"}
+							</p>
+						)}
 						<Section title="输入参数" icon={<Braces size={13} aria-hidden="true" />}>
 							<div className="overflow-hidden rounded-lg border bg-muted focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30">
 								<div className="border-b px-3 py-1.5 text-2xs text-muted-foreground">JSON</div>
 								<textarea
 									aria-label="输入参数 JSON"
+									disabled={running}
 									className="block min-h-24 w-full resize-y bg-transparent p-3 font-mono text-xs leading-relaxed focus:outline-none"
 									value={inputsText}
 									onChange={(e) => setInputsText(e.target.value)}

@@ -1,3 +1,4 @@
+// Re-exports only. The production build treats this entry as side-effect free.
 export {
 	type AgentSummary,
 	type AgentsSnapshot,
@@ -109,19 +110,18 @@ export {
 	sessionStats,
 } from "./runtime-query";
 export { onSessionsChanged, SESSIONS_CHANGED } from "./session-events";
+export { listSessions, type SessionSummaryDto } from "./session-list";
 export {
 	type BranchNode,
 	type BranchTree,
 	deleteSession,
 	forkSession,
 	listOpenSessions,
-	listSessions,
 	navigateTree,
 	readSessionHistory,
 	renameSession,
 	type SearchHit,
 	type SessionHistoryDto,
-	type SessionSummaryDto,
 	searchSessions,
 	sessionTree,
 } from "./sessions";

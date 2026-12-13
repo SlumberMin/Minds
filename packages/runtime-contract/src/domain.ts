@@ -334,6 +334,7 @@ export type ThinkingLevel =
 	| "medium"
 	| "high"
 	| "xhigh"
+	| "persistent"
 	| "max";
 
 /** Every selector the contract accepts, cheapest first. */
@@ -345,6 +346,7 @@ export const THINKING_LEVELS: readonly ThinkingLevel[] = [
 	"medium",
 	"high",
 	"xhigh",
+	"persistent",
 	"max",
 ];
 

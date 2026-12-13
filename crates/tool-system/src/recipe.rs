@@ -4,15 +4,19 @@
 //! available as context for subsequent steps. Recipes enable complex automation
 //! without writing code — just YAML configuration.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::executor::{ExecutionContext, ToolError, ToolExecutor};
+use crate::gateway::{CallContext, ToolGateway};
 use crate::manifest::{ExecutionPolicy, ExecutorRef, ToolAnnotations, ToolCategory, ToolManifest};
 use crate::registry::ToolRegistry;
+
+pub type RecipeCatalog = BTreeMap<String, Arc<Recipe>>;
 
 /// A recipe definition — a sequence of tool calls.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,6 +63,7 @@ impl Recipe {
         }
 
         let mut recipes = Vec::new();
+        let mut ids = HashSet::new();
         for entry in std::fs::read_dir(dir).map_err(|e| RecipeError::Io(e.to_string()))? {
             let entry = entry.map_err(|e| RecipeError::Io(e.to_string()))?;
             let path = entry.path();
@@ -67,7 +72,14 @@ impl Recipe {
                     .extension()
                     .is_some_and(|ext| ext == "yaml" || ext == "yml")
             {
-                recipes.push(Self::from_yaml_file(&path)?);
+                let recipe = Self::from_yaml_file(&path)?;
+                if recipe.id.trim().is_empty() || !ids.insert(recipe.id.clone()) {
+                    return Err(RecipeError::Parse(format!(
+                        "配方 ID 为空或重复：{}",
+                        recipe.id
+                    )));
+                }
+                recipes.push(recipe);
             }
         }
         Ok(recipes)
@@ -87,20 +99,29 @@ pub enum RecipeError {
 
 /// A single step in a recipe.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RecipeStep {
     /// Step identifier (for referencing output).
     pub id: String,
     /// Tool to call.
     pub tool: String,
     /// Arguments (can reference previous step outputs with $step_id.output).
-    #[serde(default)]
+    #[serde(default = "empty_args")]
     pub args: Value,
     /// Whether to continue on error.
     #[serde(default)]
     pub continue_on_error: bool,
-    /// Optional condition (only run if this evaluates to true).
-    #[serde(default)]
+    /// A missing condition runs the step. An explicitly invalid one must not.
+    #[serde(
+        default,
+        deserialize_with = "validation::condition",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub condition: Option<String>,
+}
+
+fn empty_args() -> Value {
+    json!({})
 }
 
 /// Input parameter definition.
@@ -149,6 +170,9 @@ pub fn resolve_references(
 ) -> Value {
     match value {
         Value::String(s) => {
+            if let Some(value) = s.strip_prefix("$input.").and_then(|name| inputs.get(name)) {
+                return value.clone();
+            }
             let mut resolved = s.clone();
             for (id, output) in outputs {
                 let pattern = format!("${id}.output");
@@ -185,161 +209,114 @@ pub fn resolve_references(
     }
 }
 
-/// Recipe executor — runs recipes step by step.
-pub struct RecipeExecutor<'a> {
-    registry: &'a ToolRegistry,
-    executor: &'a dyn ToolExecutor,
-    gateway: Option<&'a crate::gateway::ToolGateway>,
+mod validation;
+
+/// A gateway owns its own registry lookup. Never borrow a registry guard
+/// across invoke, approval, or a tool call.
+pub enum RecipeExecutor<'a> {
+    Direct(&'a ToolRegistry, &'a dyn ToolExecutor),
+    Gateway(&'a ToolGateway),
 }
 
 impl<'a> RecipeExecutor<'a> {
     pub fn new(registry: &'a ToolRegistry, executor: &'a dyn ToolExecutor) -> Self {
-        Self {
-            registry,
-            executor,
-            gateway: None,
-        }
+        Self::Direct(registry, executor)
     }
 
-    /// Route every step through the gateway, so schema validation, permission
-    /// checks (including approval cards) and audit all apply to recipe steps
-    /// exactly as they do to direct calls.
-    pub fn with_gateway(
-        registry: &'a ToolRegistry,
-        executor: &'a dyn ToolExecutor,
-        gateway: &'a crate::gateway::ToolGateway,
-    ) -> Self {
-        Self {
-            registry,
-            executor,
-            gateway: Some(gateway),
-        }
+    pub fn with_gateway(gateway: &'a ToolGateway) -> Self {
+        Self::Gateway(gateway)
     }
 
-    /// Execute a recipe with the given inputs.
     pub fn execute(
         &self,
         recipe: &Recipe,
         inputs: HashMap<String, Value>,
         ctx: &ExecutionContext,
     ) -> Result<RecipeResult, ToolError> {
-        let mut recipe_ctx = RecipeContext::new(inputs);
-        let mut step_results = Vec::new();
-
-        for step in &recipe.steps {
-            // Check condition if present
-            if step
-                .condition
-                .as_ref()
-                .is_some_and(|condition| !self.evaluate_condition(condition, &recipe_ctx))
-            {
-                step_results.push(StepResult {
-                    step_id: step.id.clone(),
-                    status: StepStatus::Skipped,
-                    output: None,
-                });
-                continue;
-            }
-
-            // Get tool manifest
-            let tool = self
-                .registry
-                .get(&step.tool)
-                .ok_or_else(|| ToolError::NotFound(step.tool.clone()))?;
-
-            // Resolve arguments
-            let resolved_args = recipe_ctx.resolve_value(&step.args);
-
-            // Execute tool (through the gateway when wired, so validation,
-            // permissions and audit apply; direct executor otherwise).
-            let executed = match self.gateway {
-                Some(gateway) => gateway
-                    .invoke(
-                        &step.tool,
-                        resolved_args.clone(),
-                        &crate::gateway::CallContext::agent(ctx.session_id.clone()),
-                    )
-                    .map(|outcome| outcome.into_result()),
-                None => self.executor.execute(tool, resolved_args.clone(), ctx),
-            };
-            match executed {
-                Ok(result) if result.is_success() => {
-                    let output = serde_json::to_value(&result).unwrap_or(Value::Null);
-                    recipe_ctx
-                        .step_outputs
-                        .insert(step.id.clone(), output.clone());
-
-                    step_results.push(StepResult {
-                        step_id: step.id.clone(),
-                        status: StepStatus::Success,
-                        output: Some(output),
-                    });
-                }
-                Ok(result) => {
-                    // A returned error result is a failed step, not a success:
-                    // record it as such (and stop unless told to continue).
-                    let detail = result
-                        .content
-                        .iter()
-                        .find_map(|c| match c {
-                            crate::result::ToolContent::Text { text } => Some(text.clone()),
-                            _ => None,
-                        })
-                        .unwrap_or_else(|| "tool returned an error".into());
-                    if step.continue_on_error {
-                        step_results.push(StepResult {
-                            step_id: step.id.clone(),
-                            status: StepStatus::Error(detail),
-                            output: None,
-                        });
-                    } else {
-                        return Err(ToolError::Executor(format!(
-                            "recipe step {} failed: {detail}",
-                            step.id
-                        )));
-                    }
-                }
-                Err(e) => {
-                    if step.continue_on_error {
-                        step_results.push(StepResult {
-                            step_id: step.id.clone(),
-                            status: StepStatus::Error(e.to_string()),
-                            output: None,
-                        });
-                    } else {
-                        return Err(e);
-                    }
-                }
-            }
-        }
-
-        Ok(RecipeResult { step_results })
+        self.execute_checked(recipe, inputs, ctx, || Ok(()))
     }
 
-    fn evaluate_condition(&self, _condition: &str, _ctx: &RecipeContext) -> bool {
-        // TODO: Implement condition evaluation
-        // For now, always true
-        true
+    /// Recheck the originating session between steps, even when a previous
+    /// tool waited for approval. A lost session always aborts the recipe.
+    pub fn execute_checked(
+        &self,
+        recipe: &Recipe,
+        mut inputs: HashMap<String, Value>,
+        ctx: &ExecutionContext,
+        check_session: impl Fn() -> Result<(), ToolError>,
+    ) -> Result<RecipeResult, ToolError> {
+        let plan = validation::prepare(recipe, &mut inputs)?;
+        let mut recipe_ctx = RecipeContext::new(inputs);
+        let mut step_results = Vec::new();
+        let mut call = CallContext::agent(ctx.session_id.clone());
+        call.workspace = ctx.workspace.clone();
+
+        for (step, run) in recipe.steps.iter().zip(plan) {
+            let mut record = StepResult {
+                step_id: step.id.clone(),
+                status: StepStatus::Skipped,
+                output: None,
+            };
+            if run {
+                check_session()?;
+                let args = recipe_ctx.resolve_value(&step.args);
+                let executed = match self {
+                    Self::Gateway(gateway) => gateway
+                        .invoke(&step.tool, args, &call)
+                        .map(|outcome| outcome.into_result()),
+                    Self::Direct(registry, executor) => registry
+                        .get(&step.tool)
+                        .ok_or_else(|| ToolError::NotFound(step.tool.clone()))
+                        .and_then(|tool| executor.execute(tool, args, ctx)),
+                };
+                let result = executed.and_then(|result| {
+                    if result.is_success() {
+                        Ok(result)
+                    } else {
+                        Err(ToolError::Executor(format!(
+                            "recipe step {} failed: {}",
+                            step.id,
+                            result.text_content().unwrap_or("tool returned an error")
+                        )))
+                    }
+                });
+                match result {
+                    Ok(result) => {
+                        let output = serde_json::to_value(&result)
+                            .map_err(|e| ToolError::Executor(e.to_string()))?;
+                        recipe_ctx.step_outputs.insert(step.id.clone(), output);
+                        record.status = StepStatus::Success;
+                        record.output = Some(result);
+                    }
+                    Err(error) if step.continue_on_error => {
+                        record.status = StepStatus::Error(error.to_string())
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            step_results.push(record);
+        }
+        Ok(RecipeResult { step_results })
     }
 }
 
-/// Result of recipe execution.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RecipeResult {
     pub step_results: Vec<StepResult>,
 }
 
-/// Result of a single step.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StepResult {
     pub step_id: String,
+    #[serde(flatten)]
     pub status: StepStatus,
-    pub output: Option<Value>,
+    pub output: Option<crate::result::ToolResult>,
 }
 
-/// Step execution status.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "kebab-case")]
+#[serde(tag = "status", content = "message", rename_all = "kebab-case")]
 pub enum StepStatus {
     Success,
     Skipped,
@@ -392,51 +369,4 @@ pub fn recipe_to_manifest(recipe: &Recipe) -> ToolManifest {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recipe_context_resolves_step_references() {
-        let mut ctx = RecipeContext::new(HashMap::new());
-        ctx.step_outputs
-            .insert("step1".into(), json!({"value": "hello"}));
-
-        let value = json!({"message": "$step1.output"});
-        let resolved = ctx.resolve_value(&value);
-
-        assert!(resolved["message"].as_str().unwrap().contains("hello"));
-    }
-
-    #[test]
-    fn recipe_context_resolves_input_references() {
-        let mut inputs = HashMap::new();
-        inputs.insert("name".into(), json!("world"));
-        let ctx = RecipeContext::new(inputs);
-
-        let value = json!({"greeting": "Hello $input.name"});
-        let resolved = ctx.resolve_value(&value);
-
-        assert_eq!(resolved["greeting"].as_str().unwrap(), "Hello world");
-    }
-
-    #[test]
-    fn recipe_to_manifest_creates_valid_tool() {
-        let recipe = Recipe {
-            id: "test".into(),
-            name: "Test Recipe".into(),
-            description: "A test recipe".into(),
-            version: "0.1.0".into(),
-            steps: vec![],
-            inputs: vec![RecipeInput {
-                name: "param1".into(),
-                description: "A parameter".into(),
-                required: true,
-                default: None,
-            }],
-        };
-
-        let manifest = recipe_to_manifest(&recipe);
-        assert_eq!(manifest.id, "recipe_test");
-        assert!(manifest.input_schema["required"].as_array().unwrap().len() == 1);
-    }
-}
+mod tests;

@@ -1,13 +1,12 @@
 {
 	"id": "refactor-const",
 	"kind": "refactor",
-	"prompt": "把 src/logic.ts 中重复的魔法数字 42 提取为常量 MAGIC 并替换。",
+	"prompt": "重构 src/logic.ts，将重复的 42 提取为常量 MAGIC，使 a 和 b 都直接引用它。",
 	"files": {
 		"src/logic.ts": "export const a=42; export const b=42;\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "src/logic.ts",
-		"text": "MAGIC"
+		"type": "files",
+		"paths": ["src/logic.ts"]
 	}
 }

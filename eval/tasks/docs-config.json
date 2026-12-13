@@ -1,14 +1,13 @@
 {
 	"id": "docs-config",
 	"kind": "docs",
-	"prompt": "把 src/config.ts 中每个配置项的含义写入 README.md。",
+	"prompt": "根据源码逐行按「名称 默认 值，含义」写出配置项，含义用端口或主机。只替换 README.md 的「配置」小节中的待补充内容。",
 	"files": {
-		"src/config.ts": "export const PORT=5199; export const HOST='127.0.0.1';\n",
-		"README.md": "# 项目\n\n## 配置\n\n待补充。\n"
+		"README.md": "# 项目\n\n## 配置\n\n待补充。\n",
+		"src/config.ts": "export const PORT=5199; export const HOST='127.0.0.1';\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "README.md",
-		"text": "PORT"
+		"type": "files",
+		"paths": ["README.md"]
 	}
 }

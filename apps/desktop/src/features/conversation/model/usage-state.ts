@@ -30,6 +30,7 @@ export function turnUsageOf(report: UsageReport): TurnUsage {
 
 /** Session totals, kept separate from any single turn's report. */
 export interface UsageTotals {
+	/** Report count for the usage panel. A disk aggregate counts once when no turn detail exists. */
 	turns: number;
 	inputTokens: number;
 	outputTokens: number;

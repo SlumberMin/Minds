@@ -68,7 +68,7 @@ function TraceRow({
 }
 
 export function TraceList() {
-	const { traces, selectedTraceId, loading, refresh, selectTrace } = useTraceStore();
+	const { traces, selectedTraceId, loading, refresh, selectTrace, error } = useTraceStore();
 
 	useEffect(() => {
 		void refresh();
@@ -83,6 +83,17 @@ export function TraceList() {
 						<span className="trace-skeleton__bar" style={{ width: "45%" }} />
 					</div>
 				))}
+			</div>
+		);
+	}
+
+	if (error) {
+		return (
+			<div className="trace-list__empty" role="alert">
+				<span>读取追踪列表失败，{error}</span>
+				<button type="button" className="trace-retry" onClick={() => void refresh()}>
+					重试
+				</button>
 			</div>
 		);
 	}

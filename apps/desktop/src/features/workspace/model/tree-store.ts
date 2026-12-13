@@ -7,7 +7,7 @@
  * the map plus the expanded set.
  */
 import { create } from "zustand";
-import type { DirEntryDto } from "../../../bridge";
+import { type DirEntryDto, isTauriHost, listWorkspaceDir } from "../../../bridge";
 
 export interface TreeState {
 	/** Listings by directory path; `""` is the root. */
@@ -96,7 +96,6 @@ export const useTreeStore = create<TreeStore>()((set, get) => {
 				error: null,
 			}));
 			try {
-				const { isTauriHost, listWorkspaceDir } = await import("../../../bridge");
 				if (!isTauriHost) {
 					// The browser preview has no filesystem; an empty root is honest.
 					set((state) => {

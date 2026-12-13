@@ -2,6 +2,7 @@ import type { UiAnswer, UiRequest } from "@minds/runtime-contract";
 import { Clock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { memorySessionOverrideEnabled, memorySetSessionOverride } from "../../../bridge/memory";
+import { useConversationStore } from "../model/conversation-store";
 import {
 	type ApprovalOutcome,
 	beginSubmission,
@@ -27,25 +28,67 @@ function isMemoryApproval(requestId: string): boolean {
 }
 
 /** Toggle for "本会话都允许" — auto-approves all future memory cards. */
-function SessionOverrideToggle() {
+function SessionOverrideToggle({ requestId }: { requestId: string }) {
+	const sessionId = useConversationStore((s) => s.sessionId);
 	const [enabled, setEnabled] = useState(false);
+	const [busy, setBusy] = useState(true);
+	const [error, setError] = useState(false);
+	const sync = useCallback(() => {
+		if (!sessionId) return;
+		let current = true;
+		setBusy(true);
+		setError(false);
+		void memorySessionOverrideEnabled(sessionId, requestId)
+			.then(
+				(value) => {
+					if (current) setEnabled(value);
+				},
+				() => {
+					if (current) setError(true);
+				},
+			)
+			.finally(() => {
+				if (current) setBusy(false);
+			});
+		return () => {
+			current = false;
+		};
+	}, [sessionId, requestId]);
+	useEffect(sync, [sync]);
 
-	useEffect(() => {
-		memorySessionOverrideEnabled()
-			.then(setEnabled)
-			.catch(() => {});
-	}, []);
-
-	const toggle = async () => {
-		const next = !enabled;
-		await memorySetSessionOverride(next);
-		setEnabled(next);
-	};
-
+	async function toggle() {
+		if (!sessionId || busy) return;
+		setBusy(true);
+		try {
+			await memorySetSessionOverride(sessionId, requestId, !enabled);
+			setEnabled(!enabled);
+		} catch {
+			setError(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	if (!sessionId) return null;
+	if (error)
+		return (
+			<p role="alert" className="mt-2 text-2xs text-muted-foreground">
+				未能同步记忆设置。
+				<button
+					type="button"
+					className="underline"
+					onClick={() => {
+						sync();
+					}}
+				>
+					重试
+				</button>
+			</p>
+		);
 	return (
 		<label className="mt-2 flex items-center gap-2 text-2xs text-muted-foreground">
 			<input
 				type="checkbox"
+				disabled={busy}
 				checked={enabled}
 				onChange={toggle}
 				className="rounded border-border"
@@ -205,7 +248,9 @@ export function InteractionCard({ request, onAnswer }: InteractionCardProps) {
 							确认
 						</button>
 					</div>
-					{isMemoryApproval(request.requestId) && <SessionOverrideToggle />}
+					{isMemoryApproval(request.requestId) && (
+						<SessionOverrideToggle key={request.requestId} requestId={request.requestId} />
+					)}
 				</div>
 			)}
 

@@ -1,42 +1,25 @@
 #!/usr/bin/env node
-// Architecture boundary checks for the TypeScript side of the repo.
-//
-//   node scripts/check-architecture.mjs [--json]
-//
-// Exit codes: 0 clean, 1 violations, 2 read error.
-//
-// Three rules, all from docs/architecture/README.md §2 and the debt register
-// (A3/A4/D1/D3):
-//
-//   1. **File length** — no source file over 400 lines. The reference projects
-//      grew 3000-line files; the limit is what keeps "one file does one thing"
-//      from eroding.
-//   2. **Dependency direction** — `apps/desktop/src` may import `packages/*`;
-//      a package may not import the app, and no package may import another
-//      package's internals by relative path.
-//   3. **Runtime isolation** — OMP wire vocabulary (`extension_ui_request`,
-//      `prompt_result`, `tool_execution_start`, …) may appear only in
-//      `apps/desktop/src/bridge/`, never in components, stores or packages.
-//      The whole point of the adapter layer is that the renderer does not know
-//      which runtime it is talking to.
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { realpath } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+// node scripts/check-architecture.mjs [--json] [--tighten]
+// Exit codes: 0 clean, 1 violations, 2 usage or read/parse error.
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, posix } from "node:path";
+import { checkImports, isModule, moduleImports } from "./gates/imports.mjs";
+import { workspacePackages } from "./gates/rust.mjs";
 
 const MAX_LINES = 400;
-
-/** Source roots to check, relative to the repo root. */
-const ROOTS = ["apps/desktop/src", "packages"];
-
-/** Extensions that count as source for these rules. */
-const SOURCE_EXTENSIONS = [".ts", ".tsx"];
-
-/** Vendored dependencies and build output are not ours to lint. */
-const SKIP_DIRECTORIES = new Set(["node_modules", "dist", "target", "gen", ".turbo"]);
-
-/** OMP wire vocabulary that must not leak past the bridge. */
-const RUNTIME_WIRE_TOKENS = [
+const LIMITS = "scripts/gates/line-limits.json";
+const ROOTS = [
+	"apps/desktop/src",
+	"apps/desktop/src-tauri",
+	"packages",
+	"crates",
+	"eval",
+	"scripts",
+];
+const SKIP = new Set(["node_modules", "dist", "target", ".turbo"]);
+const WIRE = [
+	"omp_rpc",
+	"omp-rpc",
 	"extension_ui_request",
 	"extension_ui_response",
 	"prompt_result",
@@ -48,159 +31,158 @@ const RUNTIME_WIRE_TOKENS = [
 	"negotiate_protocol",
 	"rpc_chunk",
 	"assistantMessageEvent",
-	"models.yml",
 ];
 
-/** Directories where OMP vocabulary is allowed (the adapter boundary). */
-const RUNTIME_TOKEN_ALLOWLIST = ["apps/desktop/src/bridge/"];
-
-function* walk(dir) {
-	let entries;
-	try {
-		entries = readdirSync(dir);
-	} catch {
-		return;
-	}
-	for (const entry of entries) {
-		if (SKIP_DIRECTORIES.has(entry)) continue;
-		const path = join(dir, entry);
-		const stat = statSync(path);
-		if (stat.isDirectory()) yield* walk(path);
-		else if (SOURCE_EXTENSIONS.some((extension) => entry.endsWith(extension))) yield path;
-	}
-}
-
-/** Remove comments but keep string literals intact. */
-function stripComments(source) {
-	return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
-}
-
-/**
- * Does `specifier` (relative to a file at `path`) climb above `packages/<name>/`?
- * Compared on normalised segments, so `../` counts exactly as many levels as it
- * has.
- */
-function escapesPackage(path, specifier) {
-	const packageRoot = path.split("/").slice(0, 2).join("/"); // packages/<name>
-	const fromDir = path.split("/").slice(0, -1);
-	for (const segment of specifier.split("/")) {
-		if (segment === "..") fromDir.pop();
-		else if (segment !== ".") fromDir.push(segment);
-	}
-	const resolved = fromDir.join("/");
-	return !resolved.startsWith(`${packageRoot}/`) && resolved !== packageRoot;
-}
-
-function checkFileLength(path, source) {
-	const lines = source.split("\n").length;
-	if (lines <= MAX_LINES) return [];
-	return [
-		{
-			rule: "file-length",
-			path,
-			message: `${lines} lines, limit is ${MAX_LINES}`,
-		},
-	];
-}
-
-function checkDependencyDirection(path, source) {
-	const violations = [];
-	const isApp = path.startsWith("apps/");
-	const isPackage = path.startsWith("packages/");
-	// Comment-stripped, not `codeOnly`: that helper erases string literals, and
-	// an import path lives inside one.
-	const code = stripComments(source);
-
-	for (const match of code.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g)) {
-		const specifier = match[1];
-		if (!specifier) continue;
-
-		if (isPackage) {
-			// A relative path that climbs out of this package is a layer violation.
-			if (specifier.startsWith("../") && escapesPackage(path, specifier)) {
-				violations.push({
-					rule: "dependency-direction",
-					path,
-					message: `package imports outside itself: ${specifier}`,
-				});
+function* walk(root, dir) {
+	for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+		const path = `${dir}/${entry.name}`;
+		if (entry.isDirectory()) {
+			if (SKIP.has(entry.name) || path === "crates/vendor" || path === "apps/desktop/src-tauri/gen")
 				continue;
-			}
-			if (specifier.startsWith("apps/") || specifier.includes("apps/desktop")) {
-				violations.push({
-					rule: "dependency-direction",
-					path,
-					message: `package imports the app: ${specifier}`,
-				});
-				continue;
-			}
-			const sibling = /^@minds\/([^/]+)/.exec(specifier);
-			if (sibling && specifier.includes("/src/")) {
-				violations.push({
-					rule: "dependency-direction",
-					path,
-					message: `deep import into another package: ${specifier}`,
-				});
-			}
+			yield* walk(root, path);
+		} else if (entry.isFile() && (isModule(path) || /\.(?:css|rs|py)$/.test(path))) {
+			yield path;
 		}
+	}
+}
 
-		if (isApp && specifier.startsWith("../") && specifier.includes("apps/")) {
+// Resolve the source exports used by this workspace without consulting
+// node_modules. The gate must see the same graph in a fixture or a clean checkout.
+function packageEntries(root) {
+	const entries = new Map();
+	const dir = join(root, "packages");
+	if (!existsSync(dir)) return entries;
+	for (const folder of readdirSync(dir, { withFileTypes: true })) {
+		if (!folder.isDirectory() || SKIP.has(folder.name)) continue;
+		const path = join(dir, folder.name, "package.json");
+		if (!existsSync(path)) continue;
+		const { name, exports } = JSON.parse(readFileSync(path, "utf8"));
+		if (typeof name !== "string") throw new Error(`Missing package name in ${path}`);
+		const paths = typeof exports === "string" ? { ".": exports } : exports;
+		for (const [key, value] of Object.entries(paths ?? {})) {
+			if (typeof value !== "string" || !value.startsWith("./") || key.includes("*")) continue;
+			entries.set(name + key.slice(1), posix.join("packages", folder.name, value));
+		}
+	}
+	return entries;
+}
+
+// Start at audit c01f431. A reduction must retire the old allowance in the
+// same change. --tighten can only lower an existing cap or remove it.
+function checkLengths(lengths, limitsPath, tighten) {
+	const limits = existsSync(limitsPath) ? JSON.parse(readFileSync(limitsPath, "utf8")) : {};
+	const violations = [];
+	let changed = false;
+	for (const [path, cap] of Object.entries(limits)) {
+		if (!Number.isSafeInteger(cap) || cap <= MAX_LINES) {
+			throw new Error(`Invalid line limit for ${path}`);
+		}
+		const lines = lengths.get(path) ?? 0;
+		if (lines >= cap) continue;
+		if (tighten) {
+			if (lines <= MAX_LINES) delete limits[path];
+			else limits[path] = lines;
+			changed = true;
+		} else {
 			violations.push({
-				rule: "dependency-direction",
 				path,
-				message: `app imports another app: ${specifier}`,
+				rule: "stale-line-limit",
+				message: `now ${lines} lines, retire the old ${cap} limit with bun run check:arch --tighten`,
 			});
+		}
+	}
+	for (const [path, lines] of lengths) {
+		const cap = limits[path] ?? MAX_LINES;
+		if (lines > cap) {
+			violations.push({ path, rule: "file-length", message: `${lines} lines, limit is ${cap}` });
+		}
+	}
+	if (changed) writeFileSync(limitsPath, `${JSON.stringify(limits, null, "\t")}\n`);
+	return violations;
+}
+
+export function checkManifests(packages) {
+	const violations = [];
+	for (const { manifest: path, dependencies } of packages) {
+		for (const { name } of dependencies) {
+			if (name === "omp-rpc" && path !== "crates/runtime-omp/Cargo.toml") {
+				violations.push({
+					path,
+					rule: "runtime-isolation",
+					message: "only runtime-omp may depend on omp-rpc",
+				});
+			}
+			if (path.startsWith("crates/") && (name === "tauri" || name === "minds-desktop")) {
+				violations.push({
+					path,
+					rule: "dependency-direction",
+					message: `domain crate depends on ${name}`,
+				});
+			}
 		}
 	}
 	return violations;
 }
 
-function checkRuntimeIsolation(path, source) {
-	const normalised = path.split(sep).join("/");
-	if (RUNTIME_TOKEN_ALLOWLIST.some((prefix) => normalised.startsWith(prefix))) return [];
-	// Matched on the raw source: wire names almost always appear inside string
-	// literals (object keys, comparisons), which `codeOnly` would erase.
+function checkRuntime(path, source, rust) {
 	const violations = [];
-	for (const token of RUNTIME_WIRE_TOKENS) {
+	if (rust && path.startsWith("crates/") && /\btauri\s*::/.test(source)) {
+		violations.push({ path, rule: "dependency-direction", message: "domain crate uses tauri" });
+	}
+	if (path.startsWith("crates/runtime-omp/")) return violations;
+	const tokens =
+		rust || path.startsWith("apps/desktop/src/bridge/") ? WIRE : [...WIRE, "models.yml"];
+	for (const token of tokens) {
 		if (source.includes(token)) {
 			violations.push({
-				rule: "runtime-isolation",
 				path,
-				message: `OMP wire vocabulary "${token}" outside the bridge`,
+				rule: "runtime-isolation",
+				message: `OMP wire vocabulary "${token}" outside runtime-omp`,
 			});
 		}
 	}
 	return violations;
 }
 
-export function checkArchitecture(options = {}) {
-	const root = options.root ?? ".";
+export function checkArchitecture({ root = ".", tighten = false } = {}) {
 	const violations = [];
-	let files = 0;
-
-	for (const sourceRoot of ROOTS) {
-		for (const path of walk(join(root, sourceRoot))) {
-			files += 1;
-			const source = readFileSync(path, "utf8");
-			const display = relative(root, path).split(sep).join("/");
-			violations.push(
-				...checkFileLength(display, source),
-				...checkDependencyDirection(display, source),
-				...checkRuntimeIsolation(display, source),
-			);
+	const lengths = new Map();
+	const modules = new Map();
+	for (const dir of ROOTS) {
+		if (!existsSync(join(root, dir))) continue;
+		for (const path of walk(root, dir)) {
+			const source = readFileSync(join(root, path), "utf8");
+			lengths.set(path, source === "" ? 0 : source.replace(/\n$/, "").split("\n").length);
+			if (path.endsWith(".rs")) {
+				violations.push(...checkRuntime(path, source, true));
+			} else if (
+				isModule(path) &&
+				(path.startsWith("apps/desktop/src/") || path.startsWith("packages/"))
+			) {
+				modules.set(path, moduleImports(path, source));
+				violations.push(...checkRuntime(path, source, false));
+			}
 		}
 	}
-
-	return { files, violations };
+	if (!lengths.size) throw new Error("No source files found");
+	if (existsSync(join(root, "Cargo.toml"))) {
+		violations.push(...checkManifests(workspacePackages(root)));
+	}
+	violations.push(
+		...checkImports(modules, packageEntries(root)),
+		...checkLengths(lengths, join(root, LIMITS), tighten),
+	);
+	return { files: lengths.size, violations };
 }
 
 function main(argv) {
-	if (RUNTIME_TOKEN_ALLOWLIST.length === 0) {
-		console.error("allowlist must not be empty");
+	if (argv.some((arg) => arg !== "--json" && arg !== "--tighten")) {
+		console.error("Usage: node scripts/check-architecture.mjs [--json] [--tighten]");
 		return 2;
 	}
 	let result;
 	try {
-		result = checkArchitecture({ root: process.cwd() });
+		result = checkArchitecture({ tighten: argv.includes("--tighten") });
 	} catch (error) {
 		console.error(`architecture check failed: ${error.message}`);
 		return 2;
@@ -216,10 +198,6 @@ function main(argv) {
 	return result.violations.length > 0 ? 1 : 0;
 }
 
-const entry =
-	process.argv[1] === undefined
-		? undefined
-		: await realpath(process.argv[1]).catch(() => undefined);
-if (entry !== undefined && entry === (await realpath(fileURLToPath(import.meta.url)))) {
+if (import.meta.main ?? import.meta.filename === process.argv[1]) {
 	process.exitCode = main(process.argv.slice(2));
 }

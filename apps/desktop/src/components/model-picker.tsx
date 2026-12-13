@@ -85,23 +85,25 @@ export function ModelPicker({
 
 	if (disabled) {
 		return (
-			<span className="shrink-0" title={disabledReason ?? undefined}>
+			<span className="workbench-model" title={disabledReason ?? undefined}>
 				<ModelBadge model={model} />
 			</span>
 		);
 	}
 
 	return (
-		<div className="relative shrink-0">
+		<div className="workbench-model relative">
 			<button
 				type="button"
 				aria-expanded={open}
 				title={sessionId ? "切换当前会话的模型" : "先打开一个会话"}
-				className="minds-pressable rounded-md hover:bg-accent/60"
+				className="minds-pressable flex w-full min-w-0 items-center rounded-md hover:bg-accent/60"
 				onClick={() => setOpen((value) => !value)}
 			>
 				<ModelBadge model={model} />
-				<span className="ml-0.5 text-2xs text-muted-foreground">▾</span>
+				<span aria-hidden="true" className="ml-0.5 shrink-0 text-2xs text-muted-foreground">
+					▾
+				</span>
 			</button>
 			{open && (
 				<>

@@ -331,3 +331,30 @@
 	flex: 1;
 	min-height: 0;
 }
+
+.trace-detail__usage {
+	padding: 0.5rem 1.25rem;
+	border-bottom: 1px solid var(--border);
+	font-size: var(--text-xs);
+	font-variant-numeric: tabular-nums;
+	color: var(--muted-foreground);
+}
+
+.trace-retry {
+	margin: 0.5rem;
+	padding: 0.35rem 0.75rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
+	background: var(--card);
+	color: var(--foreground);
+	font-size: var(--text-xs);
+}
+
+.trace-retry:hover {
+	background: var(--muted);
+}
+
+.trace-retry:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}

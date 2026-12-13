@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-	listSessions,
-	type OverlayCommand,
-	onOverlayState,
-	type SessionSummaryDto,
-	sendOverlayAction,
-} from "../../../bridge";
+import { listSessions, type SessionSummaryDto } from "../../../bridge/session-list";
+import { type OverlayCommand, onOverlayState, sendOverlayAction } from "../../../bridge/window";
 import { scoreMatch } from "../../palette/model/fuzzy";
 import { cwdLabel, formatSessionTime } from "../../sessions/model/session-list-store";
 import "./glass-overlay.css";

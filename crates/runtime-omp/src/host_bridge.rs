@@ -9,8 +9,8 @@ use std::sync::{Arc, RwLock};
 use omp_rpc::{HostTool, HostToolOutput};
 use serde_json::{Map, Value};
 
-use crate::gateway::{CallContext, GatewayOutcome, ToolGateway};
-use crate::manifest::ExecutorRef;
+use minds_tool_system::gateway::{CallContext, GatewayOutcome, ToolGateway};
+use minds_tool_system::manifest::ExecutorRef;
 
 /// The id of the session the runtime is on, updated by the adapter.
 ///
@@ -55,8 +55,10 @@ pub fn build_host_tools(
             let session = Arc::clone(&session);
             let workspace = Arc::clone(&workspace);
             let tool_id = manifest.id.clone();
+            // OMP rejects the entire batch on a single built-in name clash
+            // (notably web_search). The gateway keeps the original policy ID.
             HostTool::new(
-                &manifest.id,
+                format!("minds_{}", manifest.id),
                 &manifest.description,
                 manifest
                     .input_schema
@@ -100,10 +102,12 @@ pub fn handle_call(gateway: &ToolGateway, tool_id: &str, args: Value, ctx: &Call
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::executor::NativeExecutor;
-    use crate::manifest::{ExecutionPolicy, Platform, ToolAnnotations, ToolCategory, ToolManifest};
-    use crate::permission::{PolicyMode, ToolPermissionManager};
-    use crate::registry::ToolRegistry;
+    use minds_tool_system::executor::NativeExecutor;
+    use minds_tool_system::manifest::{
+        ExecutionPolicy, Platform, ToolAnnotations, ToolCategory, ToolManifest,
+    };
+    use minds_tool_system::permission::{PolicyMode, ToolPermissionManager};
+    use minds_tool_system::registry::ToolRegistry;
     use serde_json::json;
 
     fn make_tool(id: &str, executor: ExecutorRef) -> ToolManifest {
@@ -158,7 +162,7 @@ mod tests {
         ]);
         let tools = build_host_tools(&gw, SessionCell::default(), Default::default());
         assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0].definition().name, "echo");
+        assert_eq!(tools[0].definition().name, "minds_echo");
     }
 
     #[test]
@@ -167,5 +171,73 @@ mod tests {
         assert_eq!(session_label(&cell, "c1"), "omp-unbound:c1");
         *cell.write().unwrap() = "s-1".into();
         assert_eq!(session_label(&cell, "c1"), "s-1");
+    }
+
+    use minds_tool_system::{executor::ExecutionContext, result::ToolResult};
+    fn echo_fn(
+        args: serde_json::Value,
+        _ctx: &ExecutionContext,
+    ) -> Result<ToolResult, minds_tool_system::executor::ToolError> {
+        let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("");
+        Ok(ToolResult::text(text.to_string(), 0))
+    }
+
+    #[test]
+    fn e2e_omp_bridge_conversion() {
+        let mut registry = ToolRegistry::new();
+        let tool = make_tool(
+            "echo",
+            ExecutorRef::Native {
+                function: "echo".into(),
+            },
+        );
+        registry.register(tool.clone());
+
+        let gateway = Arc::new(minds_tool_system::ToolGateway::new(
+            registry,
+            Arc::new(NativeExecutor::new()),
+            ToolPermissionManager::new(PolicyMode::default()),
+        ));
+
+        let host_tools = build_host_tools(&gateway, Default::default(), Default::default());
+
+        assert_eq!(host_tools.len(), 1);
+        assert_eq!(host_tools[0].definition().name, "minds_echo");
+    }
+
+    /// S1 acceptance: a rule written through the shared gateway (what the tools
+    /// page does) is the rule the HostTool path judges the next call by.
+    #[test]
+    fn e2e_permission_change_reaches_host_tool_path() {
+        let mut registry = ToolRegistry::new();
+        registry.register(make_tool(
+            "echo",
+            ExecutorRef::Native {
+                function: "echo".into(),
+            },
+        ));
+        let mut native = NativeExecutor::new();
+        native.register("echo", echo_fn);
+        let gateway = Arc::new(minds_tool_system::ToolGateway::new(
+            registry,
+            Arc::new(native),
+            ToolPermissionManager::new(PolicyMode::default()),
+        ));
+        let ctx = minds_tool_system::CallContext::agent("s-1");
+        let call = || handle_call(&gateway, "echo", json!({"text": "hi"}), &ctx);
+
+        assert_eq!(call(), "hi");
+
+        gateway
+            .permissions()
+            .write()
+            .unwrap()
+            .add_rule(minds_tool_system::ToolRule {
+                pattern: "echo".into(),
+                decision: minds_tool_system::RuleDecision::Deny,
+                reason: Some("blocked on tools page".into()),
+            });
+
+        assert_eq!(call(), "Permission denied: blocked on tools page");
     }
 }

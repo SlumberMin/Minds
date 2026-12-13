@@ -39,19 +39,24 @@ export function armConnectWatchdog(
 	resolve: (snapshot: SessionSnapshot | null) => void,
 ): void {
 	clearConnectWatchdog();
-	const readSnapshot = getRuntimePort().snapshot?.bind(getRuntimePort());
-	if (!readSnapshot) return;
-	pending = setTimeout(() => {
+	const port = getRuntimePort();
+	pending = setTimeout(async () => {
 		pending = null;
 		if (!stillWaiting()) return;
-		void readSnapshot(session.sessionId)
-			.then((snapshot) => {
-				if (!stillWaiting()) return;
-				resolve(snapshot);
-			})
-			.catch(() => {
-				// The host could not be asked; the event stream stays the source of truth.
-			});
+		// A missing, rejected or hung snapshot must also end the opening state.
+		pending = setTimeout(() => {
+			pending = null;
+			if (stillWaiting()) resolve(null);
+		}, 3_000);
+		let snapshot: SessionSnapshot | null;
+		try {
+			snapshot = (await port.snapshot?.(session.sessionId)) ?? null;
+		} catch {
+			snapshot = null;
+		}
+		if (!stillWaiting()) return;
+		clearConnectWatchdog();
+		resolve(snapshot?.sessionId === session.sessionId ? snapshot : null);
 	}, CONNECT_WATCHDOG_MS);
 }
 

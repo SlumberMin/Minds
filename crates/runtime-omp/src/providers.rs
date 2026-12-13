@@ -87,15 +87,21 @@ fn block(p: &NewProvider, indent: &str) -> String {
 /// The API key is stored in the credential manager; the config gets an env var
 /// reference that the host sets before starting OMP.
 pub fn insert_provider(text: &str, p: &NewProvider) -> Result<String, String> {
-    validate(p)?;
-    // The credential is written only after the duplicate check below passes:
-    // writing first would overwrite the existing provider's stored key even
-    // when the insert then fails as a duplicate.
-    let store_credential = |p: &NewProvider| -> Result<(), String> {
+    insert_with(text, p, |p| {
         let target = minds_credential::provider_target(&p.name);
         minds_credential::write(&target, p.api_key.trim())
             .map_err(|e| format!("无法保存密钥到凭证管理器：{e}"))
-    };
+    })
+}
+
+// Keep parsing and duplicate checks independent of OS services. Invoke the
+// persistence hook only after a candidate passes validation.
+fn insert_with(
+    text: &str,
+    p: &NewProvider,
+    store_credential: impl FnOnce(&NewProvider) -> Result<(), String>,
+) -> Result<String, String> {
+    validate(p)?;
     let env_name = env_var_name(&p.name);
     let trimmed = text.trim_start();
     if trimmed.starts_with('{') {
@@ -178,6 +184,24 @@ pub fn inject_provider_env_var(name: &str) -> Option<(String, String)> {
 mod tests {
     use super::*;
 
+    fn render(text: &str, provider: &NewProvider) -> Result<String, String> {
+        insert_with(text, provider, |_| Ok(()))
+    }
+
+    #[test]
+    fn a_duplicate_never_triggers_persistence() {
+        for text in [
+            "providers:\n  a:\n    baseUrl: old",
+            r#"{"providers":{"a":{}}}"#,
+        ] {
+            assert!(insert_with(text, &p("a"), |_| panic!("unexpected persistence")).is_err());
+        }
+        assert_eq!(
+            insert_with("", &p("a"), |_| Err("unavailable".into())).unwrap_err(),
+            "unavailable"
+        );
+    }
+
     fn p(name: &str) -> NewProvider {
         NewProvider {
             name: name.into(),
@@ -191,7 +215,7 @@ mod tests {
     #[test]
     fn inserts_under_existing_providers_and_keeps_the_rest() {
         let text = "# mine\nproviders:\n    old:\n        baseUrl: x\nicons:\n    old: cpu\n";
-        let out = insert_provider(text, &p("new")).expect("insert");
+        let out = render(text, &p("new")).expect("insert");
         assert!(out.starts_with(
             "# mine\nproviders:\n    new:\n        baseUrl: \"https://api.example.com/v1\""
         ));
@@ -203,15 +227,15 @@ mod tests {
 
     #[test]
     fn creates_the_section_and_refuses_duplicates() {
-        let out = insert_provider("", &p("a")).expect("fresh");
+        let out = render("", &p("a")).expect("fresh");
         assert!(out.starts_with("providers:\n  a:\n"));
         assert!(out.contains("apiKey: MINDS_PROVIDER_A_KEY"));
-        assert!(insert_provider(&out, &p("a")).is_err());
+        assert!(render(&out, &p("a")).is_err());
     }
 
     #[test]
     fn json_files_stay_json_with_unknown_fields() {
-        let out = insert_provider("{\"x\":1,\"providers\":{}}", &p("a")).expect("json");
+        let out = render("{\"x\":1,\"providers\":{}}", &p("a")).expect("json");
         let v: serde_json::Value = serde_json::from_str(&out).expect("valid json");
         assert_eq!(v["x"], 1);
         assert_eq!(v["providers"]["a"]["api"], "openai-completions");
@@ -221,9 +245,9 @@ mod tests {
     #[test]
     fn bad_input_is_rejected() {
         let mut bad = p("Bad Name");
-        assert!(insert_provider("", &bad).is_err());
+        assert!(render("", &bad).is_err());
         bad = p("ok");
         bad.api = "grpc".into();
-        assert!(insert_provider("", &bad).is_err());
+        assert!(render("", &bad).is_err());
     }
 }

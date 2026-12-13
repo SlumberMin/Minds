@@ -28,8 +28,8 @@ function percent(part: number, total: number): string {
 	return `${Math.round((part / total) * 100)}%`;
 }
 
-function formatCount(value: number): string {
-	return value.toLocaleString();
+function formatCount(value: number | null): string {
+	return value === null ? "未知" : value.toLocaleString();
 }
 
 function StatTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -45,9 +45,11 @@ function StatTile({ label, value, hint }: { label: string; value: string; hint?:
 export function ReliabilityView() {
 	const [summary, setSummary] = useState<ReliabilitySummary | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [attempt, setAttempt] = useState(0);
 
 	useEffect(() => {
 		let cancelled = false;
+		if (attempt > 0) setError(null);
 		traceReliability()
 			.then((next) => {
 				if (!cancelled) setSummary(next);
@@ -60,12 +62,15 @@ export function ReliabilityView() {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
+	}, [attempt]);
 
 	if (error) {
 		return (
 			<div className="reliability-state" role="alert">
-				<p>可靠性统计加载失败：{error}</p>
+				<p>可靠性统计加载失败，{error}</p>
+				<button type="button" className="trace-retry" onClick={() => setAttempt(attempt + 1)}>
+					重试
+				</button>
 			</div>
 		);
 	}
@@ -76,37 +81,62 @@ export function ReliabilityView() {
 			</div>
 		);
 	}
+	return <ReliabilityReport summary={summary} />;
+}
+
+export function ReliabilityReport({ summary }: { summary: ReliabilitySummary }) {
 	if (summary.tracesTotal === 0) {
 		return (
 			<div className="reliability-state">
-				<p>还没有执行记录。运行一轮对话后，这里会汇总成功率、错误分类与 Token 用量。</p>
+				<p>还没有执行记录。运行一轮对话后，这里会显示回合状态、错误分类和用量。</p>
 			</div>
 		);
 	}
 
-	const totalTokens = summary.inputTokens + summary.outputTokens;
+	const missing = summary.tracesTotal - summary.tracesWithUsage;
+	const running =
+		summary.tracesTotal - summary.tracesCompleted - summary.tracesFailed - summary.tracesCancelled;
 
 	return (
 		<div className="reliability-view">
 			<section aria-label="概览" className="reliability-section">
 				<h3 className="reliability-heading">概览</h3>
 				<div className="reliability-tiles">
-					<StatTile label="执行轮次" value={formatCount(summary.tracesTotal)} />
 					<StatTile
-						label="失败轮次"
-						value={formatCount(summary.tracesFailed)}
-						hint={percent(summary.tracesFailed, summary.tracesTotal)}
+						label="全部回合"
+						value={formatCount(summary.tracesTotal)}
+						hint={running > 0 ? `进行中 ${formatCount(running)}` : undefined}
 					/>
+					<StatTile label="已完成" value={formatCount(summary.tracesCompleted)} />
+					<StatTile label="已取消" value={formatCount(summary.tracesCancelled)} />
+					<StatTile label="失败" value={formatCount(summary.tracesFailed)} />
 					<StatTile
 						label="Span 错误率"
-						value={formatCount(summary.spansError)}
-						hint={`共 ${formatCount(summary.spansTotal)} 个 span`}
+						value={percent(summary.spansError, summary.spansTotal)}
+						hint={`${formatCount(summary.spansError)} / ${formatCount(summary.spansTotal)}`}
 					/>
-					<StatTile
-						label="Token 用量"
-						value={formatCount(totalTokens)}
-						hint={`输入 ${formatCount(summary.inputTokens)}，输出 ${formatCount(summary.outputTokens)}`}
-					/>
+				</div>
+			</section>
+
+			<section aria-label="累计用量" className="reliability-section">
+				<h3 className="reliability-heading">累计用量 · Token</h3>
+				<p className="reliability-note">
+					{summary.tracesWithUsage === 0 ? (
+						"所有回合的用量均未知。"
+					) : (
+						<>
+							已统计 {formatCount(summary.tracesWithUsage)} 个回合
+							{missing > 0 && <>，另有 {formatCount(missing)} 个回合用量未知</>}。
+						</>
+					)}
+					总量采用运行时上报值，缓存读写单列。
+				</p>
+				<div className="reliability-tiles">
+					<StatTile label="已知总量" value={formatCount(summary.totalTokens)} />
+					<StatTile label="输入" value={formatCount(summary.inputTokens)} />
+					<StatTile label="输出" value={formatCount(summary.outputTokens)} />
+					<StatTile label="缓存读取" value={formatCount(summary.cacheReadTokens)} />
+					<StatTile label="缓存写入" value={formatCount(summary.cacheWriteTokens)} />
 				</div>
 			</section>
 
@@ -153,15 +183,6 @@ export function ReliabilityView() {
 						))}
 					</ul>
 				)}
-			</section>
-
-			<section aria-label="上下文与缓存" className="reliability-section">
-				<h3 className="reliability-heading">上下文与缓存</h3>
-				<p className="reliability-note">
-					缓存读取 {formatCount(summary.cacheReadTokens)} tokens，占输入的{" "}
-					{percent(summary.cacheReadTokens, summary.inputTokens)}。 缓存命中由模型服务返回的 usage
-					计数证明，未返回时记为 0。
-				</p>
 			</section>
 		</div>
 	);

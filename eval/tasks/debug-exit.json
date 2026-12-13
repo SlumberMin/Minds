@@ -1,13 +1,13 @@
 {
 	"id": "debug-exit",
 	"kind": "debug",
-	"prompt": "运行 npm test 并修复失败的测试，不要修改测试文件。",
+	"prompt": "修复失败的加法测试，add 应返回两数之和。只修改 src/a.ts，不要修改测试。",
 	"files": {
-		"src/a.ts": "export const add=(a:number,b:number)=>a-b;\n"
+		"src/a.ts": "export const add=(a:number,b:number)=>a-b;\n",
+		"check.mjs": "import { add } from './src/a.ts';\nif (!(add(1,2)===3)) process.exit(1);\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "src/a.ts",
-		"text": "a+b"
+		"type": "files",
+		"paths": ["src/a.ts"]
 	}
 }

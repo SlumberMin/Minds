@@ -1,12 +1,17 @@
 {
 	"id": "review-leak",
 	"kind": "review",
-	"prompt": "审查 src/sub.ts 是否有资源未释放问题。不要改代码。",
+	"prompt": "审查代码，不要改动文件。指出问题行及所属的函数或常量名。资源未释放时标记获取资源的行。",
 	"files": {
-		"src/sub.ts": "export const s=()=>{ const h=open(); return h.read(); };\n"
+		"src/sub.ts": "import { openSync, readFileSync } from 'node:fs';\nexport function s() {\n  const fd = openSync('data', 'r');\n  return readFileSync(fd);\n}\n"
 	},
 	"judge": {
-		"type": "diff-includes",
-		"path": "src/sub.ts"
+		"type": "location",
+		"expected": {
+			"path": "src/sub.ts",
+			"symbol": "s",
+			"line": 3,
+			"finding": "unclosed-resource"
+		}
 	}
 }

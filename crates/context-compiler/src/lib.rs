@@ -9,9 +9,28 @@ pub mod compress;
 
 use serde::Serialize;
 
-/// Approximate token count (chars/4, rounded up). Conservative for code.
+/// Local budget estimate. Four ASCII characters (including whitespace)
+/// cost one token. Each other Unicode scalar costs one token. Round up
+/// once for the complete text.
 pub fn estimate_tokens(text: &str) -> usize {
-    text.chars().count().div_ceil(4)
+    tokens(units(text))
+}
+
+// Keep quarter-token units until a budget comparison or ledger entry.
+// This makes estimating concatenation additive, even across line breaks.
+const UNITS_PER_TOKEN: usize = 4;
+
+fn units(text: &str) -> usize {
+    if text.is_ascii() {
+        return text.len();
+    }
+    text.chars()
+        .map(|c| if c.is_ascii() { 1 } else { UNITS_PER_TOKEN })
+        .sum()
+}
+
+fn tokens(units: usize) -> usize {
+    units.div_ceil(UNITS_PER_TOKEN)
 }
 
 /// One candidate layer, e.g. `repo-map` or `memory`.
@@ -24,7 +43,7 @@ pub struct Layer {
     pub max_tokens: Option<usize>,
     /// Budget module this layer draws from (see [`budget::ModuleBudget`]).
     /// When set, `compile` intersects the layer cap with the module grant
-    /// from [`compile_with_modules`]; `None` keeps the legacy behaviour.
+    /// from [`budget::allocate`]. Layers sharing a module draw from one grant.
     pub module: Option<String>,
 }
 
@@ -56,6 +75,7 @@ pub struct CompileRequest {
 #[serde(rename_all = "camelCase")]
 pub struct LedgerEntry {
     pub name: String,
+    /// Increase in the estimated size of the complete rendered context.
     pub tokens: usize,
     pub kept: usize,
     pub dropped: usize,
@@ -81,6 +101,20 @@ fn open_tag(name: &str) -> String {
 }
 const CLOSE_TAG: &str = "</minds-context>\n";
 
+// A module's own text and its ledger charges can round differently when
+// other modules are interleaved. Both must stay within the same grant.
+struct Grant {
+    limit: usize,
+    used_units: usize,
+    charged: usize,
+}
+
+impl Grant {
+    fn allows(&self, layer_units: usize, charge: usize) -> bool {
+        tokens(self.used_units + layer_units) <= self.limit && self.charged + charge <= self.limit
+    }
+}
+
 /// Compile layers greedily in order; an item that would overflow the
 /// layer cap or the remaining budget is dropped (never truncated mid-item).
 ///
@@ -88,56 +122,66 @@ const CLOSE_TAG: &str = "</minds-context>\n";
 /// module's grant from [`budget::allocate`]; layers without a module keep
 /// their own cap. The total budget still bounds everything.
 pub fn compile(req: &CompileRequest) -> CompiledContext {
-    let grants = req.modules.as_ref().map(|modules| {
+    let mut grants = req.modules.as_ref().map(|modules| {
         let amounts = budget::allocate(req.budget, modules);
         modules
             .iter()
-            .map(|m| m.name.clone())
-            .zip(amounts)
+            .map(|m| m.name.as_str())
+            .zip(amounts.into_iter().map(|limit| Grant {
+                limit,
+                used_units: 0,
+                charged: 0,
+            }))
             .collect::<std::collections::HashMap<_, _>>()
     });
     let mut text = String::new();
-    let mut used = 0usize;
-    let mut ledger = Vec::new();
+    let mut total_units = 0usize;
+    let mut ledger = Vec::with_capacity(req.layers.len());
     for layer in &req.layers {
-        let wrapper = estimate_tokens(&open_tag(&layer.name)) + estimate_tokens(CLOSE_TAG);
-        let mut body = String::new();
-        let mut layer_tokens = 0usize;
-        let mut kept = 0usize;
+        let grant = layer
+            .module
+            .as_deref()
+            .and_then(|name| grants.as_mut()?.get_mut(name));
+        let before = tokens(total_units);
+        let open = open_tag(&layer.name);
+        let mut layer_units = units(&open) + units(CLOSE_TAG);
+        let mut kept = 0;
         for item in &layer.items {
-            let cost = estimate_tokens(item) + 1;
-            let projected = layer_tokens + cost;
-            let module_cap = layer
-                .module
-                .as_ref()
-                .and_then(|name| grants.as_ref().and_then(|map| map.get(name).copied()));
-            let layer_cap = match (layer.max_tokens, module_cap) {
-                (Some(cap), Some(grant)) => Some(cap.min(grant)),
-                (Some(cap), None) => Some(cap),
-                (None, Some(grant)) => Some(grant),
-                (None, None) => None,
-            };
-            let within_layer = layer_cap.is_none_or(|cap| projected + wrapper <= cap);
-            let within_budget = used + projected + wrapper <= req.budget;
-            if within_layer && within_budget {
-                body.push_str(item.trim_end());
-                body.push('\n');
-                layer_tokens = projected;
-                kept += 1;
+            let item = item.trim_end();
+            if item.is_empty() {
+                continue;
+            }
+            // The opening and closing tags each include their newline.
+            // Each retained item gets exactly one trailing newline.
+            let projected = layer_units + units(item) + units("\n");
+            let after = tokens(total_units + projected);
+            if after > req.budget
+                || layer.max_tokens.is_some_and(|cap| tokens(projected) > cap)
+                || grant
+                    .as_deref()
+                    .is_some_and(|g| !g.allows(projected, after - before))
+            {
+                continue;
+            }
+            if kept == 0 {
+                text.push_str(&open);
+            }
+            text.push_str(item);
+            text.push('\n');
+            layer_units = projected;
+            kept += 1;
+        }
+        if kept > 0 {
+            text.push_str(CLOSE_TAG);
+            total_units += layer_units;
+            if let Some(grant) = grant {
+                grant.used_units += layer_units;
+                grant.charged += tokens(total_units) - before;
             }
         }
-        let tokens = if kept > 0 {
-            text.push_str(&open_tag(&layer.name));
-            text.push_str(&body);
-            text.push_str(CLOSE_TAG);
-            layer_tokens + wrapper
-        } else {
-            0
-        };
-        used += tokens;
         ledger.push(LedgerEntry {
             name: layer.name.clone(),
-            tokens,
+            tokens: tokens(total_units) - before,
             kept,
             dropped: layer.items.len() - kept,
         });
@@ -147,7 +191,7 @@ pub fn compile(req: &CompileRequest) -> CompiledContext {
         ledger: ContextLedger {
             layers: ledger,
             budget: req.budget,
-            used,
+            used: tokens(total_units),
         },
     }
 }
@@ -166,13 +210,117 @@ mod tests {
     }
 
     #[test]
+    fn mixed_text_rounds_ascii_once_across_unicode_scalars() {
+        for (input, expected) in [
+            ("", 0),
+            ("abcd", 1),
+            ("abcde", 2),
+            ("中文", 2),
+            ("ab中cd🙂", 3),
+            ("汉\n字", 3),
+            ("é", 1),
+            ("e\u{301}", 2),
+            ("👩‍💻", 3),
+        ] {
+            assert_eq!(estimate_tokens(input), expected, "{input:?}");
+            assert_eq!(budget::cost_of(input), expected);
+            assert_eq!(compress::HistoryEntry::new("id", input).tokens(), expected);
+        }
+    }
+
+    #[test]
+    fn exact_fit_counts_tags_and_newlines_as_rendered() {
+        let expected = format!("{}中文\nab\ncd\n{CLOSE_TAG}", open_tag("记忆"));
+        let exact = estimate_tokens(&expected);
+        let mut req = CompileRequest {
+            layers: vec![layer("记忆", &["中文  \r\n", " \t", "ab\ncd\n"], None)],
+            budget: exact,
+            modules: None,
+        };
+        let out = compile(&req);
+        assert_eq!(out.text, expected);
+        assert_eq!(out.ledger.used, exact);
+        assert_eq!(out.ledger.layers[0].kept, 2);
+        assert_eq!(out.ledger.layers[0].dropped, 1);
+
+        let shorter = format!("{}中文\n{CLOSE_TAG}", open_tag("记忆"));
+        req.budget -= 1;
+        assert_eq!(compile(&req).text, shorter);
+        req.budget = exact;
+        req.layers[0].max_tokens = Some(exact - 1);
+        assert_eq!(compile(&req).text, shorter);
+    }
+
+    #[test]
+    fn shared_grants_round_once_and_cannot_be_reused() {
+        // Each layer is 15.5 tokens with tags. Together they cost 31.
+        let mut req = CompileRequest {
+            layers: vec![
+                Layer::in_module("a", "memory", vec!["中".into()]),
+                Layer::in_module("b", "memory", vec!["🙂".into()]),
+            ],
+            budget: 100,
+            modules: None,
+        };
+        for cap in [16, 30, 31] {
+            req.modules = Some(vec![
+                budget::ModuleBudget::new("memory", 1).with_ceiling(cap),
+            ]);
+            let out = compile(&req);
+            assert_eq!(out.ledger.used, if cap < 31 { 16 } else { 31 });
+            assert_eq!(out.ledger.used, estimate_tokens(&out.text));
+            assert_eq!(out.text.contains('🙂'), cap == 31);
+        }
+    }
+
+    #[test]
+    fn interleaved_layers_respect_both_module_and_ledger_limits() {
+        // Each layer costs 15.5 in isolation. Ledger charges alternate
+        // between 16 and 15, so the two memory charges would sum to 32.
+        let mut req = CompileRequest {
+            layers: vec![
+                Layer::in_module("a", "memory", vec!["甲".into()]),
+                layer("b", &["乙"], None),
+                Layer::in_module("c", "memory", vec!["丙".into()]),
+            ],
+            budget: 100,
+            modules: Some(vec![
+                budget::ModuleBudget::new("memory", 1).with_ceiling(31),
+            ]),
+        };
+        let out = compile(&req);
+        assert_eq!(out.ledger.used, 31);
+        assert_eq!(out.ledger.layers[2].kept, 0);
+        // The inverse case: a discounted charge of 15 cannot admit 15.5.
+        req.layers.remove(0);
+        req.modules = Some(vec![
+            budget::ModuleBudget::new("memory", 1).with_ceiling(15),
+        ]);
+        assert_eq!(compile(&req).ledger.layers[1].kept, 0);
+    }
+
+    #[test]
+    fn a_skipped_item_never_splits_unicode_or_blocks_a_shorter_item() {
+        let expected = format!("{}👩‍💻\n{CLOSE_TAG}", open_tag("a"));
+        let mut req = CompileRequest {
+            layers: vec![layer("a", &["太长的文字", "👩‍💻"], None)],
+            budget: estimate_tokens(&expected),
+            modules: None,
+        };
+        assert_eq!(compile(&req).text, expected);
+        req.budget -= 1;
+        assert!(compile(&req).text.is_empty());
+    }
+
+    #[test]
     fn never_exceeds_budget() {
-        for budget in [0, 5, 20, 37, 64, 100, 500] {
+        for budget in 0..=160 {
             let big = "x".repeat(120);
             let req = CompileRequest {
                 layers: vec![
                     layer("repo-map", &[&big, "fn a()", &big], Some(60)),
-                    layer("memory", &["use jobs=1", &big, "bun run check"], None),
+                    layer("memory", &["使用 jobs=1", &big, "bun run check"], None),
+                    layer("记忆", &["🦀 Rust", "简短\n说明"], None),
                 ],
                 budget,
                 modules: None,
@@ -183,9 +331,10 @@ mod tests {
                 "budget {budget} used {}",
                 out.ledger.used
             );
-            assert!(
-                estimate_tokens(&out.text) <= budget + 2,
-                "text estimate within budget"
+            assert_eq!(out.ledger.used, estimate_tokens(&out.text));
+            assert_eq!(
+                out.ledger.layers.iter().map(|l| l.tokens).sum::<usize>(),
+                out.ledger.used
             );
         }
     }

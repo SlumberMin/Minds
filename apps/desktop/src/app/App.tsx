@@ -74,7 +74,6 @@ function useRuntimeId(): string | null {
 	useEffect(() => {
 		let cancelled = false;
 		void (async () => {
-			const { isTauriHost } = await import("../bridge");
 			if (!isTauriHost) {
 				if (!cancelled) setRuntimeId(getDemoRuntimeId());
 				return;
@@ -229,9 +228,11 @@ export function App() {
 
 	return (
 		<div className="workbench-shell flex h-full bg-background text-foreground">
-			<Suspense fallback={null}>
-				<CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
-			</Suspense>
+			{paletteOpen && (
+				<Suspense fallback={null}>
+					<CommandPalette open onClose={() => setPaletteOpen(false)} />
+				</Suspense>
+			)}
 			<RequestModalHost />
 			<NavRail
 				active={view}

@@ -1,159 +1,243 @@
-//! Observes the runtime event stream and records agent traces to SQLite.
-//!
-//! A sidecar to the BatchSink: every event that flows through the sink is also
-//! fed to a [`TraceRecorder`], which accumulates spans. When a turn completes
-//! (`TurnYielded`), the finished trace and its spans are persisted to the trace
-//! database. The observer never modifies events or blocks the sink — a SQLite
-//! write failure is logged and discarded, not surfaced to the user.
+//! Per-session capture. SQLite writes run on a single ordered worker.
+//! Queries and graceful session teardown drain earlier writes, never the pump.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 use minds_agent_trace::recorder::TraceRecorder;
-use minds_agent_trace::storage;
-use minds_agent_trace::{SpanStatus, TraceStatus};
-use minds_runtime::domain::{RuntimeEvent, ToolCallPhase, TurnStatus};
+use minds_agent_trace::usage::TurnUsage;
+use minds_agent_trace::{Span, SpanStatus, Trace, TraceStatus, storage};
+use minds_runtime::domain::{
+    RuntimeEvent, StopReason, ToolCallEvent, ToolCallPhase, TurnStatus, UsageReport,
+};
 
-/// Per-session trace observer. Cloneable (wraps `Arc<Mutex<…>>`).
-#[derive(Clone)]
-pub struct TraceObserver {
-    inner: Arc<Mutex<TraceObserverInner>>,
+enum Work {
+    Write(PathBuf, Trace, Vec<Span>),
+    Flush(mpsc::Sender<()>),
 }
 
-struct TraceObserverInner {
+static WRITER: OnceLock<Result<mpsc::Sender<Work>, String>> = OnceLock::new();
+
+fn writer() -> Result<&'static mpsc::Sender<Work>, String> {
+    WRITER
+        .get_or_init(|| {
+            // Only completed turns enter the queue. A burst must not drop
+            // turns or block the event pump behind an outstanding DB lock.
+            let (tx, rx) = mpsc::channel();
+            std::thread::Builder::new()
+                .name("trace-writer".into())
+                .spawn(move || {
+                    for job in rx {
+                        match job {
+                            Work::Write(path, trace, spans) => {
+                                if let Err(error) = storage::open(&path).and_then(|mut db| {
+                                    storage::insert_completed(&mut db, &trace, &spans)
+                                }) {
+                                    crate::logging::warn(
+                                        "trace",
+                                        &format!("failed to persist {}: {error}", trace.id),
+                                    );
+                                }
+                            }
+                            Work::Flush(done) => {
+                                let _ = done.send(());
+                            }
+                        }
+                    }
+                })
+                .map_err(|error| error.to_string())?;
+            Ok(tx)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+pub(crate) fn flush_pending() -> Result<(), String> {
+    if WRITER.get().is_none() {
+        return Ok(());
+    }
+    let (done, flushed) = mpsc::channel();
+    writer()?
+        .send(Work::Flush(done))
+        .map_err(|e| e.to_string())?;
+    flushed.recv().map_err(|e| e.to_string())
+}
+
+#[derive(Clone)]
+pub struct TraceObserver {
+    inner: Arc<Mutex<Session>>,
+}
+
+struct Session {
     recorder: TraceRecorder,
     db_path: PathBuf,
     session_id: String,
-    /// The agent span id for the current turn, if any.
-    agent_span_id: Option<String>,
+    agent: Option<String>,
+    turn_id: Option<String>,
+    closed: HashSet<String>,
+    stopped: bool,
 }
 
 impl TraceObserver {
-    /// Create a new observer for the given session. The trace database is
-    /// created (or opened) at `db_path`.
     pub fn new(session_id: String, db_path: PathBuf) -> Self {
         Self {
-            inner: Arc::new(Mutex::new(TraceObserverInner {
+            inner: Arc::new(Mutex::new(Session {
                 recorder: TraceRecorder::new(),
                 db_path,
                 session_id,
-                agent_span_id: None,
+                agent: None,
+                turn_id: None,
+                closed: HashSet::new(),
+                stopped: false,
             })),
         }
     }
 
-    /// Observe one runtime event. Called from the BatchSink for every event.
     pub fn observe(&self, event: &RuntimeEvent) {
-        // Persistence happens after the lock is dropped: SQLite IO under the
-        // observer lock would stall the session's event pump behind it.
-        let pending = {
-            let mut inner = match self.inner.lock() {
-                Ok(inner) => inner,
-                Err(_) => return,
-            };
-            let mut pending: Option<(
-                PathBuf,
-                minds_agent_trace::Trace,
-                Vec<minds_agent_trace::Span>,
-            )> = None;
-
-            match event {
-                RuntimeEvent::TurnStarted { turn_id } => {
-                    let session_id = inner.session_id.clone();
-                    inner
-                        .recorder
-                        .begin_trace(Some(session_id), Some(turn_id.clone()));
-                    inner.agent_span_id = inner.recorder.begin_agent_span(turn_id);
-                }
-                RuntimeEvent::ToolCall { event: tool_event } => {
-                    let parent = inner.agent_span_id.clone();
-                    match tool_event.phase {
-                        ToolCallPhase::Started => {
-                            inner.recorder.begin_tool_span(
-                                parent.as_deref(),
-                                &tool_event.call_id,
-                                &tool_event.tool,
-                                tool_event.input.as_ref(),
-                            );
-                        }
-                        ToolCallPhase::Finished => {
-                            let is_error = tool_event.error.is_some()
-                                || tool_event.exit_code.is_some_and(|code| code != 0);
-                            let output = tool_event
-                                .output
-                                .as_ref()
-                                .map(|text| serde_json::Value::String(text.clone()));
-                            inner.recorder.finish_tool_span_with_evidence(
-                                &tool_event.call_id,
-                                tool_event.exit_code,
-                                is_error,
-                                output.as_ref(),
-                                tool_event.error.as_deref(),
-                                None,
-                            );
-                        }
-                        ToolCallPhase::Updated | ToolCallPhase::RequiresAction => {}
-                    }
-                }
-                RuntimeEvent::TurnYielded { status, .. } => {
-                    if let Some(agent_id) = inner.agent_span_id.take() {
-                        let span_status = match status {
-                            TurnStatus::Completed => SpanStatus::Ok,
-                            TurnStatus::Failed => SpanStatus::Error,
-                            _ => SpanStatus::Unset,
-                        };
-                        inner.recorder.finish_agent_span(&agent_id, span_status);
-                    }
-
-                    let trace_status = match status {
-                        TurnStatus::Completed => TraceStatus::Completed,
-                        TurnStatus::Failed => TraceStatus::Failed,
-                        _ => TraceStatus::Completed,
-                    };
-                    inner.recorder.finish_trace(trace_status);
-                    if let Some((trace, spans)) = inner.recorder.take_completed() {
-                        pending = Some((inner.db_path.clone(), trace, spans));
-                    }
-                }
-                RuntimeEvent::Stopped { .. } => {
-                    // A hard stop: close any open trace.
-                    if inner.recorder.current_trace_id().is_some() {
-                        inner.recorder.finish_trace(TraceStatus::Cancelled);
-                        if let Some((trace, spans)) = inner.recorder.take_completed() {
-                            pending = Some((inner.db_path.clone(), trace, spans));
-                        }
-                        inner.agent_span_id = None;
-                    }
-                }
-                _ => {}
-            }
-            pending
+        let Ok(mut session) = self.inner.lock() else {
+            return;
         };
-        if let Some((db_path, trace, spans)) = pending {
-            persist_trace(&db_path, &trace, &spans);
+        match event {
+            RuntimeEvent::Bound { .. } if session.stopped => session.restart(),
+            RuntimeEvent::TurnStarted { turn_id } => {
+                if session.stopped {
+                    session.restart();
+                }
+                if session.closed.contains(turn_id) || session.turn_id.as_ref() == Some(turn_id) {
+                    return;
+                }
+                if session.agent.is_some() {
+                    session.finish(TraceStatus::Cancelled, None);
+                }
+                session.begin(Some(turn_id));
+            }
+            RuntimeEvent::ToolCall { event } if !session.stopped => session.tool(event),
+            RuntimeEvent::TurnYielded {
+                turn_id,
+                status,
+                usage,
+            } if !session.stopped => {
+                if session.closed.contains(turn_id)
+                    || session.turn_id.as_ref().is_some_and(|id| id != turn_id)
+                {
+                    return;
+                }
+                // Older streams can omit TurnStarted. Preserve the actual yield
+                // and any observed tool calls without inventing a model call.
+                if session.agent.is_none() {
+                    session.begin(Some(turn_id));
+                }
+                session.turn_id = Some(turn_id.clone());
+                let status = match status {
+                    TurnStatus::Completed => TraceStatus::Completed,
+                    TurnStatus::Failed => TraceStatus::Failed,
+                    TurnStatus::Aborted => TraceStatus::Cancelled,
+                };
+                session.finish(status, usage.as_ref());
+            }
+            RuntimeEvent::Stopped { reason } => {
+                let status = match reason {
+                    StopReason::Crashed => TraceStatus::Failed,
+                    StopReason::Shutdown | StopReason::Restarted => TraceStatus::Cancelled,
+                };
+                session.finish(status, None);
+                session.stopped = true;
+            }
+            _ => {}
         }
     }
 }
 
-fn persist_trace(
-    db_path: &std::path::Path,
-    trace: &minds_agent_trace::Trace,
-    spans: &[minds_agent_trace::Span],
-) {
-    let conn = match storage::open(db_path) {
-        Ok(conn) => conn,
-        Err(error) => {
-            crate::logging::warn("trace", &format!("failed to open trace database: {error}"));
-            return;
-        }
-    };
-    if let Err(error) = storage::insert_trace(&conn, trace) {
-        crate::logging::warn("trace", &format!("failed to insert trace: {error}"));
-        return;
+impl Session {
+    fn restart(&mut self) {
+        self.closed.clear();
+        self.stopped = false;
     }
-    for span in spans {
-        if let Err(error) = storage::insert_span(&conn, span) {
-            crate::logging::warn("trace", &format!("failed to insert span: {error}"));
+
+    fn begin(&mut self, id: Option<&str>) {
+        self.turn_id = id.map(String::from);
+        self.recorder
+            .begin_trace(Some(self.session_id.clone()), self.turn_id.clone());
+        self.agent = self.recorder.begin_agent_span(id.unwrap_or("agent"));
+    }
+
+    fn tool(&mut self, event: &ToolCallEvent) {
+        match event.phase {
+            ToolCallPhase::Started => {
+                if self.agent.is_none() {
+                    self.begin(None);
+                }
+                self.recorder.begin_tool_span(
+                    self.agent.as_deref(),
+                    &event.call_id,
+                    &event.tool,
+                    event.input.as_ref(),
+                );
+            }
+            ToolCallPhase::Finished => {
+                let is_error =
+                    event.error.is_some() || event.exit_code.is_some_and(|code| code != 0);
+                let output = event
+                    .output
+                    .as_ref()
+                    .map(|text| serde_json::Value::String(text.clone()));
+                self.recorder.finish_tool_span_with_evidence(
+                    &event.call_id,
+                    event.exit_code,
+                    is_error,
+                    output.as_ref(),
+                    event.error.as_deref(),
+                    None,
+                );
+            }
+            ToolCallPhase::Updated | ToolCallPhase::RequiresAction => {}
+        }
+    }
+
+    fn finish(&mut self, status: TraceStatus, usage: Option<&UsageReport>) {
+        let Some(agent) = self.agent.take() else {
+            return;
+        };
+        if let Some(u) = usage {
+            // This is the delta for the whole turn, not the session total.
+            self.recorder.record_turn_usage(
+                &agent,
+                &TurnUsage {
+                    input_tokens: Some(u.input_tokens),
+                    output_tokens: Some(u.output_tokens),
+                    cache_read_tokens: Some(u.cache_read_tokens),
+                    cache_write_tokens: Some(u.cache_write_tokens),
+                    total_tokens: Some(u.total_tokens),
+                },
+            );
+        }
+        let span_status = match status {
+            TraceStatus::Completed => SpanStatus::Ok,
+            TraceStatus::Failed => SpanStatus::Error,
+            _ => SpanStatus::Unset,
+        };
+        self.recorder.finish_agent_span(&agent, span_status);
+        self.recorder.finish_trace(status);
+        if let Some((mut trace, spans)) = self.recorder.take_completed() {
+            if let Some(id) = self.turn_id.take() {
+                trace.title = Some(id.clone());
+                self.closed.insert(id);
+            }
+            if let Err(error) = writer().and_then(|tx| {
+                tx.send(Work::Write(self.db_path.clone(), trace, spans))
+                    .map_err(|e| e.to_string())
+            }) {
+                crate::logging::warn("trace", &format!("trace write queue unavailable: {error}"));
+            }
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Err(error) = flush_pending() {
+            crate::logging::warn("trace", &error);
         }
     }
 }

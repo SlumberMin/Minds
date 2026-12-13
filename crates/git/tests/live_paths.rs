@@ -1,22 +1,32 @@
-//! End-to-end probe against a real repository with spaces, renames and a
-//! subdirectory workspace in its paths. Skipped unless `MINDS_GIT_PROBE_DIR`
-//! points at one; kept `#[ignore]` like the other live tests, because CI has
-//! no fixture repository.
-//!
-//! Expected state of the probe repository (any commit history):
-//! - a staged rename ending up at `plain.txt` (similarity score `R100`),
-//! - a modified `two words/file with space.txt`,
-//! - a committed, untouched `module/part.txt`.
+//! Real repositories with spaces, renames and a subdirectory workspace.
+mod common;
+use common::{git, scratch_repo};
+
+fn fixture(tag: &str) -> tempfile::TempDir {
+    let tmp = scratch_repo(tag);
+    let dir = tmp.path();
+    std::fs::create_dir(dir.join("module")).unwrap();
+    std::fs::create_dir(dir.join("two words")).unwrap();
+    for name in [
+        "module/part.txt",
+        "two words/file with space.txt",
+        "plain-renamed.txt",
+    ] {
+        std::fs::write(dir.join(name), name).unwrap();
+    }
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-m", "fixture"]);
+    tmp
+}
 
 #[test]
-#[ignore]
 fn paths_with_spaces_and_renames_round_trip() {
-    let dir = std::path::PathBuf::from(
-        std::env::var("MINDS_GIT_PROBE_DIR").expect("set MINDS_GIT_PROBE_DIR"),
-    );
-    assert!(dir.is_dir(), "probe directory must exist");
+    let tmp = fixture("git-spaces");
+    let dir = tmp.path();
+    git(dir, &["mv", "plain-renamed.txt", "plain.txt"]);
+    std::fs::write(dir.join("two words/file with space.txt"), "modified").unwrap();
 
-    let state = minds_git::status(&dir).expect("status");
+    let state = minds_git::status(dir).expect("status");
     let names: Vec<&str> = state.changes.iter().map(|c| c.path.as_str()).collect();
     assert!(
         names.contains(&"plain.txt"),
@@ -39,15 +49,15 @@ fn paths_with_spaces_and_renames_round_trip() {
 
     // A clean (committed, unstaged, unmodified) tracked file has an empty
     // diff, not one giant added hunk.
-    let clean = minds_git::diff(&dir, "module/part.txt").expect("diff of a clean file");
+    let clean = minds_git::diff(dir, "module/part.txt").expect("diff of a clean file");
     assert_eq!(
         clean, "",
         "a clean tracked file is not rendered as additions"
     );
 
     // Staging a spaced path from the workspace root stages exactly that file.
-    minds_git::stage(&dir, &["two words/file with space.txt".into()]).expect("stage");
-    let after = minds_git::status(&dir).expect("status after stage");
+    minds_git::stage(dir, &["two words/file with space.txt".into()]).expect("stage");
+    let after = minds_git::status(dir).expect("status after stage");
     let spaced = after
         .changes
         .iter()
@@ -58,17 +68,14 @@ fn paths_with_spaces_and_renames_round_trip() {
 
 /// The same probe against a workspace that is a subdirectory of the
 /// repository: paths arrive already workspace-relative and pathspecs must not
-/// be prefixed a second time. Point `MINDS_GIT_PROBE_DIR` at `<repo>/module`
-/// of a repository where `module/part.txt` is modified.
+/// be prefixed a second time.
 #[test]
-#[ignore]
 fn a_subdirectory_workspace_stages_without_double_prefix() {
-    let dir = std::path::PathBuf::from(
-        std::env::var("MINDS_GIT_PROBE_DIR").expect("set MINDS_GIT_PROBE_DIR"),
-    );
-    assert!(dir.is_dir(), "probe directory must exist");
-
-    let state = minds_git::status(&dir).expect("status");
+    let tmp = fixture("git-module");
+    let module = tmp.path().join("module");
+    let dir = module.as_path();
+    std::fs::write(dir.join("part.txt"), "modified").unwrap();
+    let state = minds_git::status(dir).expect("status");
     let names: Vec<&str> = state.changes.iter().map(|c| c.path.as_str()).collect();
     assert!(
         names.contains(&"part.txt"),
@@ -87,5 +94,5 @@ fn a_subdirectory_workspace_stages_without_double_prefix() {
     // The regression: staging `part.txt` used to build the pathspec
     // `module/part.txt`, which under `-C module` resolves to
     // `module/module/part.txt` and fails.
-    minds_git::stage(&dir, &["part.txt".into()]).expect("stage from a subdirectory workspace");
+    minds_git::stage(dir, &["part.txt".into()]).expect("stage from a subdirectory workspace");
 }

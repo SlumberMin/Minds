@@ -265,3 +265,35 @@ describe("message identity", () => {
 		expect(next.messages[1]).not.toBe(state.messages[1]);
 	});
 });
+
+it("retires unfinished deltas and attaches the next prompt to its own turn", () => {
+	const state = replay([
+		{ type: "turn-started", turnId: "first" },
+		TEXT("working"),
+		{ type: "turn-yielded", turnId: "first", status: "completed", usage: null },
+		{
+			type: "message-updated",
+			messageId: "user2",
+			role: "user",
+			patch: { appendText: "again", status: "complete" },
+		},
+		{ type: "turn-started", turnId: "second" },
+		{
+			type: "message-updated",
+			messageId: "assistant2",
+			role: "assistant",
+			patch: { appendText: "in progress" },
+		},
+	]);
+	expect(state.messages.map((m) => [m.turnId, m.status])).toEqual([
+		["first", "complete"],
+		["second", "complete"],
+		["second", "streaming"],
+	]);
+	const ended = replay(
+		[{ type: "turn-yielded", turnId: "second", status: "failed", usage: null }],
+		state,
+	);
+	expect(ended.messages.at(-1)?.status).toBe("error");
+	expect(ended.currentTurnId).toBeNull();
+});

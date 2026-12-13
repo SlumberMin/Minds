@@ -16,9 +16,7 @@
 //!
 //! # Crate boundaries
 //!
-//! This crate does not depend on Tauri. It does not know about OMP wire types
-//! directly — the OMP bridge is a thin adapter in `omp_bridge.rs` that converts
-//! ToolManifests to HostToolDefinitions.
+//! No Tauri or runtime protocol types: the adapter owns the conversion.
 
 pub mod artifact;
 pub mod audit;
@@ -32,7 +30,6 @@ pub mod gateway;
 pub mod health;
 pub mod manifest;
 pub mod mcp;
-pub mod omp_bridge;
 pub mod pack;
 pub mod permission;
 #[cfg(feature = "pipeline")]

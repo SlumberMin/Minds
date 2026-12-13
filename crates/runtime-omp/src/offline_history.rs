@@ -1,9 +1,8 @@
 //! Reading a session's transcript straight off disk.
 //!
 //! The runtime's own history arrives only after a process has spawned and
-//! answered `get_messages` — about 1.3 s on this machine. A session file holds
-//! the same messages already, in the same order, so switching sessions can show
-//! the conversation immediately and let the runtime attach in the background.
+//! answered `get_messages`. Resolve the active branch while the runtime starts:
+//! file order can also contain abandoned answers and their tool calls.
 //!
 //! Only `type: "message"` records are read, including the tool calls an
 //! assistant message announces and the `toolResult` messages that answer them.
@@ -17,13 +16,15 @@ use minds_runtime::domain::{
     UsageReport,
 };
 
-use crate::translate::usage_report;
+use crate::branch_tree::records::read_records;
+use crate::history::file_user_text;
+use crate::translate::{add_usage, usage_report};
 
 /// A transcript read from a session file, ready to render.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OfflineHistory {
     pub events: Vec<RuntimeEvent>,
-    /// Sum of every assistant message's usage, when the file recorded any.
+    /// Usage recorded on assistant messages along the active path.
     pub usage: Option<UsageReport>,
     pub malformed_lines: usize,
 }
@@ -39,59 +40,52 @@ pub fn read_session_file(path: &Path) -> std::io::Result<OfflineHistory> {
 }
 
 fn read_lines(lines: impl Iterator<Item = std::io::Result<String>>) -> OfflineHistory {
-    let mut history = OfflineHistory::default();
-    let mut index = 0usize;
-
-    for line in lines {
-        let Ok(line) = line else {
-            // A tail still being written is not corruption; keep what we have.
-            break;
-        };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
-            history.malformed_lines += 1;
-            continue;
-        };
-        if value.get("type").and_then(serde_json::Value::as_str) != Some("message") {
-            continue;
-        }
-        let Some(message) = value.get("message") else {
-            continue;
-        };
-        // A tool result closes the call it answers, the same pairing the
-        // live history uses, so tool rows survive a repaint from disk.
-        if let Some(event) = tool_result_event(message) {
-            history.events.push(event);
-            continue;
-        }
-        let Some(role) = role_of(message) else {
-            continue;
-        };
-
-        if let Some(patch) = patches(message) {
+    let records = read_records(lines, |_, message| project(message));
+    let mut history = OfflineHistory {
+        malformed_lines: records.malformed_lines,
+        ..OfflineHistory::default()
+    };
+    for (index, message) in records.into_active().enumerate() {
+        if let Some((role, patch)) = message.patch {
             history.events.push(RuntimeEvent::MessageUpdated {
                 message_id: format!("file-{index}"),
                 role,
                 patch,
             });
-            index += 1;
         }
-        if role == MessageRole::Assistant {
-            history.events.extend(tool_call_events(message));
-        }
-        if role == MessageRole::Assistant
-            && let Some(usage) = message.get("usage").and_then(usage_of)
-        {
+        history.events.extend(message.tools);
+        if let Some(usage) = message.usage {
             history.usage = Some(match history.usage {
                 Some(total) => add_usage(total, usage),
                 None => usage,
             });
         }
     }
-
     history
+}
+
+struct Projected {
+    patch: Option<(MessageRole, MessagePatch)>,
+    tools: Vec<RuntimeEvent>,
+    usage: Option<UsageReport>,
+}
+
+fn project(message: &serde_json::Value) -> Projected {
+    let role = role_of(message);
+    let assistant = role == Some(MessageRole::Assistant);
+    Projected {
+        patch: role.and_then(|role| patches(message, role).map(|patch| (role, patch))),
+        tools: if assistant {
+            tool_call_events(message)
+        } else {
+            tool_result_event(message).into_iter().collect()
+        },
+        usage: if assistant {
+            message.get("usage").and_then(usage_of)
+        } else {
+            None
+        },
+    }
 }
 
 fn role_of(message: &serde_json::Value) -> Option<MessageRole> {
@@ -99,8 +93,7 @@ fn role_of(message: &serde_json::Value) -> Option<MessageRole> {
         "user" => Some(MessageRole::User),
         "assistant" => Some(MessageRole::Assistant),
         "system" => Some(MessageRole::System),
-        // Tool results are part of a tool call, which this reader does not
-        // reconstruct; showing them as messages would be wrong.
+        // A tool result closes its call without creating a message row.
         _ => None,
     }
 }
@@ -171,7 +164,15 @@ fn tool_result_event(message: &serde_json::Value) -> Option<RuntimeEvent> {
 ///
 /// The file stores a finished message, so this is a replacement rather than an
 /// append: the reader never streams.
-fn patches(message: &serde_json::Value) -> Option<MessagePatch> {
+fn patches(message: &serde_json::Value, role: MessageRole) -> Option<MessagePatch> {
+    if role == MessageRole::User {
+        let text = file_user_text(message);
+        return (!text.trim().is_empty()).then_some(MessagePatch {
+            replace_text: Some(text),
+            status: Some(MessageStatus::Complete),
+            ..MessagePatch::default()
+        });
+    }
     // String-form content (plain user text) is as valid as block arrays;
     // only-array acceptance silently dropped those messages on replay.
     if let Some(text) = message.get("content").and_then(serde_json::Value::as_str) {
@@ -222,22 +223,8 @@ fn usage_of(value: &serde_json::Value) -> Option<UsageReport> {
     usage_report(Some(&wire))
 }
 
-fn add_usage(left: UsageReport, right: UsageReport) -> UsageReport {
-    UsageReport {
-        input_tokens: left.input_tokens + right.input_tokens,
-        output_tokens: left.output_tokens + right.output_tokens,
-        cache_read_tokens: left.cache_read_tokens + right.cache_read_tokens,
-        cache_write_tokens: left.cache_write_tokens + right.cache_write_tokens,
-        total_tokens: left.total_tokens + right.total_tokens,
-        cost: minds_runtime::domain::UsageCost {
-            input: left.cost.input + right.cost.input,
-            output: left.cost.output + right.cost.output,
-            cache_read: left.cost.cache_read + right.cost.cache_read,
-            cache_write: left.cost.cache_write + right.cost.cache_write,
-            total: left.cost.total + right.cost.total,
-        },
-    }
-}
+#[cfg(test)]
+mod replay;
 
 #[cfg(test)]
 mod tests {

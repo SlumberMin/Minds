@@ -9,7 +9,6 @@ use minds_context_compiler::{CompileRequest, Layer, compile};
 use minds_memory::{MemoryStore, Scope};
 use tauri::Manager;
 
-const BUDGET: usize = 800;
 const HITS: usize = 6;
 
 fn hits(store: &MemoryStore, scope: &Scope, query: &str) -> Vec<String> {
@@ -23,17 +22,18 @@ fn hits(store: &MemoryStore, scope: &Scope, query: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Returns the prompt with a compiled context block prepended, or the
-/// original text when there is nothing to inject.
-pub fn with_context<R: tauri::Runtime>(
+/// Compile only the remaining host budget. Search on the unmodified user text.
+pub fn compile_for<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     workspace_id: Option<String>,
     workspace_root: Option<std::path::PathBuf>,
-    text: String,
-) -> String {
-    let Ok(base) = app.path().app_data_dir() else {
-        return text;
-    };
+    text: &str,
+    budget: usize,
+) -> Option<minds_context_compiler::CompiledContext> {
+    if budget == 0 {
+        return None;
+    }
+    let base = app.path().app_data_dir().ok()?;
     let store = MemoryStore::new(minds_memory::default_memory_root(&base));
     let mut layers = Vec::new();
     if let Some(map) = workspace_root
@@ -53,25 +53,18 @@ pub fn with_context<R: tauri::Runtime>(
         layers.push(Layer::in_module(
             "memory:project",
             "memory:project",
-            hits(&store, &Scope::Project(id), &text),
+            hits(&store, &Scope::Project(id), text),
         ));
     }
     layers.push(Layer::in_module(
         "memory:global",
         "memory:global",
-        hits(&store, &Scope::Global, &text),
+        hits(&store, &Scope::Global, text),
     ));
     let compiled = compile(&CompileRequest {
         layers,
-        budget: BUDGET,
+        budget,
         modules: Some(budget::default_modules()),
     });
-    if compiled.text.is_empty() {
-        return text;
-    }
-    crate::logging::info(
-        "context",
-        &format!("injected {}/{} tokens", compiled.ledger.used, BUDGET),
-    );
-    format!("{}\n{text}", compiled.text)
+    Some(compiled)
 }

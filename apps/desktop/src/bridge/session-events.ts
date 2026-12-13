@@ -1,5 +1,5 @@
-import type { UnlistenFn } from "@tauri-apps/api/event";
-import { isTauriHost } from "./index";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isTauriHost } from "./host";
 
 /** The event the shell emits when the session directory changed. */
 export const SESSIONS_CHANGED = "sessions-changed";
@@ -16,7 +16,6 @@ export const SESSIONS_CHANGED = "sessions-changed";
  */
 export async function onSessionsChanged(handler: () => void): Promise<UnlistenFn | null> {
 	if (!isTauriHost) return null;
-	const { listen } = await import("@tauri-apps/api/event");
 	return listen(SESSIONS_CHANGED, () => {
 		handler();
 	});

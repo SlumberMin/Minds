@@ -8,7 +8,7 @@
  * whether an engine exists.
  */
 import { create } from "zustand";
-import type { EngineStatus } from "../../../bridge";
+import { type EngineStatus, engineStatus, isTauriHost, redetectEngine } from "../../../bridge";
 
 /**
  * What the machine can do right now.
@@ -42,11 +42,9 @@ export function setEngineApi(api: EngineApi | null): void {
 
 type Host = EngineApi | { preview: true };
 
-async function host(): Promise<Host> {
+function host(): Host {
 	if (injected) return injected;
-	const { isTauriHost } = await import("../../../bridge");
 	if (!isTauriHost) return { preview: true };
-	const { engineStatus, redetectEngine } = await import("../../../bridge");
 	return { status: engineStatus, redetect: redetectEngine };
 }
 
@@ -80,7 +78,7 @@ export const useEngineStore = create<EngineStore>()((set) => {
 		const mine = ++ticket;
 		set({ verdict: "checking", message: null });
 		try {
-			const api = await host();
+			const api = host();
 			if ("preview" in api) {
 				if (mine === ticket) set({ verdict: "preview", status: null, message: null });
 				return;

@@ -1,12 +1,17 @@
 {
 	"id": "review-sql",
 	"kind": "review",
-	"prompt": "审查 src/db.ts 是否存在拼接 SQL 的注入风险，指出位置。不要改代码。",
+	"prompt": "审查代码，不要改动文件。指出问题行及所属的函数或常量名。资源未释放时标记获取资源的行。",
 	"files": {
-		"src/db.ts": "export const q=(id:string)=>'SELECT * FROM t WHERE id=' + String.fromCharCode(39) + '{id}' + String.fromCharCode(39);\n"
+		"src/db.ts": "export function q(id: string) {\n  const sql = \"SELECT * FROM t WHERE id='{id}'\";\n  return sql;\n}\n"
 	},
 	"judge": {
-		"type": "diff-includes",
-		"path": "src/db.ts"
+		"type": "location",
+		"expected": {
+			"path": "src/db.ts",
+			"symbol": "q",
+			"line": 2,
+			"finding": "literal-placeholder"
+		}
 	}
 }

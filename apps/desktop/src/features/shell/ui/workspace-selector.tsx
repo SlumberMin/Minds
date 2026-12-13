@@ -57,17 +57,18 @@ export function WorkspaceSelector({ cwd, onOpenWorkspace }: WorkspaceSelectorPro
 	const outside = cwd !== null && workspace === null;
 
 	return (
-		<div className="relative shrink-0">
+		<div className="workbench-folder relative">
 			<button
 				type="button"
 				aria-expanded={open}
-				title={cwd ?? "这个对话还没有工作目录"}
-				className="minds-pressable flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+				aria-label={label}
+				title={cwd ?? workspace?.name ?? "这个对话还没有工作目录"}
+				className="minds-pressable flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 				onClick={() => setOpen((value) => !value)}
 			>
-				<FolderOpen size={14} strokeWidth={1.5} aria-hidden="true" />
+				<FolderOpen className="shrink-0" size={14} strokeWidth={1.5} aria-hidden="true" />
 				<span className="max-w-[180px] truncate">{label}</span>
-				<ChevronDown size={12} strokeWidth={1.5} aria-hidden="true" />
+				<ChevronDown className="shrink-0" size={12} strokeWidth={1.5} aria-hidden="true" />
 			</button>
 
 			{open && (

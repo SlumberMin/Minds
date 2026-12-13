@@ -1,6 +1,6 @@
 [package]
 name = "minds-eval-runner"
-description = "Eval baseline runner — drives OMP via RPC to execute tasks"
+description = "Offline judge controls and paired isolated Minds policy evaluations"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,9 +12,16 @@ name = "eval-runner"
 path = "src/main.rs"
 
 [dependencies]
+anyhow = "1"
+fastrand = "2"
+minds-intelligence-policy = { path = "../crates/intelligence-policy" }
+minds-runtime = { path = "../crates/runtime" }
+minds-runtime-omp = { path = "../crates/runtime-omp" }
+minds-tool-system = { path = "../crates/tool-system" }
 serde = { workspace = true }
 serde_json = { workspace = true }
-omp-rpc = { path = "../crates/vendor/omp-rpc", package = "omp-rpc" }
+sha2 = "0.10"
+tempfile = "3"
 
 [lints]
 workspace = true

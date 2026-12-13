@@ -18,6 +18,7 @@ pub mod domain;
 pub mod download;
 pub mod generation;
 pub mod hooks;
+pub mod prompt;
 pub mod pump;
 pub mod slots;
 pub mod stuck;

@@ -1,53 +1,55 @@
-# MINDS 评测基线
+# Minds 评测
 
-用同一批固定任务前后对比 Agent 能力变化，而不是凭主观感觉宣称「变聪明了」。
+## 离线自检
 
-## 两类评测
-
-| 工具                       | 管什么                                           | 驱动对象                                     |
-| -------------------------- | ------------------------------------------------ | -------------------------------------------- |
-| Promptfoo（YAML 断言）     | 策略层回归：任务分类、契约渲染（纯规则，无模型） | `minds-intelligence-policy` 的规则与编译产物 |
-| eval-runner（Rust 二进制） | 端到端任务：通过率、耗时分位、A/B 对比           | 真实 OMP（`--live`）或仅种子结构判定（离线） |
-
-## 基准任务集
-
-`tasks/` 每份一个 JSON：`id, kind, prompt, files`（种子文件）, `judge`。
-
-`judge` 四类可机判标准：
-
-- `exit-code`：某命令退出码（0 通过），按平台选 shell；
-- `file-contains`：目标文件包含某字符串；
-- `diff-includes`：目标文件相对种子快照被修改或新建；
-- `diff-excludes`：目标文件相对种子快照未被修改。
-
-覆盖 7 类任务（Explore / Implement / Debug / Refactor / Review / Docs / Ops），共 30 个。
-
-## 指标与对比
-
-运行结束输出总览与分种类摘要（通过率、均值/中位/p95 耗时）。两次运行的结果文件可用 `--compare` 做 A/B 对比：两臂通过率的 Wilson 95% 区间、差值、两比例 z 检验与裁决——样本小于 30/臂时结论标注「仅供参考」（评测规模小，点估计会骗人）。
-
-## 运行
+在仓库根目录执行，使用 Rust 工作区和 Node.js 22.13+（建议 24）。默认命令不启动 OMP，不生成或覆盖模型成绩文件。
 
 ```sh
-# 提示词回归（无需模型，纯规则断言）
-bunx promptfoo eval -c eval/promptfooconfig.yaml
-
-# 离线自检（只判定种子文件不被改动时的结构，验证判定逻辑，不是模型运行）
-cargo run -p minds-eval-runner -- --limit 2
-
-# 端到端实运行（需要 omp 与可用模型额度，临时目录隔离、yolo 审批）
-cargo run -p minds-eval-runner -- --live --tasks implement-sum
-
-# 每任务重复多遍（结果末尾按任务打印通过计数）
-cargo run -p minds-eval-runner -- --live --repeat 3 --tasks implement-sum
-
-# 对比两次结果
-cargo run -p minds-eval-runner -- --compare baseline.json candidate.json
+cargo run --locked -p minds-eval-runner --
+cargo run --locked -p minds-eval-runner -- --tasks debug-null implement-clamp ops-json
+cargo test --locked -p minds-eval-runner
+node eval/gen_tasks.mjs --check
 ```
 
-实运行二进制：`$MINDS_OMP_BIN` 或 PATH 中的 `omp`。诊断：`MINDS_EVAL_DEBUG=1` 打印回合结果，`MINDS_EVAL_KEEP=1` 保留任务临时目录。
+`gen_tasks.mjs` 维护 7 类 30 题。`tasks/` 包含题号、标签、原始题面、种子和判定规则，`controls.json` 单独存放正确与错误对照。自检逐题核验空白、正确、错误、越界提案和额外写入。文件题还会核验原样返回种子无法通过。任何对照不符都会使进程失败。
 
-## 状态
+离线模式另用 Node 运行独立功能检查。入口只接收题号，种子和正反例均来自构建时内置的题库。程序按参数数组直接启动，数据走标准输入。TypeScript 样例只支持可擦除类型语法。检查覆盖边界值、导出、调用方、依赖替换及文档和配置事实。原始种子必须失败，正确解必须通过，错误解必须失败。Rust 测试还单独确认 4 个 Debug 冒烟脚本在修复前失败、修复后通过，并校验生成器与题库一致。请先审查题库改动，Node 的进程权限和 VM 无法提供系统级隔离。
 
-- 已落地：任务集、判定逻辑、四类判定标准、指标统计、A/B 对比、实运行链路（冒烟已通到模型层）。
-- 未做：同一任务多遍取中位数与方差门槛（架构方案 §4.13 待基线确定后启用）。
+## 策略回归
+
+```sh
+node eval/classify.mjs "审查这次失败的构建，不要修改代码"
+cargo run --locked -p minds-eval-runner -- --policy "解释这个函数"
+bunx promptfoo eval -c eval/promptfooconfig.yaml --no-cache
+```
+
+分类和消息装配均走 `PolicyResolver::embedded()`。Promptfoo 只调用本地 Rust 程序，检查任务类型、单次投递、只读约束和原生命令直通。分类与人工标签分歧独立报告，不计入模型答题成绩。
+
+## 隔离策略实跑
+
+只有显式传入 `--live` 才会请求模型，可能计费。请使用专用的评测环境。OMP 由领域适配器发现和启动，仍使用该环境的模型配置和认证。每题每次有新的临时目录和内存会话。每轮运行在题目目录外生成一份 `OmpAdapter::MINDS_TEMPLATE`，传入绝对路径，并追加生产稳定前缀。原始题面用于分类，种子与输出格式作为合成上下文传给 `prepare`。标注和对照不会投递。
+
+`isolated-policy-live` 无宿主项目、记忆、应用网关或工具。显式指定 `always-ask`、空宿主工具注册表和 `--no-tools`，只提交一次提示，不回复审批。只取匹配回合最后的完整助手正文，忽略用户消息和思考内容。回合成功后还要等到会话结束，并向适配器查询统计，确认一问一答、零工具调用、零工具结果。遇到交互、工具、子代理、警告、错误、超时、未完成、统计不符或实际目录变化，整轮不出成绩。
+
+**实跑仅用 Rust 静态判分。** 提案始终留在内存中，不写入工作区，不交给 Node、解释器或 shell。回答必须是单个 JSON 对象。文件题必须完整覆盖指定路径，不能新增路径、重复键、交空文件或原样返回种子。
+
+| 判据        | 题数 | 静态检查                                                                                                                              |
+| ----------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `location`  | 10   | Explore / Review 核对路径、符号、行号和发现类型。定义与调用分开判，资源未释放标注获取资源的行。                                       |
+| `static`    | 9    | Docs / Ops 和接口重构核对指定格式、文档事实、配置结构、单条 echo 语句、入口导出或接口字段。只覆盖题面限定的语法子集。                 |
+| `reference` | 11   | Implement / Debug 和其余重构只识别内置正确与错误对照，忽略首尾空白和 CRLF 差异。其余实现记为 `unverified`，可能包括功能等价的正确解。 |
+
+含待复核项的汇总不计算符合率，整份报告不可配对。静态符合率无法证明代码实际可运行，也无法测量有写权限时的误改率或桌面工具审批效果。
+
+## 报告与配对
+
+```sh
+cargo run --locked -p minds-eval-runner -- --live --repeat 3 --output eval/baseline.json
+cargo run --locked -p minds-eval-runner -- --compare eval/baseline.json eval/candidate.json
+```
+
+实跑默认输出 `eval/results.json`，已有文件不会被覆盖。报告版本为 3，含 `proposal_execution=false`、构建 SHA 和改动标记、模板、策略及判定器摘要、每题种子及装配摘要、运行环境、模型、思考等级、重复序号、正文摘要、判据、判定、耗时、会话计数和用量。未知用量保留为 `null`。报告不保存助手正文，不能仅靠摘要重判其他实现。
+
+领域事件没有可靠的供应商模型修订号。配对实验前请设置环境变量 `MINDS_EVAL_MODEL_VERSION` 记录已确认的版本。该声明不会切换模型。应使用可复现的干净构建，固定运行环境和模型参数，并提前选定相同题目与重复次数。
+
+`--compare` 拒绝离线数据、旧报告、同一轮自比、元数据缺失、环境不符、与当前判定器或题库不符、相同回答判定冲突、重复或漏跑的轮次。允许不同构建更换策略与模板。按题号和重复序号配对，按整题重采样估算静态符合率差值的 95% 区间。单题不估区间。不同运行的差异不能单独证明某一项变更造成了提升。

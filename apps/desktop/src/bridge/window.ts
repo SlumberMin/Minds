@@ -1,4 +1,4 @@
-import type { UnlistenFn } from "@tauri-apps/api/event";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauriHost } from "./host";
 
@@ -63,7 +63,6 @@ export const OVERLAY_STATE = "glass-state";
 /** Send an intent to the shell. */
 export async function sendOverlayAction(action: OverlayAction): Promise<void> {
 	if (!isTauriHost) return;
-	const { emit } = await import("@tauri-apps/api/event");
 	await emit(OVERLAY_ACTION, action);
 }
 
@@ -72,7 +71,6 @@ export async function onOverlayAction(
 	handler: (action: OverlayAction) => void,
 ): Promise<UnlistenFn | null> {
 	if (!isTauriHost) return null;
-	const { listen } = await import("@tauri-apps/api/event");
 	return listen<unknown>(OVERLAY_ACTION, (event) => {
 		const action = parseAction(event.payload);
 		if (action) handler(action);
@@ -113,7 +111,6 @@ function parseAction(payload: unknown): OverlayAction | null {
 /** Tell the overlay what the shell is doing. */
 export async function publishOverlayState(state: OverlayState): Promise<void> {
 	if (!isTauriHost) return;
-	const { emit } = await import("@tauri-apps/api/event");
 	await emit(OVERLAY_STATE, state);
 }
 
@@ -122,7 +119,6 @@ export async function onOverlayState(
 	handler: (state: OverlayState) => void,
 ): Promise<UnlistenFn | null> {
 	if (!isTauriHost) return null;
-	const { listen } = await import("@tauri-apps/api/event");
 	return listen<unknown>(OVERLAY_STATE, (event) => {
 		const state = parseState(event.payload);
 		if (state) handler(state);

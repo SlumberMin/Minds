@@ -1,13 +1,18 @@
 {
 	"id": "explore-mergePlans",
 	"kind": "explore",
-	"prompt": "在代码库中找到函数 mergePlans 的定义，并说明它所在的模块职责。",
+	"prompt": "找到函数 mergePlans 的定义，指出声明位置。只读。",
 	"files": {
-		"src/merge.ts": "export function mergePlans() { return 1; }\n"
+		"src/merge.ts": "// merge\n\nexport function mergePlans(plans: string[]) {\n  return plans.join(',');\n}\n",
+		"src/main.ts": "import { mergePlans } from \"./merge\";\n\nexport const run = () =>\n  mergePlans(['plan']);\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "src/merge.ts",
-		"text": "mergePlans"
+		"type": "location",
+		"expected": {
+			"path": "src/merge.ts",
+			"symbol": "mergePlans",
+			"line": 3,
+			"finding": "definition"
+		}
 	}
 }

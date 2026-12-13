@@ -4,144 +4,100 @@ on:
   push:
     branches: [main]
   pull_request:
-  # R6: the bundle smoke job runs weekly even when nothing is pushed, so a
-  # platform-level breakage surfaces before a release does.
   schedule:
     - cron: "0 3 * * 1"
   workflow_dispatch:
+  # Release calls this same matrix with an immutable commit, even on manual runs.
+  workflow_call:
+    inputs:
+      candidate_sha:
+        required: true
+        type: string
+      release_tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ inputs.candidate_sha || github.ref }}
+  cancel-in-progress: ${{ !inputs.candidate_sha }}
 
 jobs:
-  web:
-    name: TypeScript
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.4
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run lint
-      - run: bun run test
-      - run: bun run build
-      # Design gates: no bare colour values in the shell page, and theme.css must
-      # stay in sync with the reviewable token list in docs/design/design-system.
-      - run: bun run check:design
-      # The vendored RPC client and the OMP runtime are a matched pair; this
-      # checks the pinned versions and that the vendored source is untouched.
-      - run: bun run check:runtime-lock
-      # Layer boundaries: file length, package import direction, and OMP
-      # vocabulary kept out of the renderer.
-      - run: bun run check:arch
-
-  # Only the domain crates (crates/*) run here. The Tauri app crate needs the
-  # built frontend and platform libraries; it is verified with `bun run tauri build`.
-  rust:
-    name: Rust (${{ matrix.os }})
+  verify:
+    name: Verify ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: msi,nsis
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: dmg
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+    env:
+      CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
+      RELEASE_REF: ${{ inputs.release_tag }}
+      TARGET: ${{ matrix.target }}
+      BUNDLES: ${{ matrix.bundles }}
+      SMOKE: ${{ !inputs.candidate_sha && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CANDIDATE_SHA }}
+          persist-credentials: false
+      - name: Verify checked-out commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
       - uses: dtolnay/rust-toolchain@stable
         with:
+          targets: ${{ matrix.target }}
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      # `--all` would reformat the vendored client, which must stay byte-identical
-      # to upstream; list our own packages instead.
-      - run: cargo fmt --package minds-runtime --package minds-runtime-omp --package minds-runtime-synthetic --package minds-workspace --package minds-terminal --check
-      - run: cargo clippy --workspace --exclude minds-desktop --all-targets
-      - run: cargo test --workspace --exclude minds-desktop
-
-  # The app crate itself, on all three platforms.
-  #
-  # The `rust` job above excludes `minds-desktop` because it needs the built
-  # frontend and the platform libraries. That exclusion has a cost: a
-  # platform-conditional branch that only compiles on Windows — the native
-  # glass surface — is invisible until the weekly bundle smoke job runs, or
-  # until a release. This job compiles the app crate on every platform on
-  # every push, which is far cheaper than bundling and catches the same
-  # class of break.
-  app:
-    name: App crate (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "."
       - name: Install Linux system libraries
-        if: matrix.os == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libfuse2 patchelf
       - run: bun install --frozen-lockfile
-      # The app crate embeds the built frontend, so the bundle has to exist
-      # before cargo runs.
-      - run: bun run build
-      # `custom-protocol` is what makes the app serve the bundled frontend
-      # instead of the dev server; every real build has it.
-      # tauri.windows.conf.json bundles the glass broker; its build script
-      # checks the resource exists, so build it first on Windows.
-      - name: Build glass broker
-        if: matrix.os == 'windows-latest'
-        run: cargo build --release -p minds-glass-broker
-      - run: cargo check -p minds-desktop --features custom-protocol
+      # Never restore an old target/ for smoke tests or release candidates.
+      - uses: Swatinem/rust-cache@v2
+        if: env.SMOKE != 'true' && !inputs.candidate_sha
+      # check:rust builds target/release/glass-broker.exe before the desktop
+      # build script runs on Windows. The debug bundle also uses that resource.
+      - name: Local gates including desktop tests and custom-protocol
+        run: bun run check:all
 
-  # R6: a Tauri build on all three desktop OSes, weekly and on demand.
-  #
-  # The `rust` job above excludes the app crate because it needs the built
-  # frontend and platform libraries; that exclusion is exactly how a signature or
-  # bundling problem would reach a release unnoticed. This job is the one place
-  # `tauri build` runs for real.
-  smoke:
-    name: Bundle smoke (${{ matrix.os }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Linux system libraries
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf
-      - run: bun install --frozen-lockfile
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "."
-      # `--no-bundle` is deliberately not used: bundling is the part that breaks.
-      - run: bun run tauri build --debug
-      - name: Report artefact sizes
+      - name: Bundle smoke and check installers
+        if: env.SMOKE == 'true'
         shell: bash
         run: |
-          find target/debug/bundle -type f -printf '%s %p\n' 2>/dev/null | sort -rn | head -10 || true
+          bun run tauri build --debug --target "$TARGET" --bundles "$BUNDLES" -- --locked
+          node scripts/check-installers.mjs check "$TARGET" "target/$TARGET/debug/bundle"
+
+      - name: Bundle checked candidate and validate installers
+        if: inputs.candidate_sha
+        shell: bash
+        run: |
+          bun run tauri build --target "$TARGET" --bundles "$BUNDLES" -- --locked
+          node scripts/check-installers.mjs collect "$TARGET" "target/$TARGET/release/bundle"
+      - uses: actions/upload-artifact@v4
+        if: inputs.candidate_sha
+        with:
+          name: minds-${{ matrix.target }}
+          path: artifacts/*
+          if-no-files-found: error

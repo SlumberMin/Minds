@@ -22,14 +22,17 @@ use crate::settings::ShellSettings;
 /// worse than none.
 const MAX_PER_SESSION: usize = 64;
 
-/// Every approval the host has seen and not yet forgotten, per session.
-/// Non-approval request ids are remembered separately, so an answer that
-/// matches neither store is recognizably unknown (and refused) instead of
-/// being forwarded unreviewed.
+/// One table means an id cannot be both a question and an approval. A ticket is
+/// reserved during review and enqueue, without holding the lock across either.
 #[derive(Clone, Default)]
 pub struct PendingApprovals {
-    inner: Arc<Mutex<HashMap<String, Vec<PendingApproval>>>>,
-    others: Arc<Mutex<HashMap<String, Vec<String>>>>,
+    inner: Arc<Mutex<HashMap<String, Vec<Ticket>>>>,
+}
+struct Ticket {
+    id: String,
+    approval: Option<PendingApproval>,
+    busy: bool,
+    identity: Arc<()>,
 }
 
 impl PendingApprovals {
@@ -37,35 +40,33 @@ impl PendingApprovals {
         Self::default()
     }
 
-    /// Remember an approval as it leaves for the renderer, so the answer that
-    /// comes back can be checked against the request the host actually saw.
     pub fn record(&self, session_id: &str, event: &RuntimeEvent) {
         let RuntimeEvent::UiRequested { request } = event else {
             return;
         };
-        let Some(approval) = PendingApproval::from_request(request) else {
-            // Not a tool approval: remember the id so its answer is known to
-            // be a plain forwardable question, not a lost approval.
-            let mut others = self.others.lock().expect("pending approvals lock");
-            let seen = others.entry(session_id.to_owned()).or_default();
-            if !seen.contains(&request.request_id().to_string()) {
-                seen.push(request.request_id().to_string());
-                const MAX_OTHERS: usize = 256;
-                if seen.len() > MAX_OTHERS {
-                    let overflow = seen.len() - MAX_OTHERS;
-                    seen.drain(..overflow);
-                }
-            }
-            return;
-        };
         let mut sessions = self.inner.lock().expect("pending approvals lock");
-        let entries = sessions.entry(session_id.to_owned()).or_default();
-        entries.retain(|known| known.request_id != approval.request_id);
-        entries.push(approval);
-        if entries.len() > MAX_PER_SESSION {
-            let overflow = entries.len() - MAX_PER_SESSION;
-            entries.drain(..overflow);
+        let entries = sessions.entry(session_id.into()).or_default();
+        let approval = PendingApproval::from_request(request);
+        let id = request.request_id().to_owned();
+        entries.retain(|entry| entry.id != id);
+        let same_kind = |entry: &&Ticket| entry.approval.is_some() == approval.is_some();
+        let limit = if approval.is_some() {
+            MAX_PER_SESSION
+        } else {
+            256
+        };
+        if entries.iter().filter(same_kind).count() >= limit {
+            let Some(index) = entries.iter().position(|e| same_kind(&e) && !e.busy) else {
+                return;
+            };
+            entries.remove(index);
         }
+        entries.push(Ticket {
+            id,
+            approval,
+            busy: false,
+            identity: Arc::new(()),
+        });
     }
 
     pub fn get(&self, session_id: &str, request_id: &str) -> Option<PendingApproval> {
@@ -73,33 +74,46 @@ impl PendingApprovals {
         sessions
             .get(session_id)?
             .iter()
-            .find(|approval| approval.request_id == request_id)
-            .cloned()
+            .find(|e| e.id == request_id)?
+            .approval
+            .clone()
     }
 
-    /// Whether this request id is a known non-approval question.
-    pub fn is_other_request(&self, session_id: &str, request_id: &str) -> bool {
-        self.others
-            .lock()
-            .expect("pending approvals lock")
-            .get(session_id)
-            .is_some_and(|seen| seen.iter().any(|known| known == request_id))
-    }
-
-    /// Drop one answered approval so it cannot be reviewed (or snapshotted)
-    /// a second time.
-    pub fn remove(&self, session_id: &str, request_id: &str) {
-        let mut sessions = self.inner.lock().expect("pending approvals lock");
-        if let Some(entries) = sessions.get_mut(session_id) {
-            entries.retain(|approval| approval.request_id != request_id);
+    /// Unknown and concurrent answers never reach the callback. A failed
+    /// delivery releases the reservation for retry, not a second review bypass.
+    pub fn dispatch<E>(
+        &self,
+        session: &str,
+        id: &str,
+        deliver: impl FnOnce(Option<&PendingApproval>) -> Result<(), E>,
+    ) -> Option<Result<(), E>> {
+        let (identity, approval) = {
+            let mut sessions = self.inner.lock().ok()?;
+            let entry = sessions
+                .get_mut(session)?
+                .iter_mut()
+                .find(|e| e.id == id && !e.busy)?;
+            entry.busy = true;
+            (entry.identity.clone(), entry.approval.clone())
+        };
+        let result = deliver(approval.as_ref());
+        if let Ok(mut sessions) = self.inner.lock()
+            && let Some(entries) = sessions.get_mut(session)
+            && let Some(i) = entries
+                .iter()
+                .position(|e| Arc::ptr_eq(&e.identity, &identity))
+        {
+            if result.is_ok() {
+                entries.remove(i);
+            } else {
+                entries[i].busy = false;
+            }
         }
+        Some(result)
     }
 
     pub fn forget_session(&self, session_id: &str) {
-        let mut sessions = self.inner.lock().expect("pending approvals lock");
-        sessions.remove(session_id);
-        drop(sessions);
-        self.others
+        self.inner
             .lock()
             .expect("pending approvals lock")
             .remove(session_id);
@@ -255,131 +269,4 @@ pub fn snapshot_before_write(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use minds_runtime::approval::{PathRuleSet, PolicyMode, preset_rules};
-    use minds_runtime::domain::{
-        ApprovalChoice, ApprovalIntent, Confidence, PathAccess, PathAccessKind, UiRequest,
-    };
-
-    fn approval(request_id: &str) -> RuntimeEvent {
-        RuntimeEvent::UiRequested {
-            request: UiRequest::Approval {
-                request_id: request_id.into(),
-                title: "Allow tool: write".into(),
-                tool: "write".into(),
-                call_id: None,
-                choices: vec![ApprovalChoice {
-                    id: "Approve".into(),
-                    label: "Approve".into(),
-                    intent: ApprovalIntent::Approve,
-                }],
-                paths: vec![PathAccess {
-                    path: "c.txt".into(),
-                    access: PathAccessKind::Write,
-                }],
-                confidence: Confidence::Exact,
-            },
-        }
-    }
-
-    #[test]
-    fn an_approval_is_remembered_and_a_plain_event_is_not() {
-        let pending = PendingApprovals::new();
-        pending.record("s1", &approval("req-1"));
-        pending.record("s1", &RuntimeEvent::SessionSettled);
-
-        assert!(pending.get("s1", "req-1").is_some());
-        assert!(pending.get("s1", "req-2").is_none());
-        assert!(pending.get("s2", "req-1").is_none());
-    }
-
-    #[test]
-    fn forgetting_a_session_drops_its_approvals() {
-        let pending = PendingApprovals::new();
-        pending.record("s1", &approval("req-1"));
-        pending.forget_session("s1");
-        assert!(pending.get("s1", "req-1").is_none());
-    }
-
-    #[test]
-    fn the_oldest_approvals_are_dropped_once_a_session_runs_long() {
-        let pending = PendingApprovals::new();
-        for index in 0..(MAX_PER_SESSION + 5) {
-            pending.record("s1", &approval(&format!("req-{index}")));
-        }
-        assert!(pending.get("s1", "req-0").is_none());
-        assert!(pending.get("s1", "req-4").is_none());
-        assert!(pending.get("s1", "req-5").is_some());
-    }
-
-    #[test]
-    fn a_repeated_request_id_replaces_the_earlier_record() {
-        let pending = PendingApprovals::new();
-        pending.record("s1", &approval("req-1"));
-        pending.record("s1", &approval("req-1"));
-        let sessions = pending.inner.lock().expect("lock");
-        assert_eq!(sessions.get("s1").map(Vec::len), Some(1));
-    }
-
-    #[test]
-    fn a_policy_without_a_config_directory_still_applies_for_this_run() {
-        let state = ApprovalPolicyState::load(None);
-        assert_eq!(state.get().rules.rules.len(), preset_rules().len());
-
-        let stored = ApprovalPolicy {
-            mode: PolicyMode::ReadOnly,
-            rules: PathRuleSet {
-                preset_version: 0,
-                customized: false,
-                rules: Vec::new(),
-            },
-            hooks: Vec::new(),
-        };
-        state.replace(stored).expect("replace");
-        let policy = state.get();
-        assert_eq!(policy.mode, PolicyMode::ReadOnly);
-        // What the caller wrote is what applies; taking newer presets is a
-        // load-time decision, not a silent rewrite of someone's table.
-        assert!(policy.rules.rules.is_empty());
-    }
-
-    #[test]
-    fn a_stored_policy_survives_a_reload() {
-        let directory =
-            std::env::temp_dir().join(format!("minds-approval-{}-reload", std::process::id()));
-        let _ = std::fs::remove_dir_all(&directory);
-
-        let state = ApprovalPolicyState::load(Some(directory.clone()));
-        let mut policy = state.get();
-        policy.mode = PolicyMode::Yolo;
-        state.replace(policy).expect("save");
-
-        let reloaded = ApprovalPolicyState::load(Some(directory.clone()));
-        assert_eq!(reloaded.get().mode, PolicyMode::Yolo);
-
-        let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    #[test]
-    fn every_refusal_reads_as_a_sentence() {
-        for refusal in [
-            Refusal::UnknownOption { value: "x".into() },
-            Refusal::UnexpectedAnswer,
-            Refusal::PathRule {
-                path: "/p".into(),
-                rule: Some("~/.aws/".into()),
-            },
-            Refusal::PathRule {
-                path: "/p".into(),
-                rule: None,
-            },
-            Refusal::Hook {
-                hook_id: "guard".into(),
-                reason: None,
-            },
-        ] {
-            assert!(!refusal_message(&refusal).is_empty());
-        }
-    }
-}
+mod tests;

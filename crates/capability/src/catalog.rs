@@ -3,7 +3,14 @@
 //! only — installing and verifying the program itself is a separate step;
 //! until it passes every check the policy is never injected.
 
-use crate::{Kind, Manifest, Policy};
+use crate::{Kind, Manifest, Policy, Status};
+
+/// OpenUI is a renderer library. This build ships no renderer or callable tool.
+pub fn unsupported(id: &str) -> Option<Status> {
+    (id == "openui").then(|| Status::Unsupported {
+        reason: "当前版本未集成 OpenUI 渲染器，无法进行实际调用测试。".into(),
+    })
+}
 
 fn v(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_string()).collect()
@@ -112,10 +119,27 @@ pub fn context_mode() -> Manifest {
         id: "context-mode".into(),
         name: "Context Mode".into(),
         kind: Kind::Mcp,
-        triggers: v(&["大输出", "长文本", "截断", "压缩", "上下文", "truncat", "compress", "context"]),
-        tool_names: v(&["ctx_execute", "ctx_search", "ctx_list", "ctx_get", "ctx_delete"]),
+        triggers: v(&[
+            "大输出",
+            "长文本",
+            "截断",
+            "压缩",
+            "上下文",
+            "truncat",
+            "compress",
+            "context",
+        ]),
+        tool_names: v(&[
+            "ctx_execute",
+            "ctx_search",
+            "ctx_list",
+            "ctx_get",
+            "ctx_delete",
+        ]),
         policy: Policy {
-            summary: "拦截工具调用大输出（>4KB），存 SQLite + 全文索引，只返回最相关片段，压缩率 99%+".into(),
+            summary:
+                "拦截工具调用大输出（>4KB），存 SQLite + 全文索引，只返回最相关片段，压缩率 99%+"
+                    .into(),
             prefer_when: v(&["工具输出很长可能被截断时", "需要回顾之前的工具输出细节"]),
             avoid_when: v(&["输出本身很短", "只需要最新一次结果"]),
             distinct_from: v(&["不同于对话历史：专门索引工具调用的结构化输出"]),
@@ -135,7 +159,15 @@ pub fn hindsight() -> Manifest {
         id: "hindsight".into(),
         name: "Hindsight".into(),
         kind: Kind::Mcp,
-        triggers: v(&["记住", "回忆", "之前说过", "长期记忆", "remember", "recall", "memory"]),
+        triggers: v(&[
+            "记住",
+            "回忆",
+            "之前说过",
+            "长期记忆",
+            "remember",
+            "recall",
+            "memory",
+        ]),
         tool_names: v(&["retain", "recall", "reflect"]),
         policy: Policy {
             summary: "AI Agent 长期记忆：从对话提取事实、构建心智模型，支持深度推理检索".into(),
@@ -159,10 +191,21 @@ pub fn openui() -> Manifest {
         id: "openui".into(),
         name: "OpenUI".into(),
         kind: Kind::Skill,
-        triggers: v(&["图表", "表单", "仪表盘", "可视化", "chart", "form", "dashboard", "ui 组件"]),
+        triggers: v(&[
+            "图表",
+            "表单",
+            "仪表盘",
+            "可视化",
+            "chart",
+            "form",
+            "dashboard",
+            "ui 组件",
+        ]),
         tool_names: v(&["openui-render"]),
         policy: Policy {
-            summary: "Generative UI：让 LLM 输出可交互的 UI 组件（图表/表单/仪表盘），比 JSON 省 token".into(),
+            summary:
+                "Generative UI：让 LLM 输出可交互的 UI 组件（图表/表单/仪表盘），比 JSON 省 token"
+                    .into(),
             prefer_when: v(&["需要生成可交互的可视化", "LLM 需要输出结构化 UI 而非纯文本"]),
             avoid_when: v(&["纯文本回答已足够", "不需要交互的简单展示"]),
             distinct_from: v(&["不同于 Markdown：输出是可交互的 React 组件"]),

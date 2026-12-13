@@ -17,6 +17,7 @@ export const THINKING_LABELS: Record<ThinkingLevel, string> = {
 	medium: "中",
 	high: "高",
 	xhigh: "极高",
+	persistent: "持续",
 	max: "最大",
 };
 

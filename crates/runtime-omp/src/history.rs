@@ -13,8 +13,9 @@ use minds_runtime::domain::{
     MessagePatch, MessageRole, MessageStatus, RuntimeEvent, ToolCallEvent, ToolCallPhase,
     UsageReport,
 };
+use minds_runtime::prompt::original;
 
-use crate::translate::{self, usage_report};
+use crate::translate::{self, add_usage, usage_report};
 
 /// Convert one transcript into the events that reproduce it.
 ///
@@ -108,12 +109,12 @@ pub fn history_events(messages: &[omp_rpc::AgentMessage]) -> Vec<RuntimeEvent> {
                                 phase: ToolCallPhase::Finished,
                                 tool,
                                 input: None,
-                                output: Some(user_content_text(&result.content)),
+                                output: Some(tool_output(&result.content)),
                                 exit_code: None,
                                 error: result
                                     .is_error
                                     .filter(|error| *error)
-                                    .map(|_| user_content_text(&result.content)),
+                                    .map(|_| tool_output(&result.content)),
                             },
                         });
                     }
@@ -152,16 +153,37 @@ fn tool_results_by_call(
 
 fn user_text(message: &omp_rpc::UserMessage) -> String {
     match &message.content {
-        Some(omp_rpc::MessageContent::String(text)) => text.clone(),
+        Some(omp_rpc::MessageContent::String(text)) => original(text).to_owned(),
         Some(omp_rpc::MessageContent::UserContentList(content)) => {
-            user_content_text(&Some(content.clone()))
+            user_blocks(content.iter().filter_map(|block| match block {
+                omp_rpc::UserContent::Text(text) => text.text.as_deref(),
+                _ => None,
+            }))
         }
         None => String::new(),
     }
 }
 
-/// Concatenate the text blocks of user content, ignoring images and files.
-fn user_content_text(content: &Option<Vec<omp_rpc::UserContent>>) -> String {
+/// Same display projection for a tree preview and a transcript on disk.
+pub(crate) fn file_user_text(message: &serde_json::Value) -> String {
+    match message.get("content") {
+        Some(serde_json::Value::String(text)) => original(text).to_owned(),
+        Some(serde_json::Value::Array(blocks)) => user_blocks(blocks.iter().filter_map(|block| {
+            if block.get("type")?.as_str()? != "text" {
+                return None;
+            }
+            block.get("text")?.as_str()
+        })),
+        _ => String::new(),
+    }
+}
+
+fn user_blocks<'a>(blocks: impl Iterator<Item = &'a str>) -> String {
+    blocks.map(original).collect::<Vec<_>>().join("\n")
+}
+
+/// A tool may quote the exact input. Only the user's own message is unwrapped.
+fn tool_output(content: &Option<Vec<omp_rpc::UserContent>>) -> String {
     let Some(content) = content else {
         return String::new();
     };
@@ -177,33 +199,13 @@ fn user_content_text(content: &Option<Vec<omp_rpc::UserContent>>) -> String {
 
 /// The session's total usage, summed from every assistant message.
 pub fn history_usage(messages: &[omp_rpc::AgentMessage]) -> Option<UsageReport> {
-    let mut total: Option<UsageReport> = None;
-    for message in messages {
-        let omp_rpc::AgentMessage::Assistant(assistant) = message else {
-            continue;
-        };
-        let Some(report) = usage_report(assistant.usage.as_ref()) else {
-            continue;
-        };
-        total = Some(match total {
-            None => report,
-            Some(previous) => UsageReport {
-                input_tokens: previous.input_tokens + report.input_tokens,
-                output_tokens: previous.output_tokens + report.output_tokens,
-                cache_read_tokens: previous.cache_read_tokens + report.cache_read_tokens,
-                cache_write_tokens: previous.cache_write_tokens + report.cache_write_tokens,
-                total_tokens: previous.total_tokens + report.total_tokens,
-                cost: minds_runtime::domain::UsageCost {
-                    input: previous.cost.input + report.cost.input,
-                    output: previous.cost.output + report.cost.output,
-                    cache_read: previous.cost.cache_read + report.cost.cache_read,
-                    cache_write: previous.cost.cache_write + report.cost.cache_write,
-                    total: previous.cost.total + report.cost.total,
-                },
-            },
-        });
-    }
-    total
+    messages
+        .iter()
+        .filter_map(|message| match message {
+            omp_rpc::AgentMessage::Assistant(assistant) => usage_report(assistant.usage.as_ref()),
+            _ => None,
+        })
+        .reduce(add_usage)
 }
 
 /// Read the whole transcript and convert it. Exposed for the adapter.

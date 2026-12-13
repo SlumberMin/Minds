@@ -40,6 +40,19 @@ impl MemoryApprovals {
         request_id.starts_with(REQUEST_PREFIX)
     }
 
+    pub fn contains(&self, id: &str) -> bool {
+        self.pending
+            .lock()
+            .is_ok_and(|items| items.contains_key(id))
+    }
+
+    pub fn reset(&self) {
+        self.set_session_override(false);
+        if let Ok(mut cards) = self.pending.lock() {
+            cards.clear();
+        }
+    }
+
     /// Whether session-wide auto-approval is enabled.
     pub fn session_override_enabled(&self) -> bool {
         self.session_override.lock().is_ok_and(|g| *g)
@@ -59,22 +72,22 @@ impl MemoryApprovals {
         if verdict() == PathDecision::Deny {
             return Vec::new();
         }
-        let candidates = extract([user_text]);
+        let mut candidates = extract([user_text]);
         if candidates.is_empty() {
             return Vec::new();
         }
         // Session override: auto-approve all candidates without showing cards.
         if self.session_override_enabled() {
-            for candidate in candidates {
+            candidates.retain(|candidate| {
                 let draft = MemoryDraft {
                     id: None,
-                    title: candidate.title,
-                    body: candidate.body,
+                    title: candidate.title.clone(),
+                    body: candidate.body.clone(),
                     invalidate: false,
                 };
-                let _ = store.upsert(scope, draft);
-            }
-            return Vec::new();
+                // Keep failures visible so a user can retry without retyping.
+                store.upsert(scope, draft).is_err()
+            });
         }
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let mut cards = Vec::new();
@@ -100,19 +113,34 @@ impl MemoryApprovals {
 
     /// Apply the user's answer. `Some(true)` = written, `Some(false)` =
     /// discarded, `None` = not one of ours (or already answered).
+    #[cfg(test)]
     pub fn resolve(&self, store: &MemoryStore, answer: &UiAnswer) -> Option<bool> {
-        let (scope, candidate) = self.pending.lock().ok()?.remove(answer.request_id())?;
+        self.try_resolve(store, answer).ok().flatten()
+    }
+
+    pub fn try_resolve(
+        &self,
+        store: &MemoryStore,
+        answer: &UiAnswer,
+    ) -> Result<Option<bool>, String> {
+        let mut pending = self.pending.lock().map_err(|e| e.to_string())?;
+        let Some((scope, candidate)) = pending.get(answer.request_id()) else {
+            return Ok(None);
+        };
         let accepted = matches!(answer, UiAnswer::Confirm { value: true, .. });
         if !accepted {
-            return Some(false);
+            pending.remove(answer.request_id());
+            return Ok(Some(false));
         }
         let draft = MemoryDraft {
             id: None,
-            title: candidate.title,
-            body: candidate.body,
+            title: candidate.title.clone(),
+            body: candidate.body.clone(),
             invalidate: false,
         };
-        Some(store.upsert(&scope, draft).is_ok())
+        store.upsert(scope, draft).map_err(|e| e.to_string())?;
+        pending.remove(answer.request_id());
+        Ok(Some(true))
     }
 }
 
@@ -151,7 +179,9 @@ mod tests {
             request_id: id_of(&cards[1]),
             value: false,
         };
+        assert!(a.contains(yes.request_id()));
         assert_eq!(a.resolve(&s, &yes), Some(true));
+        assert!(!a.contains(yes.request_id()));
         assert_eq!(a.resolve(&s, &no), Some(false));
         assert_eq!(a.resolve(&s, &yes), None, "answered once");
         let all = s.list(&Scope::Global).expect("list");

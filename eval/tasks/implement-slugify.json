@@ -1,13 +1,12 @@
 {
 	"id": "implement-slugify",
 	"kind": "implement",
-	"prompt": "实现 slugify：小写、空格转连字符、去掉非字母数字。",
+	"prompt": "实现 slugify。转小写，只保留 ASCII 字母、数字与空白，去掉首尾空白，再把连续空白换成单个连字符。",
 	"files": {
 		"src/slug.ts": "export function slugify(s:string){return s;}\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "src/slug.ts",
-		"text": "toLowerCase"
+		"type": "files",
+		"paths": ["src/slug.ts"]
 	}
 }

@@ -7,7 +7,9 @@
 
 pub mod checks;
 pub mod gate;
+pub mod receipts;
 pub mod reports;
+pub mod workspace;
 
 pub use checks::{CheckPreset, CheckResult, REVIEW_ID};
 pub use gate::{

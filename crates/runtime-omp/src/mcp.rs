@@ -78,12 +78,7 @@ fn read_document(path: &Path) -> Result<(Map<String, Value>, bool), McpError> {
         }
         Err(error) => return Err(McpError::Io(error.to_string())),
     };
-    let value: Value =
-        serde_json::from_str(&raw).map_err(|error| McpError::Malformed(error.to_string()))?;
-    let object = value
-        .as_object()
-        .cloned()
-        .ok_or_else(|| McpError::Malformed("顶层不是对象".to_string()))?;
+    let object = serde_json::from_str(&raw).map_err(|e| McpError::Malformed(e.to_string()))?;
     Ok((object, true))
 }
 
@@ -118,67 +113,45 @@ fn valid_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
 }
 
-fn string_list(document: &Map<String, Value>, key: &str) -> Vec<String> {
-    document
-        .get(key)
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
+fn target_key(transport: &str) -> Option<&'static str> {
+    match transport {
+        "http" | "sse" => Some("url"),
+        "stdio" => Some("command"),
+        _ => None,
+    }
 }
 
-/// One server entry, or the reason it cannot be shown.
+/// Settings and discovery share transport defaults and denylist precedence.
 fn describe(name: &str, value: &Value, document: &Map<String, Value>) -> McpServer {
-    let transport = value
-        .get("type")
-        .and_then(Value::as_str)
-        .unwrap_or("stdio")
-        .to_string();
-    let target = match transport.as_str() {
-        "http" | "sse" => value
-            .get("url")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-        _ => value
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+    let transport = value["type"].as_str().unwrap_or("stdio");
+    let target = value[target_key(transport).unwrap_or("command")]
+        .as_str()
+        .unwrap_or_default();
+    let listed = |key: &str| {
+        document
+            .get(key)
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item == name))
     };
-    // The denylist wins over everything, matching OMP's precedence.
-    let denied = string_list(document, "disabledServers").contains(&name.to_string());
-    let allowed = string_list(document, "enabledServers").contains(&name.to_string());
-    let flag = value
-        .get("enabled")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let flag = value["enabled"].as_bool().unwrap_or(true);
     McpServer {
-        name: name.to_string(),
-        transport,
-        target,
-        enabled: !denied && (allowed || flag),
+        name: name.to_owned(),
+        transport: transport.to_owned(),
+        target: target.to_owned(),
+        enabled: !listed("disabledServers") && (listed("enabledServers") || flag),
     }
 }
 
 /// Build the display snapshot from a parsed document.
 fn build_snapshot(path: &Path, document: &Map<String, Value>, exists: bool) -> McpSnapshot {
-    let mut servers: Vec<McpServer> = document
-        .get("mcpServers")
-        .and_then(Value::as_object)
-        .map(|map| {
-            map.iter()
-                .filter_map(|(name, value)| {
-                    value.as_object().map(|_| describe(name, value, document))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut servers = Vec::new();
+    if let Some(map) = document.get("mcpServers").and_then(Value::as_object) {
+        for (name, value) in map {
+            if value.is_object() {
+                servers.push(describe(name, value, document));
+            }
+        }
+    }
     servers.sort_by(|left, right| left.name.cmp(&right.name));
     McpSnapshot {
         servers,
@@ -197,22 +170,88 @@ pub fn snapshot_at(path: &Path) -> Result<McpSnapshot, McpError> {
 }
 
 pub fn snapshot() -> Result<McpSnapshot, McpError> {
-    let path = config_path().ok_or_else(|| McpError::Io("无法确定用户目录".to_string()))?;
-    snapshot_at(&path)
+    snapshot_at(&user_path()?)
 }
 
-/// Add or update one server, merging only the fields the caller supplies.
-///
-/// The settings form knows a server's name, transport and target, but not its
-/// arguments, environment, headers or fields added by a newer OMP. Replacing
-/// the whole entry would silently erase those on every edit — and could flip
-/// an entry's own `enabled: false` back on. So only keys present in `patch`
-/// are overwritten; an empty array or object in the patch is a deliberate
-/// clear. Switching transport drops the old transport's exclusive fields.
-/// Serializes mcp.json read-modify-write cycles in this process; without
-// it two settings-page operations can interleave and lose an update.
+fn user_path() -> Result<PathBuf, McpError> {
+    config_path().ok_or_else(|| McpError::Io("无法确定用户目录".into()))
+}
+
+/// Host-only launch data. Never serialize arguments or the environment to the UI.
+#[derive(PartialEq, serde::Deserialize)]
+pub struct StdioServer {
+    #[serde(skip)]
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    pub cwd: Option<PathBuf>,
+    #[serde(rename = "timeout")]
+    pub timeout_ms: Option<f64>,
+}
+
+/// Share the settings parser and enablement rules. A malformed list or flag
+/// must never silently enable a child process.
+pub fn stdio_servers_at(path: &Path) -> Result<Vec<StdioServer>, McpError> {
+    let (document, _) = read_document(path)?;
+    for key in ["enabledServers", "disabledServers"] {
+        if let Some(list) = document.get(key)
+            && !list
+                .as_array()
+                .is_some_and(|items| items.iter().all(Value::is_string))
+        {
+            return Err(McpError::Malformed(format!("{key} 必须是字符串数组")));
+        }
+    }
+    let Some(servers) = document.get("mcpServers") else {
+        return Ok(Vec::new());
+    };
+    let map = servers
+        .as_object()
+        .ok_or_else(|| McpError::Malformed("mcpServers 不是对象".into()))?;
+    let mut launches = Vec::new();
+    for (name, entry) in map {
+        let invalid = || McpError::InvalidServer(format!("{name} 的 stdio 启动配置无效"));
+        if !entry.is_object()
+            || entry.get("enabled").is_some_and(|v| !v.is_boolean())
+            || entry.get("type").is_some_and(|v| !v.is_string())
+        {
+            return Err(invalid());
+        }
+        let server = describe(name, entry, &document);
+        if !server.enabled || matches!(server.transport.as_str(), "http" | "sse") {
+            continue;
+        }
+        if !valid_name(name) || server.transport != "stdio" || server.target.trim().is_empty() {
+            return Err(invalid());
+        }
+        let mut launch: StdioServer =
+            serde_json::from_value(entry.clone()).map_err(|_| invalid())?;
+        if launch.command.contains('\0')
+            || launch.args.iter().any(|arg| arg.contains('\0'))
+            || launch
+                .env
+                .iter()
+                .any(|(k, v)| k.is_empty() || k.contains(['=', '\0']) || v.contains('\0'))
+            || launch
+                .timeout_ms
+                .is_some_and(|ms| !(0.0..=u32::MAX as f64).contains(&ms))
+        {
+            return Err(invalid());
+        }
+        launch.name = server.name;
+        launches.push(launch);
+    }
+    Ok(launches)
+}
+
+/// Serialize read-modify-write cycles to avoid losing concurrent edits.
 static MCP_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Unsubmitted fields survive an edit. Empty arrays and objects explicitly
+/// clear values. Switching transport drops the old transport's exclusive fields.
 pub fn upsert_at(
     path: &Path,
     name: String,
@@ -239,12 +278,11 @@ pub fn upsert_at(
     let old_kind = merged
         .get("type")
         .and_then(Value::as_str)
-        .unwrap_or("stdio")
-        .to_string();
+        .unwrap_or("stdio");
     let kind = patch
         .get("type")
         .and_then(Value::as_str)
-        .unwrap_or(&old_kind)
+        .unwrap_or(old_kind)
         .to_string();
 
     if old_kind != kind {
@@ -257,21 +295,12 @@ pub fn upsert_at(
             merged.remove("env");
         }
     }
-    for (key, value) in patch {
-        merged.insert(key, value);
-    }
+    merged.extend(patch);
 
-    let usable = match kind.as_str() {
-        "stdio" => merged
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|command| !command.is_empty()),
-        "http" | "sse" => merged
-            .get("url")
-            .and_then(Value::as_str)
-            .is_some_and(|url| !url.is_empty()),
-        _ => false,
-    };
+    let usable = target_key(&kind)
+        .and_then(|key| merged.get(key))
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
     if !usable {
         return Err(McpError::InvalidServer(format!(
             "{kind} 缺少 command 或 url"
@@ -291,8 +320,7 @@ pub fn upsert_at(
 }
 
 pub fn upsert(name: String, server: Map<String, Value>) -> Result<McpSnapshot, McpError> {
-    let path = config_path().ok_or_else(|| McpError::Io("无法确定用户目录".to_string()))?;
-    upsert_at(&path, name, server)
+    upsert_at(&user_path()?, name, server)
 }
 
 /// Remove one server and every list entry that refers to it.
@@ -315,8 +343,7 @@ pub fn remove_at(path: &Path, name: &str) -> Result<McpSnapshot, McpError> {
 }
 
 pub fn remove(name: &str) -> Result<McpSnapshot, McpError> {
-    let path = config_path().ok_or_else(|| McpError::Io("无法确定用户目录".to_string()))?;
-    remove_at(&path, name)
+    remove_at(&user_path()?, name)
 }
 
 /// Enable or disable a server through the allow/deny lists OMP already reads.
@@ -336,15 +363,10 @@ pub fn set_enabled_at(path: &Path, name: &str, enabled: bool) -> Result<McpSnaps
     {
         return Err(McpError::InvalidServer(format!("没有这个服务器：{name}")));
     }
-    let target = if enabled {
-        "enabledServers"
+    let (target, other) = if enabled {
+        ("enabledServers", "disabledServers")
     } else {
-        "disabledServers"
-    };
-    let other = if enabled {
-        "disabledServers"
-    } else {
-        "enabledServers"
+        ("disabledServers", "enabledServers")
     };
     let list = document
         .entry(target)
@@ -363,332 +385,8 @@ pub fn set_enabled_at(path: &Path, name: &str, enabled: bool) -> Result<McpSnaps
 }
 
 pub fn set_enabled(name: &str, enabled: bool) -> Result<McpSnapshot, McpError> {
-    let path = config_path().ok_or_else(|| McpError::Io("无法确定用户目录".to_string()))?;
-    set_enabled_at(&path, name, enabled)
+    set_enabled_at(&user_path()?, name, enabled)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn temp_path(label: &str) -> PathBuf {
-        let mut path = std::env::temp_dir();
-        path.push(format!(
-            "minds-mcp-{label}-{}-{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        path
-    }
-
-    fn write_json(path: &Path, value: Value) {
-        std::fs::write(path, serde_json::to_string(&value).expect("serialises")).expect("writes");
-    }
-
-    fn read_json(path: &Path) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(path).expect("reads")).expect("valid json")
-    }
-
-    fn server(command: &str) -> Map<String, Value> {
-        let mut map = Map::new();
-        map.insert("command".to_string(), Value::String(command.to_string()));
-        map
-    }
-
-    #[test]
-    fn names_follow_the_omp_schema() {
-        assert!(valid_name("filesystem"));
-        assert!(valid_name("my.server-1"));
-        assert!(!valid_name(""));
-        assert!(!valid_name("bad name"));
-        assert!(!valid_name(&"x".repeat(101)));
-    }
-
-    #[test]
-    fn a_missing_file_is_an_empty_snapshot() {
-        let path = temp_path("missing");
-        let (document, exists) = read_document(&path).expect("reads");
-        assert!(document.is_empty());
-        assert!(!exists);
-    }
-
-    #[test]
-    fn malformed_json_is_reported_not_overwritten() {
-        let path = temp_path("bad");
-        std::fs::write(&path, "{ not json").expect("writes");
-        assert!(matches!(read_document(&path), Err(McpError::Malformed(_))));
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn writing_preserves_unknown_fields() {
-        let path = temp_path("merge");
-        let original = serde_json::json!({
-            "$schema": "https://example.test/schema.json",
-            "mcpServers": {
-                "keep": { "command": "keep-cmd", "futureField": { "nested": true } }
-            },
-            "futureTopLevel": [1, 2, 3]
-        });
-        write_json(&path, original.clone());
-
-        let snapshot = upsert_at(&path, "added".to_string(), server("added-cmd")).expect("upserts");
-        assert_eq!(snapshot.servers.len(), 2);
-
-        let after = read_json(&path);
-        assert_eq!(after["$schema"], original["$schema"]);
-        assert_eq!(after["futureTopLevel"], original["futureTopLevel"]);
-        assert_eq!(
-            after["mcpServers"]["keep"]["futureField"],
-            original["mcpServers"]["keep"]["futureField"]
-        );
-        assert_eq!(after["mcpServers"]["added"]["command"], "added-cmd");
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn editing_a_stdio_server_keeps_unsubmitted_fields() {
-        let path = temp_path("edit-stdio");
-        write_json(
-            &path,
-            serde_json::json!({
-                "mcpServers": {
-                    "s": {
-                        "command": "old-cmd",
-                        "args": ["-y", "srv"],
-                        "env": { "TOKEN": "secret" },
-                        "enabled": false,
-                        "futureField": { "nested": true }
-                    }
-                },
-                "futureTopLevel": 7
-            }),
-        );
-
-        // A form that only edits the command must not erase args, env, the
-        // entry's own enabled flag, or fields this version does not know.
-        let mut patch = Map::new();
-        patch.insert("type".to_string(), Value::String("stdio".to_string()));
-        patch.insert("command".to_string(), Value::String("new-cmd".to_string()));
-        upsert_at(&path, "s".to_string(), patch).expect("upserts");
-
-        let after = read_json(&path);
-        let entry = &after["mcpServers"]["s"];
-        assert_eq!(entry["command"], "new-cmd");
-        assert_eq!(entry["args"], serde_json::json!(["-y", "srv"]));
-        assert_eq!(entry["env"]["TOKEN"], "secret");
-        assert_eq!(entry["enabled"], false);
-        assert_eq!(entry["futureField"]["nested"], true);
-        assert_eq!(after["futureTopLevel"], 7);
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn editing_an_http_server_keeps_headers_and_unknown_fields() {
-        let path = temp_path("edit-http");
-        write_json(
-            &path,
-            serde_json::json!({
-                "mcpServers": {
-                    "remote": {
-                        "type": "http",
-                        "url": "https://old.test/mcp",
-                        "headers": { "Authorization": "Bearer secret" },
-                        "timeout": 30000.0,
-                        "futureField": 1
-                    }
-                }
-            }),
-        );
-
-        let mut patch = Map::new();
-        patch.insert("type".to_string(), Value::String("http".to_string()));
-        patch.insert(
-            "url".to_string(),
-            Value::String("https://new.test/mcp".to_string()),
-        );
-        // No headers in the patch: the credential stays in the host file.
-        upsert_at(&path, "remote".to_string(), patch).expect("upserts");
-
-        let after = read_json(&path);
-        let entry = &after["mcpServers"]["remote"];
-        assert_eq!(entry["url"], "https://new.test/mcp");
-        assert_eq!(entry["headers"]["Authorization"], "Bearer secret");
-        assert_eq!(entry["timeout"], 30000.0);
-        assert_eq!(entry["futureField"], 1);
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn an_empty_field_in_the_patch_explicitly_clears_it() {
-        let path = temp_path("clear-field");
-        write_json(
-            &path,
-            serde_json::json!({
-                "mcpServers": {
-                    "s": { "command": "cmd", "args": ["-y", "srv"], "env": { "A": "1" } }
-                }
-            }),
-        );
-
-        let mut patch = Map::new();
-        patch.insert("type".to_string(), Value::String("stdio".to_string()));
-        patch.insert("command".to_string(), Value::String("cmd".to_string()));
-        patch.insert("args".to_string(), Value::Array(Vec::new()));
-        patch.insert("env".to_string(), Value::Object(Map::new()));
-        upsert_at(&path, "s".to_string(), patch).expect("upserts");
-
-        let after = read_json(&path);
-        let entry = &after["mcpServers"]["s"];
-        assert_eq!(entry["args"], serde_json::json!([]));
-        assert_eq!(entry["env"], serde_json::json!({}));
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn switching_transport_drops_fields_of_the_old_one() {
-        let path = temp_path("switch-transport");
-        write_json(
-            &path,
-            serde_json::json!({
-                "mcpServers": {
-                    "s": { "command": "cmd", "args": ["-y"], "env": { "A": "1" } }
-                }
-            }),
-        );
-
-        let mut patch = Map::new();
-        patch.insert("type".to_string(), Value::String("http".to_string()));
-        patch.insert(
-            "url".to_string(),
-            Value::String("https://new.test/mcp".to_string()),
-        );
-        upsert_at(&path, "s".to_string(), patch).expect("upserts");
-
-        let after = read_json(&path);
-        let entry = &after["mcpServers"]["s"];
-        assert_eq!(entry["type"], "http");
-        assert_eq!(entry["url"], "https://new.test/mcp");
-        assert!(entry.get("command").is_none());
-        assert!(entry.get("args").is_none());
-        assert!(entry.get("env").is_none());
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn remove_clears_the_allow_and_deny_lists() {
-        let path = temp_path("remove");
-        write_json(
-            &path,
-            serde_json::json!({
-                "mcpServers": {
-                    "a": { "command": "a-cmd" },
-                    "b": { "command": "b-cmd" }
-                },
-                "disabledServers": ["a"],
-                "enabledServers": ["a", "b"],
-                "unknown": 42
-            }),
-        );
-
-        let snapshot = remove_at(&path, "a").expect("removes");
-        assert_eq!(snapshot.servers.len(), 1);
-        assert_eq!(snapshot.servers[0].name, "b");
-
-        let after = read_json(&path);
-        assert!(after["mcpServers"].get("a").is_none());
-        assert!(after["mcpServers"].get("b").is_some());
-        assert_eq!(after["disabledServers"].as_array().expect("array").len(), 0);
-        assert_eq!(after["enabledServers"].as_array().expect("array"), &["b"]);
-        assert_eq!(after["unknown"], 42);
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn disable_wins_over_an_allow_list_entry() {
-        let path = temp_path("deny");
-        write_json(
-            &path,
-            serde_json::json!({
-                "mcpServers": { "s": { "command": "cmd" } },
-                "enabledServers": ["s"]
-            }),
-        );
-
-        let snapshot = set_enabled_at(&path, "s", false).expect("disables");
-        assert!(!snapshot.servers[0].enabled);
-        let after = read_json(&path);
-        assert_eq!(after["disabledServers"].as_array().expect("array"), &["s"]);
-        assert_eq!(after["enabledServers"].as_array().expect("array").len(), 0);
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn re_enable_clears_the_deny_list() {
-        let path = temp_path("allow");
-        write_json(
-            &path,
-            serde_json::json!({
-                "mcpServers": { "s": { "command": "cmd" } },
-                "disabledServers": ["s"]
-            }),
-        );
-
-        let snapshot = set_enabled_at(&path, "s", true).expect("enables");
-        assert!(snapshot.servers[0].enabled);
-        let after = read_json(&path);
-        assert_eq!(after["enabledServers"].as_array().expect("array"), &["s"]);
-        assert_eq!(after["disabledServers"].as_array().expect("array").len(), 0);
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn setting_an_unknown_server_fails() {
-        let path = temp_path("unknown");
-        assert!(matches!(
-            set_enabled_at(&path, "ghost", true),
-            Err(McpError::InvalidServer(_))
-        ));
-    }
-
-    #[test]
-    fn upsert_rejects_an_invalid_server_shape() {
-        let path = temp_path("shape");
-        let mut bad = Map::new();
-        bad.insert("type".to_string(), Value::String("http".to_string()));
-        assert!(matches!(
-            upsert_at(&path, "remote".to_string(), bad),
-            Err(McpError::InvalidServer(_))
-        ));
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn describe_honours_the_denylist_precedence() {
-        let document = serde_json::json!({
-            "mcpServers": { "s": { "command": "cmd", "enabled": true } },
-            "disabledServers": ["s"],
-            "enabledServers": ["s"]
-        });
-        let object = document.as_object().expect("object");
-        let server = describe("s", &document["mcpServers"]["s"], object);
-        assert!(!server.enabled);
-        assert_eq!(server.transport, "stdio");
-        assert_eq!(server.target, "cmd");
-    }
-
-    #[test]
-    fn http_servers_show_their_url() {
-        let document = serde_json::json!({
-            "mcpServers": { "remote": { "type": "http", "url": "https://example.test/mcp" } }
-        });
-        let object = document.as_object().expect("object");
-        let server = describe("remote", &document["mcpServers"]["remote"], object);
-        assert_eq!(server.transport, "http");
-        assert_eq!(server.target, "https://example.test/mcp");
-        assert!(server.enabled);
-    }
-}
+mod tests;

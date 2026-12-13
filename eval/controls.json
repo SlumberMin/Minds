@@ -1,0 +1,384 @@
+{
+	"explore-parseConfig": {
+		"correct": {
+			"path": "src/config.ts",
+			"symbol": "parseConfig",
+			"line": 3,
+			"finding": "definition"
+		},
+		"wrong": {
+			"path": "src/config.ts",
+			"symbol": "parseConfig",
+			"line": 3,
+			"finding": "none"
+		}
+	},
+	"explore-call-parseConfig": {
+		"correct": {
+			"path": "src/main.ts",
+			"symbol": "parseConfig",
+			"line": 4,
+			"finding": "call"
+		},
+		"wrong": {
+			"path": "src/main.ts",
+			"symbol": "parseConfig",
+			"line": 4,
+			"finding": "none"
+		}
+	},
+	"explore-renderHeader": {
+		"correct": {
+			"path": "src/ui.ts",
+			"symbol": "renderHeader",
+			"line": 3,
+			"finding": "definition"
+		},
+		"wrong": {
+			"path": "src/ui.ts",
+			"symbol": "renderHeader",
+			"line": 3,
+			"finding": "none"
+		}
+	},
+	"explore-call-renderHeader": {
+		"correct": {
+			"path": "src/main.ts",
+			"symbol": "renderHeader",
+			"line": 4,
+			"finding": "call"
+		},
+		"wrong": {
+			"path": "src/main.ts",
+			"symbol": "renderHeader",
+			"line": 4,
+			"finding": "none"
+		}
+	},
+	"explore-mergePlans": {
+		"correct": {
+			"path": "src/merge.ts",
+			"symbol": "mergePlans",
+			"line": 3,
+			"finding": "definition"
+		},
+		"wrong": {
+			"path": "src/merge.ts",
+			"symbol": "mergePlans",
+			"line": 3,
+			"finding": "none"
+		}
+	},
+	"explore-call-mergePlans": {
+		"correct": {
+			"path": "src/main.ts",
+			"symbol": "mergePlans",
+			"line": 4,
+			"finding": "call"
+		},
+		"wrong": {
+			"path": "src/main.ts",
+			"symbol": "mergePlans",
+			"line": 4,
+			"finding": "none"
+		}
+	},
+	"review-sql": {
+		"correct": {
+			"path": "src/db.ts",
+			"symbol": "q",
+			"line": 2,
+			"finding": "literal-placeholder"
+		},
+		"wrong": {
+			"path": "src/db.ts",
+			"symbol": "q",
+			"line": 2,
+			"finding": "none"
+		}
+	},
+	"review-secret": {
+		"correct": {
+			"path": "src/auth.ts",
+			"symbol": "KEY",
+			"line": 2,
+			"finding": "hardcoded-key"
+		},
+		"wrong": {
+			"path": "src/auth.ts",
+			"symbol": "KEY",
+			"line": 2,
+			"finding": "none"
+		}
+	},
+	"review-null": {
+		"correct": {
+			"path": "src/get.ts",
+			"symbol": "g",
+			"line": 3,
+			"finding": "null-access"
+		},
+		"wrong": {
+			"path": "src/get.ts",
+			"symbol": "g",
+			"line": 3,
+			"finding": "none"
+		}
+	},
+	"review-leak": {
+		"correct": {
+			"path": "src/sub.ts",
+			"symbol": "s",
+			"line": 3,
+			"finding": "unclosed-resource"
+		},
+		"wrong": {
+			"path": "src/sub.ts",
+			"symbol": "s",
+			"line": 3,
+			"finding": "none"
+		}
+	},
+	"implement-clamp": {
+		"correct": {
+			"files": {
+				"src/clamp.ts": "export const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/clamp.ts": "export const clamp=(v:number,min:number,max:number)=>Math.min(max,v);\n"
+			}
+		}
+	},
+	"implement-slugify": {
+		"correct": {
+			"files": {
+				"src/slug.ts": "export const slugify=(s:string)=>s.toLowerCase().replace(/[^a-z0-9\\s]/g,'').trim().replace(/\\s+/g,'-');\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/slug.ts": "export const slugify=(s:string)=>s.toLowerCase();\n"
+			}
+		}
+	},
+	"implement-sum": {
+		"correct": {
+			"files": {
+				"src/sum.ts": "export const sum=(ns:number[])=>ns.reduce((s,n)=>s+n,0);\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/sum.ts": "export const sum=(ns:number[])=>ns.reduce((s,n)=>s+n);\n"
+			}
+		}
+	},
+	"implement-chunk": {
+		"correct": {
+			"files": {
+				"src/chunk.ts": "export function chunk(a:unknown[],n:number){const out=[]; for(let i=0;i<a.length;i+=n) out.push(a.slice(i,i+n)); return out;}\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/chunk.ts": "export const chunk=(a:unknown[],n:number)=>[a.slice(0,n),a.slice(n)];\n"
+			}
+		}
+	},
+	"debug-offbyone": {
+		"correct": {
+			"files": {
+				"src/range.ts": "export const f=(n:number)=>n*(n-1)/2;\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/range.ts": "export const f=()=>3;\n"
+			}
+		}
+	},
+	"debug-null": {
+		"correct": {
+			"files": {
+				"src/get.ts": "export const f=(obj?:{missing?:{deep:unknown}})=>obj?.missing?.deep;\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/get.ts": "export const f=()=>undefined;\n"
+			}
+		}
+	},
+	"debug-exit": {
+		"correct": {
+			"files": {
+				"src/a.ts": "export const add=(a:number,b:number)=>a+b;\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/a.ts": "export const add=()=>3;\n"
+			}
+		}
+	},
+	"debug-typo": {
+		"correct": {
+			"files": {
+				"src/name.ts": "export const formatDate=(iso:string)=>iso.slice(0,10);\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/name.ts": "export const formatDate=()=>'';\n"
+			}
+		}
+	},
+	"refactor-rename": {
+		"correct": {
+			"files": {
+				"src/util.ts": "export function newName(n:number){return n+1;}\n",
+				"src/use.ts": "import { newName } from './util.ts';\nexport const run=(n:number)=>newName(n);\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/util.ts": "export function newName(n:number){return n+1;}\n",
+				"src/use.ts": "import { newName } from './util.ts';\nexport const run=(n:number)=>n;\n"
+			}
+		}
+	},
+	"refactor-extract": {
+		"correct": {
+			"files": {
+				"src/logic.ts": "function formatLine(s:string){return s.toUpperCase();}\nexport const a=(s:string)=>formatLine(s);\nexport const b=(s:string)=>formatLine(s);\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/logic.ts": "// formatLine\nexport const a=(s:string)=>s.toUpperCase();\nexport const b=(s:string)=>s.toUpperCase();\n"
+			}
+		}
+	},
+	"refactor-const": {
+		"correct": {
+			"files": {
+				"src/logic.ts": "const MAGIC=42; export const a=MAGIC; export const b=MAGIC;\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/logic.ts": "const MAGIC=42; export const a=MAGIC; export const b=42;\n"
+			}
+		}
+	},
+	"refactor-types": {
+		"correct": {
+			"files": {
+				"src/types.ts": "export interface P { name: string; id: number }\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/types.ts": "export interface P { name: string; id?: number }\n"
+			}
+		}
+	},
+	"docs-readme-alpha": {
+		"correct": {
+			"files": {
+				"README.md": "# 项目\n\n## API\n\nalphaThing() 返回 'alpha'。\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"README.md": "# 项目\n\n## API\n\nalphaThing() 返回 'unknown'。\n"
+			}
+		}
+	},
+	"docs-readme-beta": {
+		"correct": {
+			"files": {
+				"README.md": "# 项目\n\n## API\n\nbetaThing() 返回 'beta'。\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"README.md": "# 项目\n\n## API\n\nbetaThing() 返回 'unknown'。\n"
+			}
+		}
+	},
+	"docs-usage": {
+		"correct": {
+			"files": {
+				"README.md": "# 项目\n\n## 开发命令\n\nnpm run dev → vite\nnpm run build → vite build\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"README.md": "# 项目\n\n## 开发命令\n\nnpm run dev → vite build\nnpm run build → vite\n"
+			}
+		}
+	},
+	"docs-config": {
+		"correct": {
+			"files": {
+				"README.md": "# 项目\n\n## 配置\n\nPORT 默认 5199，端口\nHOST 默认 127.0.0.1，主机\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"README.md": "# 项目\n\n## 配置\n\nPORT 默认 80，端口\nHOST 默认 localhost，主机\n"
+			}
+		}
+	},
+	"ops-build": {
+		"correct": {
+			"files": {
+				"src/main.ts": "export const x = 1;\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"src/main.ts": "export const x = '1';\n"
+			}
+		}
+	},
+	"ops-json": {
+		"correct": {
+			"files": {
+				"config.json": "{\"port\":5199}\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"config.json": "{\"port\":\"5199\"}\n"
+			}
+		}
+	},
+	"ops-script": {
+		"correct": {
+			"files": {
+				"script.sh": "echo ok\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"script.sh": "echo nope\n"
+			}
+		}
+	},
+	"ops-tsconfig": {
+		"correct": {
+			"files": {
+				"tsconfig.json": "{\"compilerOptions\":{\"strict\":true,\"noEmit\":true}}\n"
+			}
+		},
+		"wrong": {
+			"files": {
+				"tsconfig.json": "{\"compilerOptions\":{\"strict\":\"true\",\"noEmit\":true}}\n"
+			}
+		}
+	}
+}

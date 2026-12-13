@@ -37,10 +37,14 @@ function format(file, finding, label) {
 /** Stylesheets the app actually loads, in import order. */
 const STYLESHEETS = [
 	"packages/ui/src/styles/theme.css",
+	"packages/ui/src/styles/motion-primitives.css",
+	"packages/ui/src/styles/motion-controls.css",
+	"packages/ui/src/styles/motion.css",
 	"packages/ui/src/styles/glass.css",
-	"apps/desktop/src/styles/index.css",
+	"apps/desktop/src/styles/workbench-layout.css",
 	"apps/desktop/src/styles/workbench.css",
 	"apps/desktop/src/styles/settings.css",
+	"apps/desktop/src/styles/index.css",
 	"apps/desktop/src/features/glass/ui/glass-overlay.css",
 ];
 

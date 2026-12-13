@@ -36,6 +36,8 @@
 | [30 UI 精细化改良](research/30-ui-refinement-plan.md)                        | 对照 desktop-agent-ui / GitUser-Ov 的改良清单    |
 | [31 Intelligence 路线图](research/31-intelligence-infrastructure-roadmap.md) | 六 Phase 实施计划、现有基础对照、工作量估计      |
 | [32 全面审计报告](research/32-comprehensive-audit.md)                        | 全仓审计发现、分批修复记录、未修复清单与发布状态 |
+| [33 Nanolize 瘦身记录](research/33-nanolize-plan.md)                         | 复用与去重范围、逐轮量化及限制                   |
+| [34 v0.2.0 发布前审计](research/34-v0.2.0-release-audit.md)                  | 阻断项、路线图兑现度、系统提示词与评测、放行条件 |
 
 ### `research/06-harness-mechanics/` 主流 Harness 机制
 

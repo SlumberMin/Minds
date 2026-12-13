@@ -14,6 +14,7 @@ interface TraceStore {
 	selectedSpanId: string | null;
 	loading: boolean;
 	error: string | null;
+	detailError: string | null;
 	refresh: () => Promise<void>;
 	selectTrace: (traceId: string | null) => Promise<void>;
 	selectSpan: (spanId: string | null) => void;
@@ -26,6 +27,7 @@ export const useTraceStore = create<TraceStore>()((set, get) => ({
 	selectedSpanId: null,
 	loading: false,
 	error: null,
+	detailError: null,
 
 	refresh: async () => {
 		set({ loading: true, error: null });
@@ -38,7 +40,7 @@ export const useTraceStore = create<TraceStore>()((set, get) => ({
 	},
 
 	selectTrace: async (traceId) => {
-		set({ selectedTraceId: traceId, selectedTrace: null, selectedSpanId: null });
+		set({ selectedTraceId: traceId, selectedTrace: null, selectedSpanId: null, detailError: null });
 		if (traceId === null) return;
 		try {
 			const detail = await loadTrace(traceId);
@@ -48,7 +50,7 @@ export const useTraceStore = create<TraceStore>()((set, get) => ({
 			}
 		} catch (error) {
 			if (get().selectedTraceId === traceId) {
-				set({ error: error instanceof Error ? error.message : String(error) });
+				set({ detailError: error instanceof Error ? error.message : String(error) });
 			}
 		}
 	},

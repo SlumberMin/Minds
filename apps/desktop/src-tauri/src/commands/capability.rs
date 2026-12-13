@@ -1,664 +1,284 @@
-//! Capability center commands (ADR-0030). Install saves the manifest and
-//! wires the runtime config; verify runs the four checks for real and only
-//! then marks the capability Ready. The first provider is AnySearch (remote
-//! streamable-HTTP MCP, anonymous): no local program to install.
+//! Capability center (ADR-0030). Installation, runtime configuration and
+//! verified availability are separate. No verification failure returns a list.
 
-use minds_capability::{Check, Entry, catalog};
-use serde_json::{Value, json};
+mod local;
+mod oauth;
+mod remote;
+mod servers;
 
-const ANYSEARCH_URL: &str = "https://api.anysearch.com/mcp";
-const ANYSEARCH_NAME: &str = "anysearch";
-const ANYSEARCH_CLIENT_HEADER: &str = "X-Anysearch-Client";
-const ANYSEARCH_CLIENT_VALUE: &str = "mcp/1.0.0";
+use minds_capability::{Check, Entry, Kind, Manifest, Registry, Status, catalog};
+use remote::Provider;
+use tauri::async_runtime::Mutex;
 
-const CONTEXT7_URL: &str = "https://mcp.context7.com/mcp";
-const CONTEXT7_NAME: &str = "context7";
-const CONTEXT7_AUTH_URL: &str = "https://mcp.context7.com/authorize";
-const CONTEXT7_TOKEN_URL: &str = "https://mcp.context7.com/token";
-const CONTEXT7_CLIENT_ID: &str = "minds-desktop";
+use crate::capability_inject;
 
-const EGO_LITE_DOWNLOAD_URL: &str = "https://ego.app/download";
-const CONTEXT_MODE_NPM: &str = "context-mode";
-const HINDSIGHT_DOCS_URL: &str = "https://docs.hindsight.ai/installation";
-const OPENUI_NPM: &str = "@openuidev/react-lang";
+static UPDATE: Mutex<()> = Mutex::const_new(());
+const BUSY: &str = "正在修改其他能力，请稍后重试。";
 
-/// Run a command to completion with a deadline (shared bounded wait;
-/// this wrapper keeps the String error shape this module's callers use).
-fn output_with_timeout(
-    command: &mut std::process::Command,
-    timeout: std::time::Duration,
-) -> Result<std::process::Output, String> {
-    minds_runtime::console::output_bounded(command, timeout).map_err(|e| e.to_string())
-}
-fn manifest(id: &str) -> Result<minds_capability::Manifest, String> {
+fn manifest(id: &str) -> Result<Manifest, String> {
+    if let Some(Status::Unsupported { reason }) = catalog::unsupported(id) {
+        return Err(format!("不支持验证。{reason}"));
+    }
     catalog::builtin()
         .into_iter()
         .find(|m| m.id == id)
-        .ok_or_else(|| format!("unknown capability: {id}"))
+        .ok_or_else(|| format!("不支持验证此能力：{id}"))
+}
+
+fn save(reg: &Registry) -> Result<(), String> {
+    capability_inject::save(reg).map_err(|e| format!("无法保存能力状态：{e}"))
+}
+
+/// Also usable by the session prompt path on a freshly loaded registry.
+pub(crate) fn reconcile_runtime(reg: &mut Registry) {
+    servers::reconcile(reg, || {
+        minds_runtime_omp::mcp::snapshot().map_err(|e| e.to_string())
+    });
 }
 
 #[tauri::command]
-pub fn capability_list() -> Vec<Entry> {
-    let reg = crate::capability_inject::load();
-    let mut out: Vec<Entry> = reg.entries().to_vec();
-    for m in catalog::builtin() {
-        if reg.get(&m.id).is_none() {
-            out.push(Entry {
-                manifest: m,
-                status: minds_capability::Status::Disabled,
-            });
-        }
+pub fn capability_list() -> Result<Vec<Entry>, String> {
+    Ok(present(capability_inject::load_for_update()?))
+}
+
+fn present(mut reg: Registry) -> Vec<Entry> {
+    reconcile_runtime(&mut reg);
+    reg.with_catalog()
+}
+
+#[tauri::command]
+pub async fn capability_install(
+    id: String,
+    request: Option<oauth::Request>,
+) -> Result<Vec<Entry>, String> {
+    // A cancellation must bypass the writer guard held by the active install.
+    if id != "context7" && request.is_some() {
+        return Err("该能力不支持浏览器授权。".into());
     }
-    out
-}
-
-#[tauri::command]
-pub fn capability_install(id: String) -> Result<Vec<Entry>, String> {
+    if let Some(oauth::Request::Cancel { request_id }) = request {
+        oauth::cancel(&request_id)?;
+        return Ok(Vec::new());
+    }
+    let _guard = UPDATE.try_lock().map_err(|_| BUSY)?;
     let m = manifest(&id)?;
-    match id.as_str() {
-        "anysearch" => {
-            let mut server = serde_json::Map::new();
-            server.insert("type".into(), json!("http"));
-            server.insert("url".into(), json!(ANYSEARCH_URL));
-            // Required by the upstream docs (capability-ecosystem-landscape.md).
-            server.insert(
-                "headers".into(),
-                json!({ ANYSEARCH_CLIENT_HEADER: ANYSEARCH_CLIENT_VALUE }),
-            );
-            minds_runtime_omp::mcp::upsert(ANYSEARCH_NAME.into(), server)
-                .map_err(|e| e.to_string())?;
-        }
-        "context7" => {
-            // OAuth flow: open browser, start local callback server, exchange
-            // code for token, store in credential manager, configure MCP.
-            let token = context7_oauth_flow()?;
-            let target = minds_credential::provider_target("context7");
-            minds_credential::write(&target, &token)
-                .map_err(|e| format!("无法保存 Context7 token：{e}"))?;
-            let mut server = serde_json::Map::new();
-            server.insert("type".into(), json!("http"));
-            server.insert("url".into(), json!(CONTEXT7_URL));
-            // The token is injected as an environment variable; the header
-            // references it by name.
-            server.insert(
-                "headers".into(),
-                json!({ "Authorization": "Bearer $MINDS_PROVIDER_CONTEXT7_TOKEN" }),
-            );
-            minds_runtime_omp::mcp::upsert(CONTEXT7_NAME.into(), server)
-                .map_err(|e| e.to_string())?;
-        }
-        "ego-lite" => {
-            // ego-lite is a user-installed browser; open the download page.
-            open_browser(EGO_LITE_DOWNLOAD_URL)?;
-            // Mark as installed; the user confirms after installing.
-            // Verification will check if ego-browser CLI is available.
-        }
-        "context-mode" => {
-            // context-mode is an npm package; guide user to install via npm.
-            open_browser("https://www.npmjs.com/package/context-mode")?;
-            // Verification will check if context-mode command is available.
-        }
-        "hindsight" => {
-            // Hindsight needs Docker or pip; open the installation docs.
-            open_browser(HINDSIGHT_DOCS_URL)?;
-            // Verification will check if the REST API is reachable.
-        }
-        "openui" => {
-            // OpenUI is an npm package for the frontend; mark as installed.
-            // Verification will check if the package is in node_modules.
-        }
-        other => return Err(format!("{other} 的安装流程尚未实现")),
+    let previous = capability_inject::load_for_update()?;
+    if Provider::for_id(&id).is_some() {
+        servers::preflight(&previous, &id, &servers::path()?)?;
     }
-    let mut reg = crate::capability_inject::load_for_update()?;
-    reg.install(m).map_err(|e| e.to_string())?;
-    crate::capability_inject::save(&reg).map_err(|e| e.to_string())?;
-    Ok(capability_list())
+    let token = match id.as_str() {
+        "context7" => Some(oauth::authorize(request).await?),
+        "anysearch" => None,
+        other => {
+            let url = match other {
+                "ego-lite" => "https://ego.app/download",
+                "context-mode" => "https://www.npmjs.com/package/context-mode",
+                "hindsight" => "https://docs.hindsight.ai/installation",
+                _ => return Err(format!("{other} 的安装流程尚未实现")),
+            };
+            open_browser(url)?;
+            None
+        }
+    };
+    let persist = || {
+        let path = (m.kind == Kind::Mcp).then(servers::path).transpose()?;
+        persist_install(previous, m, path.as_deref(), save).map(present)
+    };
+    if let Some(token) = token {
+        store_authorization(&token, persist)
+    } else {
+        persist()
+    }
 }
 
-/// Context7 OAuth 2.0 authorization code flow. Opens the browser, starts a
-/// local HTTP server to receive the callback, exchanges the code for a token.
-fn context7_oauth_flow() -> Result<String, String> {
-    use std::io::{Read, Write};
-    use std::net::TcpListener;
-
-    // Pick a random available port for the callback.
-    let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("绑定端口失败：{e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
-
-    // Build the authorization URL.
-    let state = uuid::Uuid::new_v4().to_string();
-    let auth_url = format!(
-        "{}?response_type=code&client_id={}&redirect_uri={}&state={}&scope=offline_access",
-        CONTEXT7_AUTH_URL, CONTEXT7_CLIENT_ID, redirect_uri, state
-    );
-
-    // Open the browser.
-    open_browser(&auth_url)?;
-
-    // Wait for the callback (with a timeout).
-    listener.set_nonblocking(false).map_err(|e| e.to_string())?;
-    let (mut stream, _) = listener
-        .accept()
-        .map_err(|e| format!("接收回调失败：{e}"))?;
-
-    // Read the HTTP request.
-    let mut buf = [0u8; 4096];
-    let n = stream.read(&mut buf).map_err(|e| e.to_string())?;
-    let request = String::from_utf8_lossy(&buf[..n]);
-
-    // Parse the code and state from the query string.
-    let Some(path) = request.lines().next() else {
-        return Err("回调请求为空".into());
-    };
-    let Some(query) = path.split('?').nth(1) else {
-        return Err("回调没有查询参数".into());
-    };
-    let params: std::collections::HashMap<&str, &str> =
-        query.split('&').filter_map(|p| p.split_once('=')).collect();
-    let Some(code) = params.get("code") else {
-        return Err("回调没有 code 参数".into());
-    };
-    let Some(recv_state) = params.get("state") else {
-        return Err("回调没有 state 参数".into());
-    };
-    if *recv_state != state {
-        return Err("state 不匹配，可能存在 CSRF".into());
+// Stage only an unverified entry before changing any external configuration.
+// If the registry is unwritable, a fresh install must not leave an orphaned
+// MCP server that a retry would mistake for a user's independent setup.
+fn persist_install(
+    previous: Registry,
+    m: Manifest,
+    path: Option<&std::path::Path>,
+    persist: impl Fn(&Registry) -> Result<(), String>,
+) -> Result<Registry, String> {
+    let id = m.id.clone();
+    let mut reg = previous.clone();
+    reg.install(m).map_err(|e| e.to_string())?;
+    persist(&reg)?;
+    if let Some(path) = path {
+        let disabled = |reg: &Registry| reg.get(&id).is_some_and(|e| e.status == Status::Disabled);
+        let was_disabled = disabled(&reg);
+        if let Err(error) = servers::install(&mut reg, &id, path) {
+            return match persist(&previous) {
+                Ok(()) => Err(error),
+                Err(restore) => Err(format!("{error}。恢复原能力状态失败：{restore}")),
+            };
+        }
+        if disabled(&reg) != was_disabled {
+            persist(&reg)?;
+        }
     }
+    Ok(reg)
+}
 
-    // Send a success response to the browser.
-    let response = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
-        <html><body><h1>授权成功</h1><p>可以关闭此窗口了。</p></body></html>";
-    let _ = stream.write_all(response.as_bytes());
-
-    // Exchange the code for a token.
-    let http = reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = http
-        .post(CONTEXT7_TOKEN_URL)
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", *code),
-            ("redirect_uri", &redirect_uri),
-            ("client_id", CONTEXT7_CLIENT_ID),
-        ])
-        .send()
-        .map_err(|e| format!("请求 token 失败：{e}"))?;
-    if !resp.status().is_success() {
-        return Err(format!("token 请求失败：HTTP {}", resp.status()));
-    }
-    let body: Value = resp.json().map_err(|e| e.to_string())?;
-    let Some(token) = body["access_token"].as_str() else {
-        return Err("token 响应没有 access_token".into());
-    };
-    Ok(token.to_string())
+// If the MCP adapter or registry refuses a write, don't lose the previous
+// authorization on a failed re-install.
+fn store_authorization(
+    token: &str,
+    persist: impl FnOnce() -> Result<Vec<Entry>, String>,
+) -> Result<Vec<Entry>, String> {
+    let target = minds_credential::provider_target("context7");
+    let previous = minds_credential::read(&target);
+    minds_credential::write(&target, token).map_err(|e| format!("无法保存 Context7 授权：{e}"))?;
+    persist().map_err(|error| {
+        let result = match previous {
+            Some(value) => minds_credential::write(&target, &value),
+            None => minds_credential::delete(&target),
+        };
+        match result {
+            Ok(()) => error,
+            Err(e) => format!("{error}。恢复原有授权失败：{e}"),
+        }
+    })
 }
 
 fn open_browser(url: &str) -> Result<(), String> {
+    // Never send the URL through a shell: OAuth query separators are shell
+    // metacharacters on Windows.
     #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("cmd")
-            .args(["/c", "start", url])
-            .spawn()
-            .map_err(|e| format!("打开浏览器失败：{e}"))?;
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        std::process::Command::new("open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("打开浏览器失败：{e}"))?;
-    }
+    let mut command = {
+        let mut c = std::process::Command::new("rundll32.exe");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = std::process::Command::new("open");
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut command = std::process::Command::new("xdg-open");
+    minds_runtime::console::hide_window(&mut command)
+        .arg(url)
+        .spawn()
+        .map_err(|e| format!("打开浏览器失败：{e}"))?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn capability_set_enabled(id: String, enabled: bool) -> Result<Vec<Entry>, String> {
-    let mut reg = crate::capability_inject::load_for_update()?;
-    reg.set_enabled(&id, enabled).map_err(|e| e.to_string())?;
-    if id == "anysearch" {
-        let _ = minds_runtime_omp::mcp::set_enabled(ANYSEARCH_NAME, enabled);
+    let _guard = UPDATE.try_lock().map_err(|_| BUSY)?;
+    let m = manifest(&id)?;
+    let mut reg = capability_inject::load_for_update()?;
+    if reg.get(&id).is_none() {
+        return Err("请先安装。".into());
     }
-    crate::capability_inject::save(&reg).map_err(|e| e.to_string())?;
-    Ok(capability_list())
-}
-
-/// Minimal streamable-HTTP MCP client: JSON or SSE replies, session header.
-struct Mcp {
-    http: reqwest::Client,
-    session: Option<String>,
-    next: u64,
-}
-
-impl Mcp {
-    async fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        self.next += 1;
-        let body = json!({"jsonrpc":"2.0","id":self.next,"method":method,"params":params});
-        let mut req = self
-            .http
-            .post(ANYSEARCH_URL)
-            .header("Accept", "application/json, text/event-stream")
-            .header(ANYSEARCH_CLIENT_HEADER, ANYSEARCH_CLIENT_VALUE)
-            .json(&body);
-        if let Some(s) = &self.session {
-            req = req.header("Mcp-Session-Id", s);
-        }
-        let resp = req.send().await.map_err(|e| format!("连接失败：{e}"))?;
-        let status = resp.status();
-        if let Some(s) = resp
-            .headers()
-            .get("mcp-session-id")
-            .and_then(|v| v.to_str().ok())
-        {
-            self.session = Some(s.to_owned());
-        }
-        let text = resp.text().await.map_err(|e| e.to_string())?;
-        if status.as_u16() == 429 {
-            return Err("被限流（匿名额度），稍后再试或配置 API Key".into());
-        }
-        if !status.is_success() {
-            return Err(format!("HTTP {status}"));
-        }
-        let payload = text
-            .lines()
-            .filter_map(|l| l.strip_prefix("data:"))
-            .next_back()
-            .map_or(text.as_str(), str::trim);
-        let v: Value = serde_json::from_str(payload).map_err(|e| format!("无法解析回复：{e}"))?;
-        if let Some(err) = v.get("error") {
-            return Err(format!("MCP 错误：{err}"));
-        }
-        Ok(v.get("result").cloned().unwrap_or(Value::Null))
+    if m.kind == Kind::Mcp {
+        reg = servers::toggle(reg, &id, enabled, &servers::path()?, save)?;
+    } else {
+        reg.set_enabled(&id, enabled).map_err(|e| e.to_string())?;
+        save(&reg)?;
     }
-
-    async fn notify(&self, method: &str) {
-        let mut req = self
-            .http
-            .post(ANYSEARCH_URL)
-            .header("Accept", "application/json, text/event-stream")
-            .header(ANYSEARCH_CLIENT_HEADER, ANYSEARCH_CLIENT_VALUE)
-            .json(&json!({"jsonrpc":"2.0","method":method}));
-        if let Some(s) = &self.session {
-            req = req.header("Mcp-Session-Id", s);
-        }
-        let _ = req.send().await;
-    }
-}
-
-async fn verify_anysearch(reg: &mut minds_capability::Registry) -> Result<(), String> {
-    let id = "anysearch";
-    let snap = minds_runtime_omp::mcp::snapshot().map_err(|e| e.to_string())?;
-    let server = snap.servers.iter().find(|s| s.name == ANYSEARCH_NAME);
-    let installed = match server {
-        Some(s) if s.target == ANYSEARCH_URL => Ok(()),
-        Some(_) => Err("mcp.json 里的 anysearch 地址不是官方地址".into()),
-        None => Err("mcp.json 里没有 anysearch".into()),
-    };
-    record(reg, id, Check::Installed, installed)?;
-    record(
-        reg,
-        id,
-        Check::RuntimeLoadable,
-        if server.is_some_and(|s| s.enabled && s.transport == "http") {
-            Ok(())
-        } else {
-            Err("OMP 配置中该服务器未启用或不是 http 传输".into())
-        },
-    )?;
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let mut mcp = Mcp {
-        http,
-        session: None,
-        next: 0,
-    };
-    let tools = async {
-        mcp.call(
-            "initialize",
-            json!({"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"minds","version":env!("CARGO_PKG_VERSION")}}),
-        )
-        .await?;
-        mcp.notify("notifications/initialized").await;
-        let list = mcp.call("tools/list", json!({})).await?;
-        let names: Vec<String> = list["tools"]
-            .as_array()
-            .map(|a| a.iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect())
-            .unwrap_or_default();
-        if names.iter().any(|n| n == "search") {
-            Ok(names)
-        } else {
-            Err(format!("工具列表里没有 search：{names:?}"))
-        }
-    }
-    .await;
-    record(
-        reg,
-        id,
-        Check::ToolsAvailable,
-        tools.as_ref().map(|_| ()).map_err(Clone::clone),
-    )?;
-    tools?;
-    let live = mcp
-        .call(
-            "tools/call",
-            json!({"name":"search","arguments":{"query":"Tauri 2 release"}}),
-        )
-        .await
-        .and_then(|r| {
-            if r["isError"].as_bool() == Some(true) {
-                Err(format!("search 返回错误：{}", r["content"]))
-            } else if r["content"].as_array().is_some_and(|a| !a.is_empty()) {
-                Ok(())
-            } else {
-                Err("search 返回为空".into())
-            }
-        });
-    record(reg, id, Check::LiveTest, live)
+    Ok(present(reg))
 }
 
 fn record(
-    reg: &mut minds_capability::Registry,
+    reg: &mut Registry,
     id: &str,
     check: Check,
     result: Result<(), String>,
 ) -> Result<(), String> {
-    let failed = result.clone().err();
-    reg.record(id, check, result).map_err(|e| e.to_string())?;
-    failed.map_or(Ok(()), Err)
-}
-
-/// Check if ego-lite is installed by looking for the ego-browser CLI.
-fn verify_ego_lite(reg: &mut minds_capability::Registry) -> Result<(), String> {
-    let id = "ego-lite";
-    // Check if ego-browser command is available.
-    let installed = which_ego_browser();
-    record(
-        reg,
-        id,
-        Check::Installed,
-        if installed.is_some() {
-            Ok(())
-        } else {
-            Err("ego-browser 命令未找到，请先安装 ego(lite) 浏览器".into())
-        },
-    )?;
-    let path = installed.ok_or_else(|| "ego-browser 未安装".to_string())?;
-    // Check if it responds to --version.
-    let runtime = output_with_timeout(
-        std::process::Command::new(&path).arg("--version"),
-        std::time::Duration::from_secs(30),
-    )
-    .map_err(|e| format!("运行 ego-browser --version 失败：{e}"));
-    record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
-    // Check if it has the expected tools by running `ego-browser skill`.
-    let tools = output_with_timeout(
-        std::process::Command::new(&path).arg("skill"),
-        std::time::Duration::from_secs(60),
-    )
-    .map_err(|e| format!("运行 ego-browser skill 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::ToolsAvailable,
-        tools.and_then(|o| {
-            if o.status.success() {
-                Ok(())
-            } else {
-                Err("ego-browser skill 命令失败".into())
-            }
-        }),
-    )?;
-    // Live test: try a simple snapshot command.
-    let live = output_with_timeout(
-        std::process::Command::new(&path).args(["nodejs", "return help()"]),
-        std::time::Duration::from_secs(60),
-    )
-    .map_err(|e| format!("运行 ego-browser 测试失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::LiveTest,
-        live.and_then(|o| {
-            if o.status.success() {
-                Ok(())
-            } else {
-                Err("ego-browser 无法执行测试脚本".into())
-            }
-        }),
-    )
-}
-
-/// Find the ego-browser executable in PATH or common locations.
-fn which_ego_browser() -> Option<String> {
-    // Try PATH first.
-    if let Ok(output) = std::process::Command::new("where")
-        .arg("ego-browser")
-        .output()
-        && output.status.success()
-    {
-        let path = String::from_utf8_lossy(&output.stdout);
-        if let Some(first) = path.lines().next() {
-            return Some(first.to_string());
-        }
-    }
-    // Check common Windows install locations.
-    let home = std::env::var("USERPROFILE").ok()?;
-    let candidates = [
-        format!("{home}\\.local\\share\\ego\\ego-browser.exe"),
-        format!("{home}\\AppData\\Local\\ego\\ego-browser.exe"),
-        format!("{home}\\AppData\\Roaming\\ego\\ego-browser.exe"),
-    ];
-    candidates
-        .into_iter()
-        .find(|path| std::path::Path::new(path).exists())
-}
-
-/// Check if context-mode is installed by looking for the CLI.
-fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), String> {
-    let id = "context-mode";
-    // Check if context-mode command is available via npx.
-    let installed = output_with_timeout(
-        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--version"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 npx {CONTEXT_MODE_NPM} 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::Installed,
-        match installed {
-            Ok(output) if output.status.success() => Ok(()),
-            Ok(_) => Err(format!(
-                "{CONTEXT_MODE_NPM} 未安装，请运行 npm install -g {CONTEXT_MODE_NPM}"
-            )),
-            Err(e) => Err(e),
-        },
-    )?;
-    // Check if it responds to --help.
-    let runtime = output_with_timeout(
-        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "--help"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} --help 失败：{e}"));
-    record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
-    // Check if MCP tools are listed.
-    let tools = output_with_timeout(
-        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "tools"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} tools 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::ToolsAvailable,
-        tools.and_then(|o| {
-            if o.status.success() {
-                Ok(())
-            } else {
-                Err("context-mode tools 命令失败".into())
-            }
-        }),
-    )?;
-    // Live test: run doctor command.
-    let live = output_with_timeout(
-        std::process::Command::new("npx").args(["--yes", CONTEXT_MODE_NPM, "doctor"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} doctor 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::LiveTest,
-        live.and_then(|o| {
-            if o.status.success() {
-                Ok(())
-            } else {
-                Err("context-mode doctor 检查失败".into())
-            }
-        }),
-    )
-}
-
-/// Check if Hindsight REST API is reachable.
-async fn verify_hindsight(reg: &mut minds_capability::Registry) -> Result<(), String> {
-    let id = "hindsight";
-    let base = "http://localhost:8888";
-    // Check if the server is reachable.
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()
+    reg.record(id, check, result.clone())
         .map_err(|e| e.to_string())?;
-    let installed = http
-        .get(format!("{base}/health"))
-        .send()
-        .await
-        .map_err(|e| format!("连接 Hindsight 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::Installed,
-        match installed {
-            Ok(response) if response.status().is_success() => Ok(()),
-            Ok(_) => Err("Hindsight 服务未运行，请先启动（Docker 或 pip）".to_string()),
-            Err(e) => Err(e),
-        },
-    )?;
-    // Check if API responds.
-    let runtime = http
-        .get(format!("{base}/api/v1/banks"))
-        .send()
-        .await
-        .map_err(|e| format!("请求 banks 失败：{e}"));
-    record(reg, id, Check::RuntimeLoadable, runtime.map(|_| ()))?;
-    // Check if retain tool is available via MCP.
-    let tools = http
-        .get(format!("{base}/mcp/default/tools"))
-        .send()
-        .await
-        .map_err(|e| format!("请求 MCP tools 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::ToolsAvailable,
-        tools.and_then(|r| {
-            if r.status().is_success() {
-                Ok(())
-            } else {
-                Err("MCP 端点不可用".into())
-            }
-        }),
-    )?;
-    // Live test: try a retain call.
-    let live = http
-        .post(format!("{base}/api/v1/banks/default/retain"))
-        .json(&json!({"content": "ping test", "metadata": {}}))
-        .send()
-        .await
-        .map_err(|e| format!("retain 测试失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::LiveTest,
-        live.and_then(|r| {
-            if r.status().is_success() {
-                Ok(())
-            } else {
-                Err("retain 接口调用失败".into())
-            }
-        }),
-    )
+    result
 }
 
-/// Check if OpenUI package is available in node_modules.
-fn verify_openui(reg: &mut minds_capability::Registry) -> Result<(), String> {
-    let id = "openui";
-    // Check if the package exists in node_modules.
-    let pkg_path = "node_modules/@openuidev/react-lang/package.json";
-    let installed = std::path::Path::new(pkg_path).exists();
-    record(
-        reg,
-        id,
-        Check::Installed,
-        if installed {
-            Ok(())
-        } else {
-            Err(format!(
-                "未找到 {OPENUI_NPM}，请运行 npm install {OPENUI_NPM}"
-            ))
-        },
-    )?;
-    // Check if the package.json is valid.
-    let runtime = if installed {
-        std::fs::read_to_string(pkg_path)
-            .map_err(|e| format!("读取 package.json 失败：{e}"))
-            .and_then(|text| {
-                serde_json::from_str::<Value>(&text)
-                    .map(|_| ())
-                    .map_err(|e| format!("解析 package.json 失败：{e}"))
-            })
-    } else {
-        Err("包未安装".into())
-    };
-    record(reg, id, Check::RuntimeLoadable, runtime)?;
-    // Check if the main entry exists.
-    let tools = if installed {
-        let main_path = "node_modules/@openuidev/react-lang/dist/index.js";
-        if std::path::Path::new(main_path).exists() {
-            Ok(())
-        } else {
-            Err("主入口文件不存在".into())
+async fn read_body(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "读取服务回复失败，请重试。")?
+    {
+        if chunk.len() > limit - bytes.len() {
+            return Err("服务回复过大，已停止读取。".into());
         }
-    } else {
-        Err("包未安装".into())
-    };
-    record(reg, id, Check::ToolsAvailable, tools)?;
-    // Live test: skip for frontend-only package.
-    record(reg, id, Check::LiveTest, Ok(()))
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
-/// Run the four checks for real; Ready only when all pass. The verdict is
-/// saved either way so the UI shows which check failed.
+async fn verify(reg: &mut Registry, m: &Manifest) -> Result<(), String> {
+    let id = m.id.as_str();
+    if m.kind == Kind::Mcp {
+        record(reg, id, Check::Installed, servers::check(id))?;
+    }
+    match id {
+        "anysearch" => Provider::AnySearch.verify(reg).await?,
+        "context7" => Provider::Context7.verify(reg).await?,
+        "ego-lite" | "context-mode" => {
+            let check = if id == "ego-lite" {
+                local::verify_ego_lite
+            } else {
+                local::verify_context_mode
+            };
+            let mut worker = reg.clone();
+            let (updated, result) = tauri::async_runtime::spawn_blocking(move || {
+                let result = check(&mut worker);
+                (worker, result)
+            })
+            .await
+            .map_err(|e| format!("执行本机验证失败：{e}"))?;
+            *reg = updated;
+            result?;
+        }
+        "hindsight" => local::verify_hindsight(reg).await?,
+        _ => return Err("不支持验证此能力。".into()),
+    }
+    // The user can change MCP settings while the probe is in flight.
+    if m.kind == Kind::Mcp
+        && let Err(reason) = servers::check(id)
+    {
+        return record(reg, id, Check::RuntimeLoadable, Err(reason));
+    }
+    Ok(())
+}
+
+fn finish_verification(
+    reg: &mut Registry,
+    id: &str,
+    result: Result<(), String>,
+    persist: impl FnOnce(&Registry) -> Result<(), String>,
+) -> Result<(), String> {
+    let status = &reg.get(id).ok_or("请先安装。")?.status;
+    let outcome = match (result, status) {
+        (Ok(()), Status::Ready) => Ok(()),
+        (_, Status::Failed { reason, .. }) => Err(reason.clone()),
+        (other, _) => {
+            let reason = other.err().unwrap_or_else(|| "验证步骤未全部完成。".into());
+            record(reg, id, Check::RuntimeLoadable, Err(reason))
+        }
+    };
+    persist(reg)?;
+    outcome
+}
+
 #[tauri::command]
 pub async fn capability_verify(id: String) -> Result<Vec<Entry>, String> {
-    let mut reg = crate::capability_inject::load_for_update()?;
-    if reg.get(&id).is_none() {
-        return Err("请先安装".into());
+    let _guard = UPDATE.try_lock().map_err(|_| BUSY)?;
+    let m = manifest(&id)?;
+    let mut reg = capability_inject::load_for_update()?;
+    match reg.get(&id).map(|e| &e.status) {
+        None | Some(Status::NotInstalled) => return Err("请先安装。".into()),
+        Some(Status::Disabled) => return Err("请先启用此能力。".into()),
+        Some(Status::Unsupported { reason }) => return Err(reason.clone()),
+        _ => {}
     }
-    let outcome = match id.as_str() {
-        "anysearch" => verify_anysearch(&mut reg).await,
-        "ego-lite" => verify_ego_lite(&mut reg),
-        "context-mode" => verify_context_mode(&mut reg),
-        "hindsight" => verify_hindsight(&mut reg).await,
-        "openui" => verify_openui(&mut reg),
-        other => Err(format!("{other} 的验证流程尚未实现")),
-    };
-    crate::capability_inject::save(&reg).map_err(|e| e.to_string())?;
-    if let Err(e) = &outcome {
-        crate::logging::warn("capability", &format!("{id} verify failed: {e}"));
-    }
-    Ok(capability_list())
+    // Clear old evidence before probing. An interrupted retry must never
+    // inherit an earlier Ready or any partial passes from a different run.
+    reg.set_enabled(&id, true).map_err(|e| e.to_string())?;
+    save(&reg)?;
+    let outcome = verify(&mut reg, &m).await;
+    finish_verification(&mut reg, &id, outcome, save)?;
+    Ok(present(reg))
 }
+
+#[cfg(test)]
+mod mock_http;
+#[cfg(test)]
+mod tests;

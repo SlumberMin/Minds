@@ -13,53 +13,33 @@ interface ContentItem {
 	mimeType?: string;
 }
 
-function isImageMime(mime: string | undefined): boolean {
-	return !!mime && mime.startsWith("image/");
-}
-
-function contentId(type: string, content: string | undefined): string {
-	const snippet = (content ?? "").slice(0, 16);
-	return `${type}:${snippet.length}:${snippet}`;
-}
-
-function extractArtifacts(content: unknown[]): ContentItem[] {
+function extractArtifacts(content: ExecutionResult["content"]): ContentItem[] {
 	const artifacts: ContentItem[] = [];
-	for (const item of content) {
-		if (typeof item !== "object" || item === null) continue;
-		const obj = item as Record<string, unknown>;
-		if (typeof obj.text === "string" && obj.text.length > 0) {
-			artifacts.push({
-				type: "text",
-				id: contentId("text", obj.text),
-				text: obj.text,
-				mimeType: obj.mimeType as string | undefined,
-			});
+	for (const [index, item] of content.entries()) {
+		if (item.type === "text" && item.text) {
+			artifacts.push({ type: "text", id: String(index), text: item.text });
 		}
-		if (typeof obj.data === "string" && isImageMime(obj.mimeType as string)) {
-			artifacts.push({
-				type: "image",
-				id: contentId("image", obj.data),
-				data: obj.data,
-				mimeType: obj.mimeType as string,
-			});
-		}
-		if (obj.resource && typeof obj.resource === "object") {
-			const res = obj.resource as Record<string, unknown>;
-			if (isImageMime(res.mimeType as string)) {
-				const imgData = (res.text ?? res.data) as string | undefined;
-				artifacts.push({
-					type: "image",
-					id: contentId("image", imgData),
-					data: imgData,
-					mimeType: res.mimeType as string,
-				});
-			} else if (typeof res.text === "string") {
-				artifacts.push({
-					type: "text",
-					id: contentId("text", res.text),
-					text: res.text,
-					mimeType: res.mimeType as string,
-				});
+		// MCP tools can return an embedded resource inside their JSON payload.
+		if (
+			item.type !== "json" ||
+			!item.data ||
+			typeof item.data !== "object" ||
+			Array.isArray(item.data)
+		)
+			continue;
+		const items = item.data.content;
+		if (!Array.isArray(items)) continue;
+		for (const [part, block] of items.entries()) {
+			if (!block || typeof block !== "object" || Array.isArray(block)) continue;
+			const source = block.type === "resource" ? block.resource : block;
+			if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+			const id = `${index}:${part}`;
+			const mimeType = typeof source.mimeType === "string" ? source.mimeType : undefined;
+			const data = source.data ?? source.blob;
+			if (typeof data === "string" && mimeType?.startsWith("image/")) {
+				artifacts.push({ type: "image", id, data, mimeType });
+			} else if (typeof source.text === "string") {
+				artifacts.push({ type: "text", id, text: source.text, mimeType });
 			}
 		}
 	}
@@ -109,7 +89,7 @@ export function ArtifactViewer() {
 		);
 	}
 
-	const content = (lastResult as ExecutionResult).content as unknown[];
+	const content = lastResult.content;
 	const artifacts = extractArtifacts(content);
 
 	return (

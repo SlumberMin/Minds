@@ -10,8 +10,6 @@
 
 use std::sync::Arc;
 
-use omp_rpc::HostTool;
-
 mod functions;
 mod manifests;
 mod notebook;
@@ -22,7 +20,6 @@ use minds_tool_system::permission::{PolicyMode, ToolPermissionManager};
 use minds_tool_system::registry::ToolRegistry;
 
 pub use minds_tool_system::gateway::{SharedGateway, ToolGateway};
-pub use minds_tool_system::omp_bridge::{SessionCell, WorkspaceCell};
 
 /// Register every host tool's manifest and implementation.
 pub fn register_all(registry: &mut ToolRegistry, executor: &mut NativeExecutor) {
@@ -46,14 +43,4 @@ pub fn standalone_gateway() -> SharedGateway {
         Arc::new(executor),
         ToolPermissionManager::new(PolicyMode::default()),
     )))
-}
-
-/// The HostTools for the given gateway; calls are recorded under `session`
-/// and confined to `workspace` when it is set.
-pub fn build_tools(
-    gateway: &SharedGateway,
-    session: SessionCell,
-    workspace: WorkspaceCell,
-) -> Vec<HostTool> {
-    minds_tool_system::omp_bridge::build_host_tools(&gateway.0, session, workspace)
 }

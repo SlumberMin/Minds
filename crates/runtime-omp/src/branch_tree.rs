@@ -8,7 +8,9 @@
 //! Read-only here: this module reports the shape so the UI can show it and name
 //! an entry to branch at. Moving the leaf is the runtime's call.
 
-use std::collections::HashMap;
+pub(crate) mod records;
+
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
@@ -49,81 +51,111 @@ pub struct BranchTree {
     pub malformed_lines: usize,
 }
 
-/// Read the conversation tree from a session file.
-///
-/// Only `message` records are included: tool results and model changes are part
-/// of the transcript but not branch points a person would navigate to.
+/// Keep the whole tree for navigation even though replay uses just one path.
 pub fn read_tree(path: &Path) -> std::io::Result<BranchTree> {
     let file = std::fs::File::open(path)?;
-    let mut raw: Vec<RawEntry> = Vec::new();
-    let mut leaf_id = None;
-    let mut malformed = 0usize;
+    Ok(read_lines(BufReader::new(file).lines()))
+}
 
-    for line in BufReader::new(file).lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&line) else {
-            malformed += 1;
+fn read_lines(lines: impl Iterator<Item = std::io::Result<String>>) -> BranchTree {
+    let records = records::read_records(lines, |entry, message| {
+        let field = |value: &serde_json::Value, key: &str| {
+            value
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned)
+        };
+        (
+            field(message, "role").unwrap_or_else(|| "user".into()),
+            preview_of(message),
+            field(entry, "timestamp"),
+        )
+    });
+    let leaf = records.active.last().copied();
+    let leaf_id = leaf.and_then(|index| records.entries[index].id.clone());
+    let active: HashSet<_> = records.active.iter().copied().collect();
+    let mut nodes = Vec::new();
+    for (index, entry) in records.entries.iter().enumerate() {
+        let (Some(id), Some((role, preview, timestamp))) = (&entry.id, &entry.message) else {
             continue;
         };
-        match value.get("type").and_then(serde_json::Value::as_str) {
-            Some("message") => {
-                if let Some(entry) = raw_entry(&value) {
-                    raw.push(entry);
-                }
+        nodes.push(BranchNode {
+            id: id.clone(),
+            role: role.clone(),
+            parent_id: records.message_parent(entry),
+            preview: preview.clone(),
+            timestamp: timestamp.clone(),
+            on_active_path: active.contains(&index),
+            is_leaf: leaf == Some(index),
+            depth: 0,
+        });
+    }
+
+    nodes.sort_by(|left, right| {
+        left.timestamp
+            .cmp(&right.timestamp)
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    let (nodes, orphans) = order_nodes(nodes);
+    BranchTree {
+        nodes,
+        leaf_id,
+        orphans,
+        malformed_lines: records.malformed_lines,
+    }
+}
+
+/// Place parents before children, memoising their depth as we go. An orphan
+/// is shown at the root and a cycle is shown once, without following it forever.
+fn order_nodes(nodes: Vec<BranchNode>) -> (Vec<BranchNode>, usize) {
+    let by_id: HashMap<_, _> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
+        .collect();
+    let mut ordered = Vec::with_capacity(nodes.len());
+    let mut depths = vec![None; nodes.len()];
+    let mut orphans = 0;
+    for index in 0..nodes.len() {
+        if depths[index].is_some() {
+            continue;
+        }
+        let mut chain = Vec::new();
+        let mut cursor = index;
+        let mut depth = loop {
+            if let Some(parent_depth) = depths[cursor] {
+                break parent_depth + 1;
             }
-            // The session header records which entry the leaf sits on.
-            Some("session") => {
-                leaf_id = value
-                    .get("leafId")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_string);
-            }
-            _ => {}
+            chain.push(cursor);
+            depths[cursor] = Some(0);
+            let Some(parent) = &nodes[cursor].parent_id else {
+                break 0;
+            };
+            let Some(&parent_index) = by_id.get(parent.as_str()) else {
+                orphans += 1;
+                break 0;
+            };
+            cursor = parent_index;
+        };
+        for i in chain.into_iter().rev() {
+            let mut node = nodes[i].clone();
+            node.depth = depth;
+            depths[i] = Some(depth);
+            ordered.push(node);
+            depth += 1;
         }
     }
-    let mut tree = build_tree(raw, leaf_id);
-    tree.malformed_lines = malformed;
-    Ok(tree)
-}
-
-pub(crate) struct RawEntry {
-    id: String,
-    role: String,
-    parent_id: Option<String>,
-    preview: String,
-    timestamp: Option<String>,
-}
-
-fn raw_entry(value: &serde_json::Value) -> Option<RawEntry> {
-    let message = value.get("message")?;
-    let role = message
-        .get("role")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or("user")
-        .to_string();
-    Some(RawEntry {
-        id: value
-            .get("id")
-            .and_then(serde_json::Value::as_str)?
-            .to_string(),
-        role,
-        parent_id: value
-            .get("parentId")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string),
-        preview: preview_of(message),
-        timestamp: value
-            .get("timestamp")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string),
-    })
+    (ordered, orphans)
 }
 
 /// First line of the entry's visible text.
 fn preview_of(message: &serde_json::Value) -> String {
+    if message.get("role").and_then(serde_json::Value::as_str) == Some("user") {
+        return cut(&crate::history::file_user_text(message), 72);
+    }
+    if let Some(text) = message.get("content").and_then(serde_json::Value::as_str) {
+        return cut(text, 72);
+    }
     let Some(content) = message.get("content").and_then(serde_json::Value::as_array) else {
         return String::new();
     };
@@ -165,114 +197,22 @@ fn cut(text: &str, max_chars: usize) -> String {
     format!("{}…", &trimmed[..at])
 }
 
-/// Assemble the tree: compute depth, mark the active path, order parents first.
-pub(crate) fn build_tree(raw: Vec<RawEntry>, leaf_id: Option<String>) -> BranchTree {
-    let count = raw.len();
-    let by_id: HashMap<&str, &RawEntry> =
-        raw.iter().map(|entry| (entry.id.as_str(), entry)).collect();
-
-    // Walk from the leaf to the root: those entries are on the active path.
-    let mut active: std::collections::HashSet<&str> = std::collections::HashSet::new();
-    let mut cursor = leaf_id.as_deref();
-    while let Some(id) = cursor {
-        if !active.insert(id) {
-            break; // A cycle would mean a corrupt file; stop rather than loop.
-        }
-        cursor = by_id.get(id).and_then(|entry| entry.parent_id.as_deref());
-    }
-
-    let mut orphans = 0usize;
-    let mut nodes: Vec<BranchNode> = Vec::with_capacity(count);
-    for entry in &raw {
-        let mut depth = 0usize;
-        let mut cursor = entry.parent_id.as_deref();
-        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        while let Some(parent) = cursor {
-            // A missing parent means a partly-written file, not a root.
-            if !seen.insert(parent) {
-                break;
-            }
-            let Some(parent_entry) = by_id.get(parent) else {
-                if depth == 0 {
-                    orphans += 1;
-                }
-                break;
-            };
-            depth += 1;
-            cursor = parent_entry.parent_id.as_deref();
-        }
-        nodes.push(BranchNode {
-            id: entry.id.clone(),
-            role: entry.role.clone(),
-            parent_id: entry.parent_id.clone(),
-            preview: entry.preview.clone(),
-            timestamp: entry.timestamp.clone(),
-            on_active_path: active.contains(entry.id.as_str()),
-            is_leaf: leaf_id.as_deref() == Some(entry.id.as_str()),
-            depth,
-        });
-    }
-
-    // Parents before children, siblings by timestamp: a tree is only readable
-    // if every row follows the one it hangs from.
-    nodes.sort_by(|left, right| {
-        left.timestamp
-            .cmp(&right.timestamp)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    let mut ordered: Vec<BranchNode> = Vec::with_capacity(nodes.len());
-    let mut placed: std::collections::HashSet<String> = std::collections::HashSet::new();
-    // Repeated sweeps: each pass places every node whose parent is already in.
-    // Bounded by the node count, so a corrupt file cannot loop forever.
-    while ordered.len() < nodes.len() {
-        let mut progress = false;
-        for node in &nodes {
-            if placed.contains(&node.id) {
-                continue;
-            }
-            let ready = match node.parent_id.as_deref() {
-                None => true,
-                Some(parent) => placed.contains(parent) || !by_id.contains_key(parent),
-            };
-            if ready {
-                placed.insert(node.id.clone());
-                ordered.push(node.clone());
-                progress = true;
-            }
-        }
-        if !progress {
-            // Any remaining node references a parent outside the set of
-            // messages (e.g. a tool result id); append them rather than lose
-            // them.
-            for node in &nodes {
-                if !placed.contains(&node.id) {
-                    placed.insert(node.id.clone());
-                    ordered.push(node.clone());
-                }
-            }
-        }
-    }
-
-    BranchTree {
-        nodes: ordered,
-        leaf_id,
-        orphans,
-        malformed_lines: 0,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn entry(id: &str, parent: Option<&str>, role: &str, text: &str) -> RawEntry {
-        RawEntry {
-            id: id.to_string(),
-            role: role.to_string(),
-            parent_id: parent.map(str::to_string),
-            preview: text.to_string(),
-            timestamp: Some(format!("2026-01-01T00:00:0{id}.0Z")),
-        }
+    fn entry(id: &str, parent: Option<&str>, role: &str, text: &str) -> String {
+        serde_json::json!({
+            "type": "message", "id": id, "parentId": parent,
+            "message": { "role": role, "content": text },
+            "timestamp": format!("2026-01-01T00:00:0{id}.0Z"),
+        })
+        .to_string()
+    }
+
+    fn build_tree(entries: Vec<String>, leaf_id: Option<String>) -> BranchTree {
+        let session = serde_json::json!({"type":"session", "leafId":leaf_id}).to_string();
+        read_lines(std::iter::once(session).chain(entries).map(Ok))
     }
 
     /// A rewind-and-reprompt leaves two children under one parent; both must be

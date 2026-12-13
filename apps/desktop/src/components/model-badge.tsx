@@ -13,8 +13,8 @@ export function ModelBadge({
 	if (!model) return null;
 	return (
 		<span
-			className="max-w-48 shrink-0 truncate rounded-md border border-border px-1.5 py-0.5 text-2xs text-muted-foreground"
-			title={`${model.provider} / ${model.modelId}`}
+			className="block min-w-0 max-w-48 truncate rounded-md border border-border px-1.5 py-0.5 text-2xs text-muted-foreground"
+			title={`${model.modelName || model.modelId} · ${model.provider} / ${model.modelId}`}
 		>
 			{model.modelName || model.modelId}
 		</span>

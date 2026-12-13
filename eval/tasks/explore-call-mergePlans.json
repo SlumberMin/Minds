@@ -1,14 +1,18 @@
 {
 	"id": "explore-call-mergePlans",
 	"kind": "explore",
-	"prompt": "哪些文件调用了 mergePlans？列出调用点。",
+	"prompt": "查找 mergePlans 的实际调用点，忽略导入和定义。只读。",
 	"files": {
-		"src/merge.ts": "export function mergePlans() { return 1; }\n",
-		"src/main.ts": "import { mergePlans } from \"./config\";\nmergePlans();\n"
+		"src/merge.ts": "// merge\n\nexport function mergePlans(plans: string[]) {\n  return plans.join(',');\n}\n",
+		"src/main.ts": "import { mergePlans } from \"./merge\";\n\nexport const run = () =>\n  mergePlans(['plan']);\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "src/main.ts",
-		"text": "mergePlans"
+		"type": "location",
+		"expected": {
+			"path": "src/main.ts",
+			"symbol": "mergePlans",
+			"line": 4,
+			"finding": "call"
+		}
 	}
 }

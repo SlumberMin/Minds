@@ -7,8 +7,11 @@ use minds_runtime::download;
 #[test]
 #[ignore = "needs network access to build.stencil.so"]
 fn the_pinned_version_is_available_for_this_platform() {
-    let build = download::fetch_manifest("19.4.6").expect("manifest");
-    assert_eq!(build.version, "19.4.6");
+    let lock: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../runtime.lock")).expect("valid runtime.lock");
+    let target = lock["omp"]["version"].as_str().expect("pinned version");
+    let build = download::fetch_manifest(target).expect("manifest");
+    assert_eq!(build.version, target);
     assert_eq!(build.sha256.len(), 64);
     assert!(
         build.size > 100 * 1024 * 1024,

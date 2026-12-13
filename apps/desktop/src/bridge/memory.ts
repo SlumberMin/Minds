@@ -85,10 +85,22 @@ export async function upsertMemory(
 	);
 }
 
-export async function memorySessionOverrideEnabled(): Promise<boolean> {
-	return invoke<boolean>("memory_session_override_enabled");
+export async function memorySessionOverrideEnabled(
+	sessionId: string,
+	requestId: string,
+): Promise<boolean> {
+	const enabled = await invoke<unknown>("memory_session_override_enabled", {
+		sessionId,
+		requestId,
+	});
+	if (typeof enabled !== "boolean") throw new Error("未知的记忆确认状态");
+	return enabled;
 }
 
-export async function memorySetSessionOverride(enabled: boolean): Promise<void> {
-	await invoke("memory_set_session_override", { enabled });
+export async function memorySetSessionOverride(
+	sessionId: string,
+	requestId: string,
+	enabled: boolean,
+): Promise<void> {
+	await invoke("memory_set_session_override", { sessionId, requestId, enabled });
 }

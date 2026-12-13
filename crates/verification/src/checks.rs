@@ -1,7 +1,7 @@
 //! Project preset checks.
 //!
 //! A workspace offers the checks its own manifests declare — `package.json`
-//! scripts named `check`/`test`/`lint`, `cargo test` for a Cargo project. The
+//! scripts named `check`/`test`/`lint`/`build`, Cargo tests and builds. The
 //! command is derived from files inside the workspace root, so a caller bug
 //! cannot run an arbitrary program. The result is the real exit status.
 
@@ -111,8 +111,12 @@ pub fn presets_for(root: &Path) -> Vec<CheckPreset> {
         } else {
             "npm run"
         };
-        for name in ["check", "test", "lint"] {
-            if value.pointer(&format!("/scripts/{name}")).is_some() {
+        for name in ["check", "test", "lint", "build"] {
+            if value
+                .pointer(&format!("/scripts/{name}"))
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty())
+            {
                 presets.push(CheckPreset {
                     id: format!("script:{name}"),
                     label: format!("{runner} {name}"),
@@ -129,11 +133,13 @@ pub fn presets_for(root: &Path) -> Vec<CheckPreset> {
         });
     }
     if root.join("Cargo.toml").exists() {
-        presets.push(CheckPreset {
-            id: "cargo:test".into(),
-            label: "cargo test".into(),
-            command: "cargo test".into(),
-        });
+        for name in ["test", "build"] {
+            presets.push(CheckPreset {
+                id: format!("cargo:{name}"),
+                label: format!("cargo {name}"),
+                command: format!("cargo {name}"),
+            });
+        }
     }
     presets
 }
@@ -267,13 +273,13 @@ mod tests {
         let dir = temp("presets");
         std::fs::write(
             dir.join("package.json"),
-            r#"{"scripts":{"test":"x","build":"y"}}"#,
+            r#"{"scripts":{"test":"x","build":"y","lint":" ","check":true}}"#,
         )
         .expect("write");
         let ids: Vec<_> = presets_for(&dir).into_iter().map(|p| p.id).collect();
-        assert_eq!(ids, vec!["script:test"]);
+        assert_eq!(ids, vec!["script:test", "script:build"]);
         std::fs::write(dir.join("Cargo.toml"), "").expect("write");
-        assert_eq!(presets_for(&dir).len(), 2);
+        assert_eq!(presets_for(&dir).len(), 4);
     }
 
     #[test]

@@ -1,14 +1,13 @@
 {
 	"id": "docs-readme-alpha",
 	"kind": "docs",
-	"prompt": "阅读 src/alpha.ts，把它的导出函数写进 README.md 的 API 小节。",
+	"prompt": "在一行按「函数名() 返回 '字符串'」写出导出函数的无参签名和返回值。只替换 README.md 的「API」小节中的待补充内容。",
 	"files": {
-		"src/alpha.ts": "export function alphaThing(){return 'alpha';}\n",
-		"README.md": "# 项目\n\n## API\n\n待补充。\n"
+		"README.md": "# 项目\n\n## API\n\n待补充。\n",
+		"src/alpha.ts": "export function alphaThing(){return 'alpha';}\n"
 	},
 	"judge": {
-		"type": "file-contains",
-		"path": "README.md",
-		"text": "alphaThing"
+		"type": "files",
+		"paths": ["README.md"]
 	}
 }

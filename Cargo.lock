@@ -2396,9 +2396,16 @@ dependencies = [
 name = "minds-eval-runner"
 version = "0.2.0"
 dependencies = [
- "omp-rpc",
+ "anyhow",
+ "fastrand",
+ "minds-intelligence-policy",
+ "minds-runtime",
+ "minds-runtime-omp",
+ "minds-tool-system",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -2407,6 +2414,7 @@ version = "0.2.0"
 dependencies = [
  "minds-runtime",
  "serde",
+ "tempfile",
 ]
 
 [[package]]
@@ -2431,7 +2439,6 @@ dependencies = [
  "minds-tool-desktop",
  "minds-tool-developer",
  "minds-tool-system",
- "omp-rpc",
  "regex",
  "reqwest 0.12.28",
  "serde",
@@ -2444,6 +2451,8 @@ dependencies = [
 name = "minds-intelligence-policy"
 version = "0.2.0"
 dependencies = [
+ "minds-context-compiler",
+ "minds-runtime",
  "serde",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
@@ -2498,6 +2507,7 @@ dependencies = [
  "minds-credential",
  "minds-host-tools",
  "minds-runtime",
+ "minds-tool-system",
  "omp-rpc",
  "serde",
  "serde_json",
@@ -2567,7 +2577,6 @@ dependencies = [
  "minds-recovery",
  "minds-runtime",
  "minds-schema-validator",
- "omp-rpc",
  "rusqlite",
  "serde",
  "serde_json",

@@ -61,15 +61,11 @@ Minds 是一个 Tauri 桌面应用：**Rust 领域 crate 负责 Runtime 的发�
 | `docs/process/`                   | 过程记录：迁移计划、ADR、工作日志                 | 长期有效的知识（放 research / architecture） |
 | `scripts/`                        | 仓库脚本：研究环境、发布、检查                    | 应用运行时代码                               |
 
-### 规划中、尚未创建的目录
+### 实际模块与运行时边界
 
-以下目录在对应阶段才创建，避免出现空壳：
-
-| 目录                                                                          | 创建时机                          |
-| ----------------------------------------------------------------------------- | --------------------------------- |
-| `crates/vendor/omp-rpc/`、`crates/runtime-omp/`、`packages/runtime-contract/` | Phase 1                           |
-| `packages/i18n/`（或等价方案）                                                | Phase 1，出现第一条面向用户文案时 |
-| `apps/desktop/src/features/conversation/` 等                                  | Phase 1–2                         |
+- `crates/runtime-omp/` 的 `launch`、`transport`、`frames`、`requests`、`host_bridge` 分别处理启动、连接、事件、请求和宿主工具转换。帧回放与生产共用解码器。`packages/runtime-contract/` 和桌面 `bridge/` 只处理领域数据。
+- `crates/intelligence-policy/` 提供稳定前缀、原文分类和单轮装配。`crates/runtime/src/prompt.rs` 还原展示原文。宿主 `policy_inject` 在新会话传入模板与偏好，`commands/session/` 负责打开、提交、审批与历史。`SessionPolicy` 按会话持有记忆同意状态和当轮元数据，关闭或删除时释放。
+- `evidence_observer` 给出检查证据，`trace_observer` 异步提交完整的追踪事务。`features/shell/ui/turn-inspector.tsx` 按会话和回合标识读取执行依据。策略的授权边界、预算和验收含义见 [ADR-0031](../process/adr/0031-session-prompt-and-evidence.md)。
 
 ## 4. 进程模型
 

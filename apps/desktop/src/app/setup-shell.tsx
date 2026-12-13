@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { tourSeen } from "../features/onboarding/ui/welcome-tour";
+import { tourSeen } from "../features/onboarding/model/tour-state";
 import { installCommand } from "../features/setup/model/wizard-state";
 import { useWizardStore } from "../features/setup/model/wizard-store";
 

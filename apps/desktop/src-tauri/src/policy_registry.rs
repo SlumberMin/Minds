@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use crate::evidence_observer::EvidenceObserver;
 use crate::policy_inject::SessionPolicy;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct PolicyRegistry {
     inner: Arc<Mutex<HashMap<String, (SessionPolicy, EvidenceObserver)>>>,
 }
@@ -29,5 +29,28 @@ impl PolicyRegistry {
             .lock()
             .ok()
             .and_then(|m| m.get(session_id).cloned())
+    }
+
+    pub fn remove(&self, session_id: &str) {
+        if let Ok(mut map) = self.inner.lock() {
+            map.remove(session_id);
+        }
+    }
+
+    pub fn observer_for(&self, root: &std::path::Path) -> Option<EvidenceObserver> {
+        let observers: Vec<_> = self
+            .inner
+            .lock()
+            .ok()?
+            .values()
+            .map(|(_, o)| o.clone())
+            .collect();
+        let mut found = observers.into_iter().filter(|o| o.active_in(root));
+        let first = found.next()?;
+        if found.next().is_none() {
+            Some(first)
+        } else {
+            None
+        }
     }
 }

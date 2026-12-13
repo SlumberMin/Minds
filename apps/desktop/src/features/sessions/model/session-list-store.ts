@@ -3,7 +3,8 @@
  * view needs (loading, empty, error, data, and the "degraded" edge case).
  */
 import { create } from "zustand";
-import type { SessionSummaryDto } from "../../../bridge";
+import { isTauriHost } from "../../../bridge/host";
+import { listSessions, type SessionSummaryDto } from "../../../bridge/session-list";
 
 export type SessionListPhase = "idle" | "loading" | "ready" | "error";
 
@@ -39,7 +40,6 @@ export const useSessionListStore = create<SessionListState>()((set) => ({
 	load: async () => {
 		set({ phase: "loading", error: null });
 		try {
-			const { isTauriHost, listSessions } = await import("../../../bridge");
 			if (!isTauriHost) {
 				// The browser preview has no session directory to read; showing an
 				// empty list is honest, and the demo conversation still works.

@@ -15,6 +15,7 @@ import type {
 	UiRequestId,
 } from "@minds/runtime-contract";
 import { bindApprovalRequest, type ToolCallEntry, updateToolCall } from "./tool-call-state";
+import { closeTurn, finishStreaming } from "./turn-lifecycle";
 import { addUsage, NO_USAGE, type TurnUsage, turnUsageOf, type UsageTotals } from "./usage-state";
 
 export type ConversationPhase =
@@ -219,23 +220,6 @@ function adoptOrphans<T extends { turnId: string | null }>(items: T[], turnId: s
 	return changed ? next : items;
 }
 
-/** Record how a turn ended; a yield for an unseen turn creates its entry. */
-function closeTurn(
-	turns: TurnEntry[],
-	turnId: string,
-	status: TurnStatus,
-	usage: TurnUsage | null,
-	stamp: number | null,
-): TurnEntry[] {
-	const index = turns.findIndex((turn) => turn.id === turnId);
-	if (index === -1) {
-		return [...turns, { id: turnId, startedAt: null, finishedAt: stamp, status, usage }];
-	}
-	const next = turns.slice();
-	next[index] = { ...(next[index] as TurnEntry), status, usage, finishedAt: stamp };
-	return next;
-}
-
 /**
  * Fold one runtime event into the state.
  *
@@ -330,6 +314,8 @@ export function reduceConversation(
 			return {
 				...state,
 				phase: phaseAfterTurn(state.phase, event.status),
+				currentTurnId: state.currentTurnId === event.turnId ? null : state.currentTurnId,
+				messages: finishStreaming(state.messages, event.turnId, event.status === "failed"),
 				lastTurnStatus: event.status,
 				usage: event.usage ? addUsage(state.usage, event.usage) : state.usage,
 				turns: closeTurn(
@@ -360,7 +346,13 @@ export function reduceConversation(
 				nextNoticeId: state.nextNoticeId + 1,
 			};
 		case "stopped":
-			return { ...state, phase: "failed", stopReason: event.reason };
+			return {
+				...state,
+				phase: "failed",
+				stopReason: event.reason,
+				messages: finishStreaming(state.messages, null, true),
+				currentTurnId: null,
+			};
 		case "subagent":
 			return { ...state, subagents: upsertSubagent(state.subagents, event.event) };
 		case "unknown":

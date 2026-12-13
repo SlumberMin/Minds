@@ -1,13 +1,11 @@
-//! Personality config commands. Reads/writes the layered agent personality
-//! files (IDENTITY.md, styles/*.md, PREFERENCES.md, etc.) and composes them
-//! into PERSONALITY.md — the same logic as `omp-style.sh` but in Rust so it
-//! works on every platform without a shell.
+//! Minds preferences are structured app data. The rendered instructions
+//! replace the default personality only for sessions started by Minds.
+use serde::{Deserialize, Serialize};
+use std::{path::Path, sync::Mutex};
+use tauri::Manager;
 
-use std::path::{Path, PathBuf};
-
-use serde::Deserialize;
-
-use minds_runtime_omp::config_file;
+static SAVE: Mutex<()> = Mutex::new(());
+const STYLES: [&str; 5] = ["concise", "friendly", "minimal", "thorough", "reviewer"];
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -38,7 +36,7 @@ pub struct PersonalitySnapshot {
     pub language: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersonalitySaveArgs {
     pub style: String,
@@ -49,200 +47,179 @@ pub struct PersonalitySaveArgs {
     pub review_level: String,
 }
 
-fn agent_dir() -> Result<PathBuf, PersonalityError> {
-    config_file::config_directory().ok_or_else(|| PersonalityError {
-        code: "no-config-dir".into(),
-        message: "找不到 OMP 配置目录".into(),
-    })
+impl Default for PersonalitySaveArgs {
+    fn default() -> Self {
+        Self {
+            style: "concise".into(),
+            no_emojis: true,
+            explain_why: true,
+            proactive: false,
+            comment_lang: "follow".into(),
+            review_level: "standard".into(),
+        }
+    }
 }
 
-fn read_file_or(path: &Path, default: &str) -> String {
-    std::fs::read_to_string(path).unwrap_or_else(|_| default.into())
-}
-
-fn parse_prefs(text: &str) -> PersonalityPrefs {
-    let mut prefs = PersonalityPrefs {
-        no_emojis: true,
-        explain_why: true,
-        proactive: true,
-        comment_lang: "english".into(),
-    };
-    for line in text.lines() {
-        let lower = line.to_lowercase();
-        if lower.starts_with("no emojis") || lower.starts_with("表情") {
-            prefs.no_emojis = !lower.contains("用") || lower.contains("不用");
-        } else if lower.starts_with("explain") || lower.starts_with("解释") {
-            if lower.contains("skip") || lower.contains("无") {
-                prefs.explain_why = false;
-            }
-        } else if lower.starts_with("proactively") || lower.starts_with("主动") {
-            prefs.proactive = !lower.contains("不");
-        } else if lower.contains("comment") && lower.contains("language") || lower.contains("注释")
+impl PersonalitySaveArgs {
+    fn validate(&self) -> Result<(), PersonalityError> {
+        if STYLES.contains(&self.style.as_str())
+            && matches!(self.comment_lang.as_str(), "english" | "chinese" | "follow")
+            && matches!(
+                self.review_level.as_str(),
+                "relaxed" | "standard" | "strict"
+            )
         {
-            if lower.contains("中文") || lower.contains("chinese") {
-                prefs.comment_lang = "chinese".into();
-            } else if lower.contains("跟随") || lower.contains("follow") {
-                prefs.comment_lang = "follow".into();
-            }
+            Ok(())
+        } else {
+            Err(PersonalityError {
+                code: "invalid-preference".into(),
+                message: "未知的风格、注释语言或审查级别。".into(),
+            })
         }
     }
-    prefs
-}
+    fn review(&self) -> &'static str {
+        match self.review_level.as_str() {
+            "strict" => "审查兼顾正确性、风险、性能与风格。",
+            "relaxed" => "审查聚焦正确性和重要风险。",
+            _ => "审查关注正确性、风险和性能。",
+        }
+    }
 
-fn format_prefs(args: &PersonalitySaveArgs) -> String {
-    let emoji = if args.no_emojis {
-        "No emojis."
-    } else {
-        "Emojis allowed."
-    };
-    let explain = if args.explain_why {
-        "Explain \"why\" for key decisions."
-    } else {
-        "Skip explanations."
-    };
-    let proactive = if args.proactive {
-        "Proactively suggest improvements."
-    } else {
-        "No proactive suggestions."
-    };
-    let lang = match args.comment_lang.as_str() {
-        "chinese" => "Code comments in Chinese.",
-        "follow" => "Code comments follow conversation language.",
-        _ => "Code comments in English.",
-    };
-    format!("{emoji} {explain} {proactive} {lang}\n")
-}
-
-fn compose_personality(dir: &Path, style: &str, prefs_text: &str) -> Result<(), PersonalityError> {
-    // The style name reaches a path join below; anything with a separator
-    // would read arbitrary .md files into the system prompt.
-    if style.contains('/')
-        || style.contains('\\')
-        || style == "."
-        || style == ".."
-        || style.is_empty()
-    {
-        return Err(PersonalityError {
-            code: "invalid-style".into(),
-            message: format!("无效的样式名称：{style}"),
+    pub(crate) fn render(&self) -> String {
+        let mut rules = vec![match self.style.as_str() {
+            "friendly" => "语气自然温和，避免套话。",
+            "minimal" => "尽量用最少文字给出结论。",
+            "thorough" => "交代关键取舍和适用条件。",
+            "reviewer" => "采用审查视角，先报告问题，不主动改代码。",
+            _ => "简洁直答。",
+        }];
+        if self.no_emojis {
+            rules.push("不用表情。");
+        }
+        if self.explain_why {
+            rules.push("简述关键决定的理由。");
+        }
+        if self.proactive {
+            rules.push("必要时另提一条建议，不擅自扩大修改。");
+        }
+        rules.push(match self.comment_lang.as_str() {
+            "chinese" => "代码注释用中文。",
+            "english" => "代码注释用英文。",
+            _ => "注释跟随对话语言。",
         });
+        rules.push(self.review());
+        rules.concat()
     }
-    let mut content = String::new();
-
-    let identity = read_file_or(&dir.join("IDENTITY.md"), "");
-    content.push_str(&identity);
-    content.push('\n');
-
-    let style_content = read_file_or(&dir.join("styles").join(format!("{style}.md")), "");
-    content.push_str(&style_content);
-    content.push('\n');
-
-    content.push_str(prefs_text);
-    content.push('\n');
-
-    let review = read_file_or(&dir.join("REVIEW_LEVEL.md"), "");
-    content.push_str(&review);
-    content.push('\n');
-
-    let anti = read_file_or(&dir.join("ANTI_SYCOPHANCY.md"), "");
-    content.push_str(&anti);
-    content.push('\n');
-
-    let lang = read_file_or(&dir.join("LANGUAGE.md"), "");
-    content.push_str(&lang);
-    content.push('\n');
-
-    std::fs::write(dir.join("PERSONALITY.md"), &content).map_err(|e| PersonalityError {
-        code: "write-failed".into(),
-        message: format!("写入 PERSONALITY.md 失败: {e}"),
-    })?;
-
-    std::fs::write(dir.join("styles").join(".current-style"), style).map_err(|e| {
-        PersonalityError {
-            code: "write-failed".into(),
-            message: format!("写入风格标记失败: {e}"),
-        }
-    })?;
-
-    Ok(())
 }
 
-fn list_styles(dir: &Path) -> Vec<String> {
-    let styles_dir = dir.join("styles");
-    let mut styles = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(styles_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("md")
-                && let Some(name) = path.file_stem().and_then(|n| n.to_str())
-            {
-                styles.push(name.to_string());
-            }
-        }
+fn failure(e: impl std::fmt::Display) -> PersonalityError {
+    PersonalityError {
+        code: "preference-io".into(),
+        message: format!("无法读写 Minds 人格偏好：{e}"),
     }
-    styles.sort();
-    styles
 }
 
-fn parse_review_level_key(text: &str) -> String {
-    let lower = text.to_lowercase();
-    if lower.starts_with("strict") {
-        "strict".into()
-    } else if lower.starts_with("relaxed") {
-        "relaxed".into()
-    } else {
-        "standard".into()
+pub(crate) fn load(dir: &Path) -> Result<PersonalitySaveArgs, PersonalityError> {
+    let bytes = match std::fs::read(dir.join("personality.json")) {
+        Ok(v) => v,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(PersonalitySaveArgs::default());
+        }
+        Err(e) => return Err(failure(e)),
+    };
+    let prefs: PersonalitySaveArgs = serde_json::from_slice(&bytes).map_err(failure)?;
+    prefs.validate()?;
+    Ok(prefs)
+}
+
+fn save(dir: &Path, args: &PersonalitySaveArgs) -> Result<(), PersonalityError> {
+    args.validate()?;
+    let _guard = SAVE.lock().map_err(failure)?;
+    std::fs::create_dir_all(dir).map_err(failure)?;
+    let file = dir.join("personality.json");
+    let mut record: serde_json::Map<String, serde_json::Value> = match std::fs::read(&file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(failure)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(e) => return Err(failure(e)),
+    };
+    if let serde_json::Value::Object(fields) = serde_json::to_value(args).map_err(failure)? {
+        record.extend(fields);
     }
+    let tmp = file.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&record).map_err(failure)?).map_err(failure)?;
+    std::fs::rename(&tmp, file).map_err(failure)
 }
 
 #[tauri::command]
-pub fn personality_snapshot() -> Result<PersonalitySnapshot, PersonalityError> {
-    let dir = agent_dir()?;
-    let style = read_file_or(&dir.join("styles").join(".current-style"), "concise")
-        .trim()
-        .to_string();
-    let prefs_text = read_file_or(&dir.join("PREFERENCES.md"), "");
-    let prefs = parse_prefs(&prefs_text);
-    let review_text = read_file_or(&dir.join("REVIEW_LEVEL.md"), "");
-
+pub fn personality_snapshot(
+    app: tauri::AppHandle,
+) -> Result<PersonalitySnapshot, PersonalityError> {
+    let args = load(&app.path().app_data_dir().map_err(failure)?)?;
     Ok(PersonalitySnapshot {
-        style,
-        styles: list_styles(&dir),
-        identity: read_file_or(&dir.join("IDENTITY.md"), ""),
-        prefs,
-        review_level_key: parse_review_level_key(&review_text),
-        review_level: review_text,
-        anti_sycophancy: read_file_or(&dir.join("ANTI_SYCOPHANCY.md"), ""),
-        language: read_file_or(&dir.join("LANGUAGE.md"), ""),
+        review_level: args.review().into(),
+        style: args.style,
+        styles: STYLES.map(str::to_owned).into(),
+        identity: "Minds".into(),
+        prefs: PersonalityPrefs {
+            no_emojis: args.no_emojis,
+            explain_why: args.explain_why,
+            proactive: args.proactive,
+            comment_lang: args.comment_lang,
+        },
+        review_level_key: args.review_level,
+        anti_sycophancy: String::new(),
+        language: String::new(),
     })
 }
 
 #[tauri::command]
-pub fn personality_save(args: PersonalitySaveArgs) -> Result<(), PersonalityError> {
-    let dir = agent_dir()?;
-    let prefs_text = format_prefs(&args);
+pub fn personality_save(
+    app: tauri::AppHandle,
+    args: PersonalitySaveArgs,
+) -> Result<(), PersonalityError> {
+    save(&app.path().app_data_dir().map_err(failure)?, &args)
+}
 
-    std::fs::write(dir.join("PREFERENCES.md"), &prefs_text).map_err(|e| PersonalityError {
-        code: "write-failed".into(),
-        message: format!("写入 PREFERENCES.md 失败: {e}"),
-    })?;
-
-    let review = match args.review_level.as_str() {
-        "strict" => {
-            "Strict: logic + security + performance + style.\nCite file:line. Severity: critical / warning / nit.\n"
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_preferences_round_trip_without_touching_omp_or_losing_unknown_fields() {
+        let path = std::env::temp_dir().join(format!("minds-prefs-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&path).unwrap();
+        let legacy = path.join("PERSONALITY.md");
+        std::fs::write(&legacy, "custom").unwrap();
+        let file = path.join("personality.json");
+        std::fs::write(&file, r#"{"future":9}"#).unwrap();
+        for flags in 0..8 {
+            for lang in ["chinese", "english", "follow"] {
+                let args = PersonalitySaveArgs {
+                    no_emojis: flags & 1 == 1,
+                    explain_why: flags & 2 == 2,
+                    proactive: flags & 4 == 4,
+                    comment_lang: lang.into(),
+                    ..Default::default()
+                };
+                save(&path, &args).unwrap();
+                assert_eq!(load(&path).unwrap(), args);
+            }
         }
-        "relaxed" => {
-            "Relaxed: logic + security only. Skip performance and style.\nCite file:line for critical issues only.\n"
-        }
-        _ => {
-            "Standard: logic + security + performance. Skip style nits.\nCite file:line. Severity: critical / warning / nit.\n"
-        }
-    };
-    std::fs::write(dir.join("REVIEW_LEVEL.md"), review).map_err(|e| PersonalityError {
-        code: "write-failed".into(),
-        message: format!("写入 REVIEW_LEVEL.md 失败: {e}"),
-    })?;
-
-    compose_personality(&dir, &args.style, &prefs_text)?;
-    Ok(())
+        assert_eq!(std::fs::read_to_string(&legacy).unwrap(), "custom");
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(json["future"], 9);
+        let before = std::fs::read(&file).unwrap();
+        assert!(
+            save(
+                &path,
+                &PersonalitySaveArgs {
+                    style: "missing".into(),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        std::fs::remove_dir_all(path).unwrap();
+    }
 }

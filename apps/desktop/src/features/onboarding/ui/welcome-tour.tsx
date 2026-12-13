@@ -1,13 +1,12 @@
 import { Button } from "@minds/ui";
 import { useState } from "react";
+import { markTourSeen } from "../model/tour-state";
 
 /**
  * First-run tutorial: what Minds is and the one path a task follows, shown
  * before the setup wizard and re-openable from the workbench. Plain pages with
  * a step indicator — the setup wizard does the real work afterwards.
  */
-const SEEN_KEY = "minds.onboarding.seen";
-
 const PAGES: readonly { title: string; body: string; points: readonly string[] }[] = [
 	{
 		title: "欢迎使用 Minds",
@@ -37,28 +36,12 @@ const PAGES: readonly { title: string; body: string; points: readonly string[] }
 	},
 ];
 
-export function tourSeen(): boolean {
-	try {
-		return localStorage.getItem(SEEN_KEY) === "1";
-	} catch {
-		return true;
-	}
-}
-
-function markSeen(): void {
-	try {
-		localStorage.setItem(SEEN_KEY, "1");
-	} catch {
-		// Storage may be unavailable; the tour simply shows again next time.
-	}
-}
-
 export function WelcomeTour({ onDone }: { onDone: () => void }) {
 	const [index, setIndex] = useState(0);
 	const page = PAGES[index] ?? PAGES[0];
 	const last = index === PAGES.length - 1;
 	const finish = (): void => {
-		markSeen();
+		markTourSeen();
 		onDone();
 	};
 	if (!page) return null;

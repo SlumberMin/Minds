@@ -10,7 +10,7 @@
 
 作用：校验 HTML 文稿中的颜色 / 字族 /（可选）间距是否全部来自设计系统文件，输出到行号。
 
-> 上游解析器不识别 `oklch()` / `oklab()`，而 Minds 的 token 全部是 OKLCH。项目自有的包装 `scripts/design-lint-oklch.mjs` 先把 OKLCH 字面量原地换成等价 hex（行号不变），再调用上述原样模块；`bun run design:lint` 指向该包装。三个第三方文件保持原样。
+> 上游解析器不识别 `oklch()` / `oklab()`，而 Minds 的 token 全部是 OKLCH。项目自有的包装 `scripts/design-lint-oklch.mjs` 先把 OKLCH 字面量原地换成等价 hex（行号不变），再调用上述原样模块；`bun run design:lint` 指向该包装。2026-12-13 将 import-design-system.mjs 中的 Tailwind 解析器原样移至 tailwind-theme.mjs。两处均标明来源和改动，原有导出及许可保持不变。
 
 ```sh
 # 检查一个页面是否符合设计系统

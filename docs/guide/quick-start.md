@@ -3,7 +3,7 @@
 ## 安装
 
 1. 从 [Releases](https://github.com/SlumberMin/Minds/releases) 下载对应平台的安装包（Windows：`.msi` 或 `-setup.exe`）。
-2. 安装包暂未签名：Windows 出现「已保护你的电脑」时点「更多信息 → 仍要运行」。
+2. 当前候选包未签名。核对发布来源、系统平台和清单中的 SHA-256，手动升级前保留项目与应用数据备份。
 
 ## 第一次打开
 
@@ -31,4 +31,4 @@ bun install
 bun run package:win
 ```
 
-安装包在 `target/release/bundle/`（当前版本 v0.1.0），会带上原生玻璃所需的 `glass-broker.exe`。
+安装包在 `target/release/bundle/`（当前候选版 v0.2.0），会带上原生玻璃所需的 `glass-broker.exe`。

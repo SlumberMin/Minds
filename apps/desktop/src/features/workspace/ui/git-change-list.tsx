@@ -1,5 +1,5 @@
 import type { GitFileChange } from "../../../bridge";
-import { changeLabel } from "./git-panel";
+import { changeLabel } from "../model/git-change-label";
 
 /** The single letter git prints for a change, as the row's badge. */
 export function statusLetter(change: GitFileChange): string {
