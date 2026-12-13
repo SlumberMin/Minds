@@ -309,11 +309,8 @@
 		height: 1px;
 		clip-path: inset(50%);
 	}
-	.workbench-status {
+	.workbench-tools .workbench-status {
 		padding: 4px;
-	}
-	.workbench-model {
-		max-width: 20cqi;
 	}
 	.workbench-folder {
 		max-width: 18cqi;
@@ -326,14 +323,21 @@
 	}
 }
 @container toolbar (max-width: 720px) {
-	.workbench-page,
-	.workbench-approval > button > span {
+	.workbench-page {
 		display: none;
 	}
-	.workbench-model {
+	.workbench-toolbar[data-busy] .workbench-model {
 		max-width: 16cqi;
 	}
 	.workbench-toolbar[data-busy] .workbench-folder > button > span {
 		display: none;
+	}
+}
+@container toolbar (max-width: 610px) {
+	.workbench-approval > button > span {
+		display: none;
+	}
+	.workbench-model {
+		max-width: 20cqi;
 	}
 }

@@ -38,11 +38,13 @@ export function NavRail({
 			style={expanded ? { width } : undefined}
 		>
 			<div className="workbench-brand">
-				<img src={mindsIcon} width="30" height="30" alt={expanded ? "" : "Minds"} />
+				{(expanded || !ready) && (
+					<img src={mindsIcon} width="30" height="30" alt={expanded ? "" : "Minds"} />
+				)}
 				{expanded && <span>Minds</span>}
 				{ready && (
-					<span className="ml-auto">
-						<AgentDock size={expanded ? 30 : 24} />
+					<span className={expanded ? "ml-auto" : undefined}>
+						<AgentDock />
 					</span>
 				)}
 			</div>
