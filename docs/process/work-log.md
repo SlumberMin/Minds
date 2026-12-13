@@ -3303,3 +3303,9 @@ broker 的分发**留到第六阶段**：`externalBin` 要求构建期就有 Win
 - 加入[跨平台 Agent 安装](../../scripts/install/README.md)、首次启动和校验说明。Windows 12 项、Linux 19 项离线测试通过。用本地 NSIS 产物和模拟清单复核只校验入口。发布流水线对生成的稳定版资产增加同平台只校验步骤。
 - 处理非 Windows 编译中的桌面工具注册和原生窗口材质差异。评测冒烟测试在 Unix 使用临时目录实际路径，区分预期的样例失败和环境错误。未改变真实模型评判标准。
 - 本地 `bun run check:all` 通过。前端 511 项，Bun 门禁 22 项，Node 导入器 2 项，Rust 782 项通过、13 项默认忽略。Windows `bun run package:win` 通过。安装包暂未签名。
+
+## 2026-12-13 · 0.2.0 正式发布
+
+- 标签 [v0.2.0](https://github.com/SlumberMin/Minds/releases/tag/v0.2.0) 固定到 `35fbdfd7971bdeafcff7fa4e5d2298a42708a3a7`。[CI](https://github.com/SlumberMin/Minds/actions/runs/49080184526) 与[发布构建](https://github.com/SlumberMin/Minds/actions/runs/49080189446) 三平台均通过。下载草稿的五个安装包和三份清单，按提交和各平台 SHA-256 复核后公开为最新稳定版。保留 0.1.3 草稿。
+- 公开后用 Windows PowerShell 5.1 实测安装脚本只校验 NSIS。WSL 到 GitHub 的 TLS 连接超时，改用 Git Bash 在只校验模式下分别下载并核对 Apple 芯片 DMG 和 Linux x64 AppImage。没有安装到本机或替用户授权。
+- 在主分支扩展首页，补充会话分支、模型与助手、工作区、审批与恢复、任务证据、代码地图、记忆、工具、追踪、桌面细节和工程设计。加入同口径的 token 对照图。发行标签保持原提交。
