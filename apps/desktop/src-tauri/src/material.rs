@@ -13,15 +13,13 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Applied {
     /// Windows 11 Mica: the desktop wallpaper tints the window backdrop.
+    #[cfg(any(test, target_os = "windows"))]
     Mica,
     /// Windows 10/11 Acrylic: a blurred backdrop that works with other windows.
+    #[cfg(any(test, target_os = "windows"))]
     Acrylic,
     /// macOS vibrancy.
-    ///
-    /// Not constructed on Windows, where the value still has to exist for the
-    /// enum to describe every platform — the same reason `Applied::None` exists
-    /// everywhere.
-    #[allow(dead_code)]
+    #[cfg(any(test, target_os = "macos"))]
     Vibrancy,
     /// No window material; the CSS glass is all that renders.
     None,
@@ -30,8 +28,11 @@ pub enum Applied {
 impl Applied {
     pub fn as_str(self) -> &'static str {
         match self {
+            #[cfg(any(test, target_os = "windows"))]
             Self::Mica => "mica",
+            #[cfg(any(test, target_os = "windows"))]
             Self::Acrylic => "acrylic",
+            #[cfg(any(test, target_os = "macos"))]
             Self::Vibrancy => "vibrancy",
             Self::None => "none (css glass only)",
         }

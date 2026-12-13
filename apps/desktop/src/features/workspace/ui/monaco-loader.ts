@@ -18,15 +18,6 @@ import "monaco-editor/basic-languages/monaco.contribution.js";
 import "monaco-editor/language/json/monaco.contribution.js";
 import "monaco-editor/language/typescript/monaco.contribution.js";
 
-/**
- * Worker entry points, resolved through `new URL(..., import.meta.url)` so the
- * bundler emits them as separate chunks. `?worker` imports are not used: the
- * Rolldown-based pipeline does not resolve the subpath with a query suffix.
- */
-function workerUrl(path: string): URL {
-	return new URL(path, import.meta.url);
-}
-
 let configured = false;
 
 export function configureMonaco(): void {
@@ -37,18 +28,23 @@ export function configureMonaco(): void {
 	// fetched, and the API and the assets are guaranteed to be the same version.
 	loader.config({ monaco });
 
-	// TypeScript and JSON get real workers, so diagnostics and schema support
-	// work. Other languages fall back to the plain editor worker.
-	const workers: Record<string, URL> = {
-		typescript: workerUrl("./workers/ts.worker.ts"),
-		javascript: workerUrl("./workers/ts.worker.ts"),
-		json: workerUrl("./workers/json.worker.ts"),
-	};
-
+	// Vite recognises only static worker URLs at the constructor. A URL built
+	// by a helper would leave paths to .ts sources in the packaged app.
 	self.MonacoEnvironment = {
 		getWorker(_workerId: string, label: string): Worker {
-			const url = workers[label] ?? workerUrl("./workers/editor.worker.ts");
-			return new Worker(url, { type: "module" });
+			switch (label) {
+				case "typescript":
+				case "javascript":
+					return new Worker(new URL("./workers/ts.worker.ts", import.meta.url), { type: "module" });
+				case "json":
+					return new Worker(new URL("./workers/json.worker.ts", import.meta.url), {
+						type: "module",
+					});
+				default:
+					return new Worker(new URL("./workers/editor.worker.ts", import.meta.url), {
+						type: "module",
+					});
+			}
 		},
 	};
 }

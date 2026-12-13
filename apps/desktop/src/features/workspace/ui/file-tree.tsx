@@ -108,14 +108,6 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }
 							}`}
 							style={{
 								paddingLeft: `${8 + depth * 12}px`,
-								backgroundImage:
-									depth > 0
-										? "linear-gradient(to right, var(--sidebar-border) 1px, transparent 1px)"
-										: undefined,
-								backgroundSize: "12px 100%",
-								backgroundPosition: "14px 0",
-								backgroundRepeat: "repeat-x",
-								backgroundClip: "content-box",
 							}}
 							onClick={() => {
 								if (isDirectory) void toggle(workspaceId, entry.path);
@@ -136,6 +128,18 @@ export function FileTree({ workspaceId, onOpenFile, selectedPath, changeLabels }
 								])
 							}
 						>
+							{depth > 0 && (
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-[14px]"
+									style={{
+										width: `${depth * 12}px`,
+										backgroundImage:
+											"linear-gradient(to right, var(--sidebar-border) 1px, transparent 1px)",
+										backgroundSize: "12px 100%",
+									}}
+								/>
+							)}
 							{isDirectory ? (
 								isExpanded ? (
 									<ChevronDown size={12} strokeWidth={2} className="shrink-0" />

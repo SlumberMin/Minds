@@ -43,8 +43,8 @@ export function saveLabel(state: SaveState): string | null {
 }
 
 /** A save that the shell accepted. */
-export function saved(state: SaveState): SaveState {
-	return { draft: state.draft, saved: state.draft, phase: "saved", error: null };
+export function saved(state: SaveState, written = state.draft): SaveState {
+	return { ...state, saved: written, phase: "saved", error: null };
 }
 
 /** A save the shell rejected: the draft stays, the baseline does not move. */

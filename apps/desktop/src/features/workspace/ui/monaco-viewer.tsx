@@ -39,16 +39,10 @@ interface CheckpointDto {
 type State =
 	| { phase: "empty" }
 	| { phase: "loading" }
-	| { phase: "ready"; text: string }
+	| { phase: "ready" }
 	| { phase: "error"; message: string };
 
-/**
- * Read-only Monaco view of a workspace file.
- *
- * Read-only for now: writing needs a save path that respects the workspace
- * boundary and a dirty-state story, which is its own task. Showing syntax and
- * correct colours is the part that belongs with 3.3.
- */
+/** One file per mounted viewer. Keep the editable draft separate from the last write. */
 export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 	const [state, setState] = useState<State>({ phase: "empty" });
 	const [save, setSave] = useState<SaveState>(initialSaveState);
@@ -58,19 +52,23 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 
 	/** Push the editor contents into the model. */
 	const setDraft = (draft: string): void => {
-		setSave((current) => ({ ...current, draft, phase: "idle", error: null }));
+		setSave((current) => ({
+			...current,
+			draft,
+			phase: current.phase === "saving" ? "saving" : "idle",
+			error: null,
+		}));
 	};
 
 	const saveNow = async (): Promise<void> => {
-		if (!path) return;
+		if (!path || !canSave(save)) return;
 		const draft = save.draft;
 		setSave((current) => ({ ...current, phase: "saving", error: null }));
 		try {
 			await writeWorkspaceFile(workspaceId, path, draft);
 			// The baseline moves only once the disk accepted the write, so the dot
 			// cannot clear on a save that failed.
-			setSave((current) => saved({ ...current, draft }));
-			setState({ phase: "ready", text: draft });
+			setSave((current) => saved(current, draft));
 		} catch (error) {
 			setSave((current) => failed(current, error instanceof Error ? error.message : String(error)));
 		}
@@ -96,7 +94,7 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 		try {
 			await restoreCheckpoint(workspaceId, path, checkpointId);
 			const text = await readWorkspaceFile(workspaceId, path);
-			setState({ phase: "ready", text });
+			setState({ phase: "ready" });
 			setSave({ draft: text, saved: text, phase: "idle", error: null });
 			setHistory(await listCheckpoints(workspaceId, path));
 		} catch (error) {
@@ -116,7 +114,7 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 			try {
 				const text = await readWorkspaceFile(workspaceId, path);
 				if (!cancelled) {
-					setState({ phase: "ready", text });
+					setState({ phase: "ready" });
 					setSave({ draft: text, saved: text, phase: "idle", error: null });
 				}
 			} catch (error) {
@@ -259,8 +257,7 @@ export function MonacoViewer({ workspaceId, path }: MonacoViewerProps) {
 			)}
 			<div className="min-h-0 flex-1">
 				<Editor
-					key={`${workspaceId}:${path}`}
-					value={save.draft || state.text}
+					value={save.draft}
 					language={path ? languageFor(path) : "plaintext"}
 					theme={dark ? "minds-dark" : "minds-light"}
 					loading={<span className="text-2xs text-muted-foreground">正在加载编辑器…</span>}

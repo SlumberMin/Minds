@@ -79,7 +79,7 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 
 			{/* The editor and the terminal stay mounted once opened: switching tabs
 			    must not drop an unsaved buffer or kill the shell (handoff §25.1). */}
-			<div className={kind === "file" ? "min-h-0 flex-1" : "hidden"}>
+			<div className={kind === "file" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
 				{path === null ? (
 					<PaneEmpty title="未打开文件" hint="在左侧文件树或 Git 面板中选择一个文件。" />
 				) : (
@@ -90,7 +90,11 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 							</p>
 						}
 					>
-						<MonacoViewer workspaceId={workspaceId} path={path} />
+						<MonacoViewer
+							key={JSON.stringify([workspaceId, path])}
+							workspaceId={workspaceId}
+							path={path}
+						/>
 					</Suspense>
 				)}
 			</div>
@@ -99,21 +103,17 @@ export function ArtifactPane({ workspaceId, path, kind, onKindChange }: Artifact
 					<TerminalPane workspaceId={workspaceId} />
 				</div>
 			)}
-			<div className={kind === "file" ? "hidden" : "min-h-0 flex-1"}>
-				{kind === "terminal" ? (
-					isTauriHost ? null : (
-						<p className="m-auto px-4 py-6 text-center text-2xs text-muted-foreground">
-							浏览器预览没有终端。
-						</p>
-					)
-				) : kind === "diff" ? (
-					path === null ? (
-						<PaneEmpty title="没有可对比的文件" hint="先在左侧选择一个文件。" />
-					) : (
-						<DiffView workspaceId={workspaceId} path={path} />
-					)
-				) : null}
-			</div>
+			{kind === "terminal" && !isTauriHost && (
+				<p className="m-auto px-4 py-6 text-center text-2xs text-muted-foreground">
+					浏览器预览没有终端。
+				</p>
+			)}
+			{kind === "diff" &&
+				(path === null ? (
+					<PaneEmpty title="没有可对比的文件" hint="先选择一个文件。" />
+				) : (
+					<DiffView workspaceId={workspaceId} path={path} />
+				))}
 		</section>
 	);
 }

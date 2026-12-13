@@ -35,6 +35,14 @@ describe("save model", () => {
 		expect(saveLabel(result)).toBe("已保存");
 	});
 
+	it("keeps a newer draft even if it is empty when the previous write completes", () => {
+		const result = saved({ ...loaded, draft: "", phase: "saving" }, "b");
+		expect(result.draft).toBe("");
+		expect(result.saved).toBe("b");
+		expect(saveLabel(result)).toBeNull();
+		expect(canSave(result)).toBe(true);
+	});
+
 	// The bug this guards: a failed save must not look like a success.
 	it("a failed save keeps the draft and the dirty flag", () => {
 		const result = failed({ ...loaded, draft: "b" }, "disk full");
