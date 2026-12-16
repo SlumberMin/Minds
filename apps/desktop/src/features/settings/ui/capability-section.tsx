@@ -21,11 +21,12 @@ const LABEL: Record<CapabilityEntry["state"], string> = {
 };
 
 const NOTE: Record<string, string> = {
-	"ego-lite": "安装会打开官方下载页。请在本机完成安装后再验证。",
+	"ego-lite":
+		"安装会下载并运行官方安装脚本：可能弹出系统授权提示（请点「是」），并打开应用引导；完成后点「验证」。",
 	anysearch: "安装会添加搜索服务。验证会向 AnySearch 发送一次示例搜索，匿名搜索有次数限制。",
 	context7: "安装时请在浏览器中授权。验证会向 Context7 发送一次 React 文档查询。",
-	"context-mode": "安装会打开说明页。请按说明安装，在「工具扩展」添加 context-mode 服务后再验证。",
-	hindsight: "安装会打开说明页。请启动本地服务，在「工具扩展」添加 hindsight 服务后再验证。",
+	"context-mode": "安装即写入「工具扩展」配置（npx context-mode），随后点「验证」确认服务可用。",
+	hindsight: "安装会打开官方说明页。本地服务需要配置 LLM API Key 才能启动，服务运行后再验证。",
 };
 
 const PURPOSE: Record<string, string> = {

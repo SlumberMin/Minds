@@ -67,11 +67,19 @@ pub async fn capability_install(
     }
     let token = match id.as_str() {
         "context7" => Some(oauth::authorize(request).await?),
-        "anysearch" => None,
+        // context-mode writes its stdio MCP config in servers::install; no
+        // browser round-trip (its handshake was verified locally).
+        "anysearch" | "context-mode" => None,
+        // ego-lite downloads the pinned official bundle and runs its
+        // install script (which itself may raise a UAC prompt).
+        "ego-lite" => {
+            tauri::async_runtime::spawn_blocking(local::install_ego_lite)
+                .await
+                .map_err(|e| format!("安装任务失败：{e}"))??;
+            None
+        }
         other => {
             let url = match other {
-                "ego-lite" => "https://ego.app/download",
-                "context-mode" => "https://www.npmjs.com/package/context-mode",
                 "hindsight" => "https://docs.hindsight.ai/installation",
                 _ => return Err(format!("{other} 的安装流程尚未实现")),
             };

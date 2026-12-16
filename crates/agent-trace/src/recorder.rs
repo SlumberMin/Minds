@@ -94,6 +94,30 @@ impl TraceRecorder {
         }
     }
 
+    /// Finish the agent span, attaching the turn's failure evidence.
+    /// `message` is sanitized here before storage, like tool evidence.
+    pub fn finish_agent_span_with_error(
+        &mut self,
+        span_id: &str,
+        kind: &str,
+        message: &str,
+        code: Option<&str>,
+    ) {
+        if let Some(builder) = self.active_spans.remove(span_id) {
+            let error = SpanError::from_evidence(
+                kind,
+                sanitize_text(message),
+                &ErrorEvidence {
+                    message: Some(message),
+                    code,
+                    exit_code: None,
+                    recoverable: None,
+                },
+            );
+            self.spans.push(builder.finish_with_error(error));
+        }
+    }
+
     /// Record the start of a model generation span.
     pub fn begin_generation_span(
         &mut self,
@@ -235,7 +259,7 @@ impl TraceRecorder {
                         recoverable: None,
                     },
                 );
-                builder.finish_with_error(error)
+                builder.finish_with_error_and_output(error, span_output)
             } else {
                 builder.finish(status, span_output)
             };
@@ -310,6 +334,28 @@ mod tests {
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].name, "turn-1");
         assert!(matches!(spans[0].kind, SpanKind::Agent));
+    }
+
+    #[test]
+    fn agent_span_finish_with_error_keeps_sanitized_reason() {
+        let mut recorder = TraceRecorder::new();
+        recorder.begin_trace(Some("s".into()), None);
+        let agent = recorder.begin_agent_span("turn-1").unwrap();
+        recorder.finish_agent_span_with_error(
+            &agent,
+            "provider-error",
+            "403 region unavailable token=secret-value",
+            Some("omp.prompt-error"),
+        );
+
+        let (_trace, spans) = recorder.take_completed().unwrap();
+        assert_eq!(spans.len(), 1);
+        let span = &spans[0];
+        assert_eq!(span.status, SpanStatus::Error);
+        let error = span.error.as_ref().expect("error attached");
+        assert!(error.message.contains("403"), "{}", error.message);
+        assert!(!error.message.contains("secret-value"), "{}", error.message);
+        assert_eq!(span.error_category, Some(error.category));
     }
 
     #[test]

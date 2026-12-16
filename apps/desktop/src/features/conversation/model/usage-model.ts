@@ -51,6 +51,21 @@ export function compositionOf(usage: UsageTotals): UsageSegment[] {
 	});
 }
 
+/**
+ * Prompt-side cache hit rate: cacheRead / (input + cacheRead + cacheWrite).
+ * Output stays out of the denominator — it is not prompt. Returns null
+ * when nothing was reported, so callers say “未知” instead of a false 0%.
+ * Providers that never emit cacheWrite report 0 for it, which inflates
+ * the rate; the UI labels that rather than hiding it.
+ */
+export function cacheRateOf(usage: UsageTotals): number | null {
+	const input = number(usage.inputTokens);
+	const cacheRead = number(usage.cacheReadTokens);
+	const cacheWrite = number(usage.cacheWriteTokens);
+	const denominator = input + cacheRead + cacheWrite;
+	return denominator > 0 ? cacheRead / denominator : null;
+}
+
 /** Per-turn totals in arrival order, for the sparkline. */
 export function trendOf(usage: UsageTotals): UsageTrendPoint[] {
 	return usage.history.map((turn, index) => ({

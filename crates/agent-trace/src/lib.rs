@@ -362,6 +362,34 @@ impl SpanBuilder {
             recovery_action: Some(recovery_action),
         }
     }
+
+    /// Finish with an error, keeping the output so a failed span can still
+    /// be replayed (its caller sanitized the message stored in `error`).
+    pub fn finish_with_error_and_output(
+        self,
+        mut error: SpanError,
+        output: Option<SpanContent>,
+    ) -> Span {
+        error.recovery_action = RecoveryAction::None;
+        let error_category = error.category;
+        let finished_at = now_micros();
+        Span {
+            id: self.id,
+            trace_id: self.trace_id,
+            parent_id: self.parent_id,
+            kind: self.kind,
+            name: self.name,
+            status: SpanStatus::Error,
+            started_at: self.started_at,
+            finished_at: Some(finished_at),
+            input: self.input,
+            output,
+            events: self.events,
+            error: Some(error),
+            error_category: Some(error_category),
+            recovery_action: Some(RecoveryAction::None),
+        }
+    }
 }
 
 /// Microsecond wall-clock timestamp.

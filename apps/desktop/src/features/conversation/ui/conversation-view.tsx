@@ -190,6 +190,8 @@ export function ConversationView({
 	const stopReason = useConversationStore((state) => state.stopReason);
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const retry = useConversationStore((state) => state.retry);
+	const send = useConversationStore((state) => state.send);
+	const lastTurnStatus = useConversationStore((state) => state.lastTurnStatus);
 	const transcript = useTimelineWindow(visible, toolCalls, turns, sessionId);
 
 	const failed = phase === "failed";
@@ -215,13 +217,34 @@ export function ConversationView({
 		</div>
 	);
 
-	const feedback = (failed || notices.length > 0) && (
+	const lastUserMessage = [...visible]
+		.reverse()
+		.find((message) => message.role === "user" && message.text.trim());
+	const canResend =
+		!readOnly &&
+		!failed &&
+		lastTurnStatus === "failed" &&
+		(phase === "settled" || phase === "ready") &&
+		lastUserMessage !== undefined;
+	const feedback = (failed || notices.length > 0 || canResend) && (
 		<div
 			key={`feedback:${sessionId}`}
 			className="max-h-32 shrink-0 space-y-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
 		>
 			{failureNotice}
 			<Notices notices={notices} />
+			{canResend && lastUserMessage && (
+				<div className="flex items-center gap-2 px-1 py-0.5">
+					<span className="text-2xs text-muted-foreground">上一轮失败，可重新发送。</span>
+					<button
+						type="button"
+						className="workbench-retry"
+						onClick={() => void send(lastUserMessage.text)}
+					>
+						重新发送上一条消息
+					</button>
+				</div>
+			)}
 		</div>
 	);
 

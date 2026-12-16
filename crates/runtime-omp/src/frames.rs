@@ -28,7 +28,9 @@ pub fn translate_frame(
             }
             RpcNotification::PromptResult(result) => {
                 let status = translate::map_prompt_status(result.status);
-                translator.turn_yielded(status).events
+                let mut events = translator.prompt_error_events(&result).events;
+                events.extend(translator.turn_yielded(status).events);
+                events
             }
             RpcNotification::SessionSettled(_) => translator.session_settled().events,
             RpcNotification::ExtensionUiRequest(request) => {
@@ -308,6 +310,7 @@ fn translate_agent_event(
                         .as_ref()
                         .and_then(|message| message.error_message.clone())
                         .unwrap_or_else(|| "模型服务返回错误".into());
+                    translator.note_error_notice(&detail);
                     translator
                         .notice(
                             minds_runtime::domain::NoticeLevel::Error,

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use minds_capability::{Check, Kind, Registry, Status, catalog};
 use minds_runtime_omp::mcp::{self, McpServer, McpSnapshot};
+use serde_json::{Map, json};
 
 use super::remote::Provider;
 
@@ -76,10 +77,18 @@ pub(super) fn install(reg: &mut Registry, id: &str, path: &Path) -> Result<(), S
         .get(id)
         .is_some_and(|entry| entry.status == Status::Disabled);
     if matching(&snapshot, id)?.is_none() {
-        let Some(provider) = Provider::for_id(id) else {
-            return Ok(());
+        let mut config = match Provider::for_id(id) {
+            Some(provider) => provider.config(),
+            // Verified locally: `npx -y context-mode` answers the MCP
+            // initialize handshake over stdio. Written only when no
+            // same-named service exists (the matching check above), so a
+            // user's own context-mode entry is never overwritten.
+            None if id == "context-mode" => Map::from_iter([
+                ("command".into(), json!("npx")),
+                ("args".into(), json!(["-y", "context-mode"])),
+            ]),
+            None => return Ok(()),
         };
-        let mut config = provider.config();
         if disabled {
             config.insert("enabled".into(), false.into());
         }

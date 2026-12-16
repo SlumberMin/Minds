@@ -137,7 +137,9 @@ function TurnHeader({ turn, number }: { turn: NonNullable<TimelineTurn["turn"]>;
 			)}
 			{duration !== null && <span title="本机记录的耗时">{formatDuration(duration)}</span>}
 			{turn.usage && (
-				<span title={`输入 ${turn.usage.inputTokens} / 输出 ${turn.usage.outputTokens}`}>
+				<span
+					title={`输入 ${turn.usage.inputTokens} / 输出 ${turn.usage.outputTokens} / 缓存读取 ${turn.usage.cacheReadTokens}`}
+				>
 					用量 {formatTokens(turn.usage.totalTokens)}
 				</span>
 			)}

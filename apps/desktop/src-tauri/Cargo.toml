@@ -40,6 +40,8 @@ minds-memory = { path = "../../../crates/memory" }
 minds-capability = { path = "../../../crates/capability" }
 minds-credential = { path = "../../../crates/credential" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "blocking"] }
+sha2 = "0.10"
+zip = "2"
 uuid = { version = "1", features = ["v4"] }
 minds-context-compiler = { path = "../../../crates/context-compiler" }
 minds-intelligence-policy = { path = "../../../crates/intelligence-policy" }

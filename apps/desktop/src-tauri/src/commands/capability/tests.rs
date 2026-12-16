@@ -141,6 +141,31 @@ fn conflicting_config_is_not_replaced_and_credential_stays_a_reference() {
 }
 
 #[test]
+fn context_mode_install_writes_stdio_config_once() {
+    let temp = Temp::new();
+    let path = &temp.0;
+    let mut reg = installed(catalog::context_mode());
+    servers::install(&mut reg, "context-mode", path).expect("install");
+    let snapshot = mcp::snapshot_at(path).expect("snapshot");
+    let server = snapshot
+        .servers
+        .iter()
+        .find(|server| server.name == "context-mode")
+        .expect("context-mode server");
+    assert_eq!(server.transport, "stdio");
+    assert_eq!(server.target, "npx");
+    assert!(server.enabled);
+    // A user's own same-named entry is never overwritten by a reinstall.
+    let custom = json!({"mcpServers":{"context-mode":{"command":"mine","args":[],"future":1}}});
+    std::fs::write(path, custom.to_string()).expect("write");
+    servers::install(&mut reg, "context-mode", path).expect("reinstall");
+    assert_eq!(
+        std::fs::read_to_string(path).expect("read"),
+        custom.to_string()
+    );
+}
+
+#[test]
 fn legacy_context7_can_be_disabled_but_cannot_be_certified_or_overwritten() {
     let temp = Temp::new();
     let path = &temp.0;

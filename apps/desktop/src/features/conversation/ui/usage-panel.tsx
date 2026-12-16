@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { SessionStatsDto } from "../../../bridge";
-import { compositionOf, trendOf, type UsageKind } from "../model/usage-model";
+import { cacheRateOf, compositionOf, trendOf, type UsageKind } from "../model/usage-model";
 import type { UsageTotals } from "../model/usage-state";
 
 interface UsagePanelProps {
@@ -57,6 +57,10 @@ const TREND_LIMIT = 24;
 /** Above this share of the window, the next turn is likely to lose context. */
 const CONTEXT_PRESSURE = 80;
 
+/** Long sessions resend the cached prefix every turn; warn on turn count
+ * too, since the window share alone stays low while the cache does the work. */
+const LONG_SESSION_TURNS = 100;
+
 /**
  * Token and cost totals for the session.
  *
@@ -84,6 +88,7 @@ export function UsagePanel({
 	}
 
 	const segments = compositionOf(usage);
+	const cacheRate = cacheRateOf(usage);
 	const points = trendOf(usage);
 	const context = stats?.context ?? null;
 	const contextPercent = context ? Math.min(100, Math.max(0, context.percent)) : 0;
@@ -104,6 +109,15 @@ export function UsagePanel({
 					// The contract carries no currency code, so the amount is shown as
 					// reported and never converted.
 					title="AI 引擎上报的成本，通常以美元计价"
+				/>
+				<Anchor
+					label="缓存命中率"
+					value={cacheRate === null ? "未知" : `${Math.round(cacheRate * 100)}%`}
+					title={
+						cacheRate === null
+							? "尚无提示侧用量数据：缓存读取 /（输入 + 缓存读取 + 缓存写入）"
+							: `缓存读取 ${formatTokens(usage.cacheReadTokens)} /（输入 ${formatTokens(usage.inputTokens)} + 缓存读取 + 缓存写入 ${formatTokens(usage.cacheWriteTokens)}）；缓存写入未上报时按 0 计算，命中率可能高估`
+					}
 				/>
 				{context && (
 					<Anchor
@@ -130,6 +144,11 @@ export function UsagePanel({
 			{context && context.percent >= CONTEXT_PRESSURE && (
 				<p className="mt-1.5 text-2xs text-foreground">
 					上下文接近上限，建议开新对话或压缩上下文。
+				</p>
+			)}
+			{usage.turns >= LONG_SESSION_TURNS && (
+				<p className="mt-1.5 text-2xs text-muted-foreground">
+					已累积 {usage.turns} 轮：每轮都会重发缓存上下文，阶段任务告一段落后可考虑新开对话。
 				</p>
 			)}
 

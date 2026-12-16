@@ -77,6 +77,7 @@ struct Session {
     turn_id: Option<String>,
     closed: HashSet<String>,
     stopped: bool,
+    last_error: Option<(String, Option<String>)>,
 }
 
 impl TraceObserver {
@@ -90,6 +91,7 @@ impl TraceObserver {
                 turn_id: None,
                 closed: HashSet::new(),
                 stopped: false,
+                last_error: None,
             })),
         }
     }
@@ -110,6 +112,7 @@ impl TraceObserver {
                 if session.agent.is_some() {
                     session.finish(TraceStatus::Cancelled, None);
                 }
+                session.last_error = None;
                 session.begin(Some(turn_id));
             }
             RuntimeEvent::ToolCall { event } if !session.stopped => session.tool(event),
@@ -135,6 +138,11 @@ impl TraceObserver {
                     TurnStatus::Aborted => TraceStatus::Cancelled,
                 };
                 session.finish(status, usage.as_ref());
+            }
+            RuntimeEvent::Notice { notice } if !session.stopped => {
+                if notice.level == minds_runtime::domain::NoticeLevel::Error {
+                    session.last_error = Some((notice.message.clone(), notice.code.clone()));
+                }
             }
             RuntimeEvent::Stopped { reason } => {
                 let status = match reason {
@@ -217,7 +225,18 @@ impl Session {
             TraceStatus::Failed => SpanStatus::Error,
             _ => SpanStatus::Unset,
         };
-        self.recorder.finish_agent_span(&agent, span_status);
+        let last_error = self.last_error.take();
+        match (status, &last_error) {
+            (TraceStatus::Failed, Some((message, code))) => {
+                let kind = match code.as_deref() {
+                    Some("omp.prompt-error") | Some("omp.assistant-error") => "provider-error",
+                    _ => "turn-error",
+                };
+                self.recorder
+                    .finish_agent_span_with_error(&agent, kind, message, code.as_deref());
+            }
+            _ => self.recorder.finish_agent_span(&agent, span_status),
+        }
         self.recorder.finish_trace(status);
         if let Some((mut trace, spans)) = self.recorder.take_completed() {
             if let Some(id) = self.turn_id.take() {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compositionOf, trendOf } from "./usage-model";
+import { cacheRateOf, compositionOf, trendOf } from "./usage-model";
 import type { UsageTotals } from "./usage-state";
 
 const totals = (overrides: Partial<UsageTotals> = {}): UsageTotals => ({
@@ -88,5 +88,27 @@ describe("trendOf", () => {
 
 	it("is empty when no turn has finished", () => {
 		expect(trendOf(totals())).toEqual([]);
+	});
+});
+
+describe("cacheRateOf", () => {
+	it("is the prompt-side share, output excluded", () => {
+		const usage = totals({
+			inputTokens: 100,
+			outputTokens: 9999,
+			cacheReadTokens: 300,
+			cacheWriteTokens: 40,
+		});
+		expect(cacheRateOf(usage)).toBeCloseTo(300 / 440);
+	});
+
+	it("is null when nothing was reported", () => {
+		expect(cacheRateOf(totals())).toBeNull();
+	});
+
+	it("ignores negative and non-finite values from a bad report", () => {
+		expect(
+			cacheRateOf(totals({ inputTokens: Number.NaN, cacheReadTokens: 10, cacheWriteTokens: -1 })),
+		).toBe(1);
 	});
 });

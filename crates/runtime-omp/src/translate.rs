@@ -67,6 +67,9 @@ pub struct Translator {
     awaiting_approval: Vec<PendingToolCall>,
     /// Announcement counter giving every pending call its stable order.
     next_seq: u64,
+    /// Error text already shown for the running turn (the assistant error
+    /// frame and the terminal prompt result can describe the same failure).
+    last_error_notice: Option<String>,
 }
 
 impl Translator {
@@ -269,6 +272,26 @@ impl Translator {
         // bind the next approval as an Exact match.
         self.pending.retain(|call| call.call_id != call_id);
         let (output, exit_code) = summarise_tool_result(result);
+        // Carry the tool's own first meaningful line into the failure so
+        // the transcript and trace can tell failures apart; the recorder
+        // sanitizes it before storage.
+        let error = if is_error {
+            let detail = output.as_deref().and_then(|text| {
+                text.lines()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .map(|line| line.chars().take(200).collect::<String>())
+            });
+            Some(match detail {
+                Some(text) => text,
+                None => match exit_code {
+                    Some(code) => format!("工具执行失败（退出码 {code}）"),
+                    None => "工具执行失败".to_string(),
+                },
+            })
+        } else {
+            None
+        };
         Translated {
             events: vec![RuntimeEvent::ToolCall {
                 event: ToolCallEvent {
@@ -278,14 +301,45 @@ impl Translator {
                     input: None,
                     output,
                     exit_code,
-                    error: is_error.then(|| "工具执行失败".to_string()),
+                    error,
                 },
             }],
         }
     }
 
+    /// Remember an error already shown this turn (dedupe input for
+    /// `prompt_error_events`).
+    pub fn note_error_notice(&mut self, message: &str) {
+        self.last_error_notice = Some(message.to_string());
+    }
+
+    /// The terminal prompt failure as a UI notice, once per turn. The
+    /// assistant error frame may already have reported the same text, so
+    /// repeat deliveries of the same message are suppressed.
+    pub fn prompt_error_events(&mut self, result: &omp_rpc::PromptResultEvent) -> Translated {
+        let Some(error) = &result.error else {
+            return Translated { events: Vec::new() };
+        };
+        if self.last_error_notice.as_deref() == Some(error.message.as_str()) {
+            return Translated { events: Vec::new() };
+        }
+        self.last_error_notice = Some(error.message.clone());
+        let mut detail = error.message.trim().to_owned();
+        if detail.is_empty() {
+            detail = "模型服务返回错误".to_string();
+        }
+        if let Some(status) = error.http_status {
+            detail.push_str(&format!("（HTTP {status}）"));
+        }
+        if error.retryable {
+            detail.push_str("，可稍后重试");
+        }
+        self.notice(NoticeLevel::Error, &detail, Some("omp.prompt-error".into()))
+    }
+
     /// The runtime yielded a turn. The status is mapped, never guessed.
     pub fn turn_yielded(&mut self, status: TurnStatus) -> Translated {
+        self.last_error_notice = None;
         let usage = self.last_usage.take();
         // Mint an id WITHOUT storing it: begin_turn would leave self.turn set
         // and a second yield would reuse the same phantom turn.
