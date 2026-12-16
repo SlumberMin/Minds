@@ -17,6 +17,7 @@
 
 use std::path::{Path, PathBuf};
 
+use minds_runtime::domain::{RuntimeQuery, RuntimeQueryResult, ThinkingLevel};
 use tauri::{Manager, State};
 
 use minds_runtime_omp::config_file;
@@ -344,36 +345,38 @@ pub fn switch_model(
     };
     sessions
         .submit(&session_id, command)
-        .map_err(|error| SettingsRpcError {
-            code: "session".into(),
-            message: error.to_string(),
-        })?;
+        .map_err(session_error)?;
     if let Some((policy, _)) = policy {
         policy.requested_model(provider, model_id);
     }
     Ok(())
 }
 
-/// Change how hard the model thinks for the open session.
-///
-/// The runtime clamps the level to what the active model accepts, so an
-/// unsupported one is corrected there rather than rejected here.
+fn session_error(error: impl std::fmt::Display) -> SettingsRpcError {
+    SettingsRpcError {
+        code: "session".into(),
+        message: error.to_string(),
+    }
+}
+
+/// Return the configured selector, including any adjustment by the active model.
 #[tauri::command]
-pub fn set_thinking_level(
+pub async fn set_thinking_level(
     app: tauri::AppHandle,
     session_id: String,
-    level: minds_runtime::domain::ThinkingLevel,
-) -> Result<(), SettingsRpcError> {
-    let sessions = app.state::<crate::session::SessionManager>();
-    sessions
-        .submit(
-            &session_id,
-            minds_runtime::domain::HostCommand::SetThinkingLevel { level },
-        )
-        .map_err(|error| SettingsRpcError {
-            code: "session".into(),
-            message: error.to_string(),
-        })
+    level: ThinkingLevel,
+) -> Result<ThinkingLevel, SettingsRpcError> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        app.state::<crate::session::SessionManager>()
+            .query(&session_id, RuntimeQuery::SetThinkingLevel(level))
+    })
+    .await
+    .map_err(session_error)?
+    .map_err(session_error)?;
+    match result {
+        RuntimeQueryResult::ThinkingLevel(actual) => Ok(actual),
+        _ => Err(session_error("引擎未返回思考深度")),
+    }
 }
 
 /// Begin an OAuth login.
@@ -393,8 +396,5 @@ pub fn begin_login(
             &session_id,
             minds_runtime::domain::HostCommand::Login { provider_id },
         )
-        .map_err(|error| SettingsRpcError {
-            code: "session".into(),
-            message: error.to_string(),
-        })
+        .map_err(session_error)
 }

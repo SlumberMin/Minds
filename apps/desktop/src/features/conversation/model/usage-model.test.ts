@@ -92,6 +92,10 @@ describe("trendOf", () => {
 });
 
 describe("cacheRateOf", () => {
+	it("distinguishes missing reads from measured zero", () => {
+		expect(cacheRateOf(totals({ inputTokens: 10, cacheReadTokens: null }))).toBeNull();
+		expect(cacheRateOf(totals({ inputTokens: 10, cacheReadTokens: 0 }))).toBe(0);
+	});
 	it("is the prompt-side share, output excluded", () => {
 		const usage = totals({
 			inputTokens: 100,

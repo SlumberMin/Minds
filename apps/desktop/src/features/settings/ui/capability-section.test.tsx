@@ -97,6 +97,17 @@ describe("capability center", () => {
 		expect(container.querySelector('[role="alert"]')).toBeNull();
 	});
 
+	it("accepts a verified install receipt without repeating the live search", async () => {
+		invoke
+			.mockResolvedValueOnce([item("not-installed", "anysearch")])
+			.mockResolvedValueOnce([item("ready", "anysearch")]);
+		await render();
+		await act(async () => button("安装").click());
+		expect(invoke).toHaveBeenCalledTimes(2);
+		expect(invoke).toHaveBeenLastCalledWith("capability_install", { id: "anysearch" });
+		expect(container.textContent).toContain("已验证");
+	});
+
 	it.each(["button", "unmount"])(
 		"cancels an outstanding browser authorization on %s",
 		async (source) => {

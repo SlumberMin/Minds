@@ -149,11 +149,12 @@ describe("switching sessions", () => {
 		await settle();
 		if (outcome === "success") resolve(old);
 		else reject(new Error("obsolete error"));
+		// A background session keeps its connection; switching away no longer closes it.
 		await oldCallbacks.send("old");
 		await oldCallbacks.abort();
 		await oldCallbacks.retry();
 		await settle();
-		expect(close).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0);
+		expect(close).not.toHaveBeenCalled();
 		expect(next.submitted).toEqual([]);
 		expect(store()).toMatchObject({ sessionId: "s2", phase: "ready", error: null, messages: [] });
 	});
@@ -175,7 +176,7 @@ describe("switching sessions", () => {
 		expect(store()).toMatchObject({ sessionId: null, phase: "idle", error: null, messages: [] });
 	});
 
-	it("ignores an old snapshot even when A is selected again before it returns", async () => {
+	it("keeps both watchdogs when A is selected again before its snapshot returns", async () => {
 		const { promise: pending, resolve } = deferred<typeof readySnapshot>();
 		const snapshot = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(null);
 		setRuntimePort(port({ snapshot }));
@@ -184,12 +185,14 @@ describe("switching sessions", () => {
 		await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
 		await store().switchTo(session("s2"), "omp");
 		await store().switchTo(session("s1"), "omp");
+		// The pool kept s1's opening in the background; both watchdogs run independently.
 		resolve(readySnapshot);
 		await settle();
-		expect(store()).toMatchObject({ sessionId: "s1", phase: "opening", cwd: null });
+		expect(store()).toMatchObject({ sessionId: "s1", phase: "ready", cwd: "/repo" });
 		await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
-		expect(store().phase).toBe("failed");
+		expect(store().phase).toBe("ready");
 		expect(snapshot).toHaveBeenCalledTimes(2);
+		expect(snapshot).toHaveBeenCalledWith("s2");
 	});
 
 	it("keeps a replaced session's frames and watchdog out of the new one", async () => {
@@ -216,10 +219,12 @@ describe("switching sessions", () => {
 			events: [{ type: "bound", session: { sessionId: "b", cwd: "/b", title: "B" } }],
 		});
 		await settle();
+		// A is in the background: its frames must not leak into B's on-screen state.
 		first.push({
 			seq: 1,
 			events: [{ type: "bound", session: { sessionId: "a", cwd: "/a", title: "A" } }],
 		});
+		await settle();
 		await vi.advanceTimersByTimeAsync(WATCHDOG_MS);
 
 		const state = useConversationStore.getState();

@@ -41,37 +41,37 @@
 
 ## 固定版本或只校验
 
-省略版本参数会查询 [最新稳定版](https://github.com/SlumberMin/Minds/releases/latest)。版本可写作 `v0.2.1` 或 `0.2.1`。以下命令只校验 0.2.1，**不会安装**。固定版本安装时去掉只校验开关即可。
+省略版本参数会查询 [最新稳定版](https://github.com/SlumberMin/Minds/releases/latest)。版本可写作 `v0.2.2` 或 `0.2.2`。以下命令只校验 0.2.2，**不会安装**。固定版本安装时去掉只校验开关即可。
 
 ```powershell
-powershell.exe -NoProfile -File .\scripts\install\install.ps1 -Version v0.2.1 -VerifyOnly
+powershell.exe -NoProfile -File .\scripts\install\install.ps1 -Version v0.2.2 -VerifyOnly
 ```
 
 ```bash
-bash scripts/install/install.sh --version v0.2.1 --verify-only
+bash scripts/install/install.sh --version v0.2.2 --verify-only
 ```
 
 脚本从 GitHub API 确认公开稳定版、唯一匹配的平台清单和安装包，再按固定仓库、标签和文件名下载。脚本核对清单的 `ref`、`sha`、`target`、安装包 SHA-256 和容器标记，同时核对 GitHub 提供的资产摘要（如有）。SHA-256 能检查内容与发布记录是否一致，无法替代系统签名或独立发行者认证。只校验模式完成后清理临时下载，不执行安装包，也不挂载 DMG。
 
 ## 发布前离线校验
 
-将同一构建产出的清单与安装包平铺到一个临时目录。清单前三行依次是 `ref=vX.Y.Z`、`sha=<40 位提交哈希>`、`target=<目标三元组>`，其后每行是 SHA-256、两个空格和文件名。兼容旧版 `sha256sum` 的空格加星号格式。以 0.2.1 为例。
+将同一构建产出的清单与安装包平铺到一个临时目录。清单前三行依次是 `ref=vX.Y.Z`、`sha=<40 位提交哈希>`、`target=<目标三元组>`，其后每行是 SHA-256、两个空格和文件名。兼容旧版 `sha256sum` 的空格加星号格式。以 0.2.2 为例。
 
 | 目标三元组                 | 安装包                       |
 | -------------------------- | ---------------------------- |
-| `x86_64-pc-windows-msvc`   | `Minds_0.2.1_x64-setup.exe`  |
-| `aarch64-apple-darwin`     | `Minds_0.2.1_aarch64.dmg`    |
-| `x86_64-unknown-linux-gnu` | `Minds_0.2.1_amd64.AppImage` |
+| `x86_64-pc-windows-msvc`   | `Minds_0.2.2_x64-setup.exe`  |
+| `aarch64-apple-darwin`     | `Minds_0.2.2_aarch64.dmg`    |
+| `x86_64-unknown-linux-gnu` | `Minds_0.2.2_amd64.AppImage` |
 
 清单名为 `manifest-<目标三元组>.txt`。将下列命令中的 `./fixtures` 换成实际目录。夹具模式强制要求显式版本和只校验开关，不联网，无法证明 GitHub 来源。Bash 的 `--target` 仅用于跨平台校验。
 
 ```powershell
-powershell.exe -NoProfile -File .\scripts\install\install.ps1 -VerifyOnly -Version 0.2.1 -FixtureDir .\fixtures
+powershell.exe -NoProfile -File .\scripts\install\install.ps1 -VerifyOnly -Version 0.2.2 -FixtureDir .\fixtures
 ```
 
 ```bash
-bash scripts/install/install.sh --verify-only --version 0.2.1 --fixture-dir ./fixtures --target aarch64-apple-darwin
-bash scripts/install/install.sh --verify-only --version 0.2.1 --fixture-dir ./fixtures --target x86_64-unknown-linux-gnu
+bash scripts/install/install.sh --verify-only --version 0.2.2 --fixture-dir ./fixtures --target aarch64-apple-darwin
+bash scripts/install/install.sh --verify-only --version 0.2.2 --fixture-dir ./fixtures --target x86_64-unknown-linux-gnu
 ```
 
 本目录的回归脚本自行创建临时夹具。Linux 测试还在临时 HOME 中用模拟下载和无执行代码的文件验证安装路径保护。

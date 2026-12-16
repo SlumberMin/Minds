@@ -14,7 +14,7 @@ export function ApprovalSection({ runtimeConfig }: { runtimeConfig: unknown }) {
 			<ApprovalControls key={status.id} status={status} />
 			<p className="mt-2 max-w-2xl text-2xs leading-relaxed text-muted-foreground">
 				{different && !status.loading && !status.problem && "AI 引擎的默认设置与这里不同。"}
-				新任务使用上面选中的权限。这里的选择不会改动 AI 引擎的默认设置。
+				选择会应用到当前对话和新任务。这里的选择不会改动 AI 引擎的默认设置。
 			</p>
 		</section>
 	);

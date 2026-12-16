@@ -30,6 +30,8 @@
 | [0030](0030-capability-aware-prompt.md)         | 能力感知的系统提示词组合                         | 已采纳 | 2026-12-11 |
 | [0031](0031-session-prompt-and-evidence.md)     | Minds 会话模板、逐轮预算与证据展示               | 已采纳 | 2026-12-13 |
 | [0032](0032-live-permissions-and-tray.md)       | 会话权限的生效时机与窗口生命周期                 | 已采纳 | 2026-12-13 |
+| [0033](0033-session-reconnect.md)               | 在原对话切换权限并确认思考深度                   | 已采纳 | 2026-12-13 |
+| [0034](0034-parallel-sessions.md)               | 并行会话的归属、退出确认和并发上限               | 已采纳 | 2026-12-17 |
 
 ## 模板
 

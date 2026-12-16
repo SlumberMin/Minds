@@ -7,6 +7,7 @@
  * See docs/design/README.md §12.5.
  */
 import type {
+	ImageRef,
 	RuntimeEvent,
 	SessionModel,
 	SlashCommand,
@@ -15,7 +16,7 @@ import type {
 	UiRequestId,
 } from "@minds/runtime-contract";
 import { bindApprovalRequest, type ToolCallEntry, updateToolCall } from "./tool-call-state";
-import { closeTurn, finishStreaming } from "./turn-lifecycle";
+import { closeTurn, finishStreaming, upsertSubagent } from "./turn-lifecycle";
 import { addUsage, NO_USAGE, type TurnUsage, turnUsageOf, type UsageTotals } from "./usage-state";
 
 export type ConversationPhase =
@@ -88,6 +89,9 @@ export interface ConversationState {
 	pendingRequests: UiRequest[];
 	notices: NoticeEntry[];
 	lastTurnStatus: TurnStatus | null;
+	/** In memory only. The exact submission, including an image-only question. */
+	lastPrompt: { text: string; images: ImageRef[] } | null;
+	modelAccessDenied: boolean;
 	/** Fatal stop reason; once set the view offers a restart. */
 	stopReason: "shutdown" | "crashed" | "restarted" | null;
 	error: string | null;
@@ -100,31 +104,8 @@ export interface ConversationState {
 	model: SessionModel | null;
 	/** Branch overrides: `messageId -> replacementId` for branch selection. */
 	branchOverrides: Map<string, string>;
-}
-
-/**
- * Fold one subagent event into the list.
- *
- * `updated` and `finished` may arrive for an agent the host never saw start (a
- * reconnect, or an event dropped under backpressure), so a missing entry is
- * created rather than ignored.
- */
-function upsertSubagent(
-	current: SubagentEntry[],
-	event: Extract<RuntimeEvent, { type: "subagent" }>["event"],
-): SubagentEntry[] {
-	const index = current.findIndex((entry) => entry.id === event.subagentId);
-	const existing = index === -1 ? undefined : current[index];
-	const merged: SubagentEntry = {
-		id: event.subagentId,
-		title: event.title ?? existing?.title ?? null,
-		status: event.status ?? existing?.status ?? null,
-		finished: event.phase === "finished" || existing?.finished === true,
-	};
-	if (index === -1) return [...current, merged];
-	const next = [...current];
-	next[index] = merged;
-	return next;
+	/** Working directory reported by the runtime binding, if any. */
+	cwd: string | null;
 }
 
 export const initialConversationState: ConversationState = {
@@ -139,6 +120,8 @@ export const initialConversationState: ConversationState = {
 	pendingRequests: [],
 	notices: [],
 	lastTurnStatus: null,
+	lastPrompt: null,
+	modelAccessDenied: false,
 	stopReason: null,
 	error: null,
 	nextNoticeId: 1,
@@ -146,6 +129,7 @@ export const initialConversationState: ConversationState = {
 	slashCommands: [],
 	model: null,
 	branchOverrides: new Map(),
+	cwd: null,
 };
 
 function updateMessage(
@@ -230,7 +214,14 @@ export function reduceConversation(
 			return { ...state, phase: "ready", sessionTitle: event.session.title };
 		case "model-changed": {
 			const { provider, modelId, modelName, thinkingLevel, thinkingLevels } = event;
-			return { ...state, model: { provider, modelId, modelName, thinkingLevel, thinkingLevels } };
+			return {
+				...state,
+				modelAccessDenied:
+					state.modelAccessDenied &&
+					state.model?.modelId === modelId &&
+					state.model.provider === provider,
+				model: { provider, modelId, modelName, thinkingLevel, thinkingLevels },
+			};
 		}
 		case "commands-available":
 			// The catalog changes rarely; keeping it in state means the menu can
@@ -318,6 +309,7 @@ export function reduceConversation(
 				currentTurnId: state.currentTurnId === event.turnId ? null : state.currentTurnId,
 				messages: finishStreaming(state.messages, event.turnId, event.status === "failed"),
 				lastTurnStatus: event.status,
+				lastPrompt: event.status === "failed" ? state.lastPrompt : null,
 				usage: event.usage ? addUsage(state.usage, event.usage) : state.usage,
 				turns: closeTurn(
 					state.turns,
@@ -336,6 +328,7 @@ export function reduceConversation(
 		case "notice":
 			return {
 				...state,
+				modelAccessDenied: state.modelAccessDenied || event.notice.code === "model.access-denied",
 				notices: [
 					...state.notices,
 					{

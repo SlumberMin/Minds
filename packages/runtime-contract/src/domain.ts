@@ -41,6 +41,7 @@ export interface RuntimeDescriptor {
 }
 
 export interface SessionRef {
+	resumeModel?: SessionModel;
 	sessionId: SessionId;
 	/** New tasks can ask the desktop host to resolve a registered workspace. */
 	workspaceId?: string;
@@ -295,7 +296,7 @@ export interface SubagentEvent {
 export interface UsageReport {
 	inputTokens: number;
 	outputTokens: number;
-	cacheReadTokens: number;
+	cacheReadTokens: number | null;
 	cacheWriteTokens: number;
 	totalTokens: number;
 	/** Costs in the provider's currency units, usually USD. */

@@ -7,6 +7,7 @@ import {
 	type SessionSummaryDto,
 } from "../../../bridge";
 import { useContextMenu } from "../../../components/context-menu";
+import { useConversationStore } from "../../conversation/model/conversation-store";
 import { formatSessionTime } from "../model/session-list-store";
 import { relativeTime } from "./relative-time";
 
@@ -62,6 +63,9 @@ export function SessionRow({
 		setBusy(true);
 		setError(null);
 		try {
+			if (!(await useConversationStore.getState().stopSession(session.id))) {
+				throw new Error("对话尚未停止，请先重试停止。");
+			}
 			await deleteSession(session.id);
 			onDeleted();
 		} catch (failure) {

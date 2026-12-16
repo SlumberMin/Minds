@@ -107,7 +107,10 @@ export function parseUsageReport(value: unknown, path: string): UsageReport {
 	return {
 		inputTokens: asCount(required(object, "inputTokens", path), `${path}.inputTokens`),
 		outputTokens: asCount(required(object, "outputTokens", path), `${path}.outputTokens`),
-		cacheReadTokens: asCount(required(object, "cacheReadTokens", path), `${path}.cacheReadTokens`),
+		cacheReadTokens:
+			object.cacheReadTokens === null
+				? null
+				: asCount(required(object, "cacheReadTokens", path), `${path}.cacheReadTokens`),
 		cacheWriteTokens: asCount(
 			required(object, "cacheWriteTokens", path),
 			`${path}.cacheWriteTokens`,

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { type PolicyMode, sessionApprovalMode } from "../../../bridge/approval";
-import type { ConversationState } from "../../conversation/model/conversation-state";
 import { useConversationStore } from "../../conversation/model/conversation-store";
-import { commands } from "../../palette/model/command-registry";
+import { sessionIdle } from "../../conversation/model/session-idle";
 import { useApprovalPolicyStore } from "./approval-policy-store";
+import { changeMode, usePermissionChange } from "./permission-change";
 
 export const MODE_LABEL = {
 	"read-only": "只读",
@@ -17,22 +17,6 @@ export const MODE_HINT = {
 	yolo: "可直接修改文件和执行命令。",
 } satisfies Record<PolicyMode, string>;
 
-// Starting a task closes the old connection. An interrupted tool in a
-// finished turn is history and must not lock this action for all later turns.
-function idle(state: ConversationState): boolean {
-	return (
-		(state.phase === "ready" || state.phase === "settled") &&
-		state.pendingRequests.length === 0 &&
-		state.currentTurnId === null &&
-		!state.subagents.some((agent) => !agent.finished) &&
-		!state.toolCalls.some(
-			(tool) =>
-				tool.phase !== "finished" &&
-				!state.turns.some((turn) => turn.id === tool.turnId && turn.status !== null),
-		)
-	);
-}
-
 type Owner = ReturnType<typeof useConversationStore.getState>["retry"];
 interface Receipt {
 	attempt: number;
@@ -44,16 +28,16 @@ interface Receipt {
 }
 
 export function useApprovalStatus(saved: PolicyMode) {
-	const { loaded, hosted, saving, error, ensureLoaded, reload, setMode } = useApprovalPolicyStore();
+	const { loaded, hosted, saving, error, ensureLoaded, reload } = useApprovalPolicyStore();
 	const id = useConversationStore((s) => s.sessionId);
 	const owner = useConversationStore((s) => s.retry);
 	const connecting = useConversationStore((s) => s.phase === "opening" || s.phase === "idle");
 	const failed = useConversationStore((s) => s.phase === "failed");
-	const canStart = useConversationStore(idle);
+	const idle = useConversationStore(sessionIdle);
 	const waiting = useConversationStore((s) => s.pendingRequests.length > 0);
 	const [receipt, setReceipt] = useState<Receipt | null>(null);
 	const [attempt, setAttempt] = useState(0);
-	const [startFailed, setStartFailed] = useState(false);
+	const queued = usePermissionChange((s) => s.owner === owner && s.mode === saved);
 	const connected = loaded && hosted && !connecting && !failed && !!id;
 
 	useEffect(() => {
@@ -62,7 +46,6 @@ export function useApprovalStatus(saved: PolicyMode) {
 
 	useEffect(() => {
 		setReceipt(null);
-		setStartFailed(false);
 		if (!id || !connected) return;
 		let active = true;
 		const record = (mode: PolicyMode | null, error?: string) => {
@@ -110,29 +93,9 @@ export function useApprovalStatus(saved: PolicyMode) {
 			label: `当前${name} · 待切换`,
 			detail: `当前对话仍为「${name}」。${MODE_HINT[active]}${
 				active === "yolo" ? "桌面工具已按新设置检查。" : ""
-			}新建任务后才会使用「${next}」。`,
+			}${queued ? (idle ? "正在切换到" : "本轮结束后自动切换到") : "可在本对话切换到"}「${next}」。${active === "yolo" && !idle ? "如需立即停止执行，请先停止本轮。" : ""}`,
 		};
 	}
-
-	const start = async () => {
-		const live = useConversationStore.getState();
-		const policy = useApprovalPolicyStore.getState();
-		if (
-			!pending ||
-			live.sessionId !== id ||
-			live.retry !== owner ||
-			!idle(live) ||
-			!policy.loaded ||
-			!policy.hosted ||
-			policy.error ||
-			policy.saving ||
-			policy.policy.mode !== saved
-		)
-			return false;
-		const started = await commands.run("session.new").catch(() => false);
-		setStartFailed(!started);
-		return started;
-	};
 
 	return {
 		...status(),
@@ -144,10 +107,10 @@ export function useApprovalStatus(saved: PolicyMode) {
 		saving,
 		problem,
 		waiting,
-		canStart,
-		start,
-		startFailed,
-		setMode,
+		queued,
+		setMode: (mode: PolicyMode) => {
+			if (useConversationStore.getState().retry === owner) return changeMode(mode, active);
+		},
 		retry: () => {
 			if (error) void reload();
 			else setAttempt((n) => n + 1);

@@ -300,6 +300,9 @@
 	}
 }
 @container toolbar (max-width: 790px) {
+	.workbench-effort {
+		display: none;
+	}
 	.workbench-folder > button > span {
 		display: none;
 	}

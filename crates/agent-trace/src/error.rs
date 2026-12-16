@@ -214,7 +214,9 @@ pub fn classify(evidence: &ErrorEvidence<'_>) -> ErrorCategory {
     {
         return ErrorCategory::InvalidArguments;
     }
-    if has("no such file")
+    if has("command not found")
+        || matches!(evidence.exit_code, Some(127 | 9009))
+        || has("no such file")
         || has("not found: ")
         || has("enoent")
         || has("is not recognized")
@@ -222,7 +224,8 @@ pub fn classify(evidence: &ErrorEvidence<'_>) -> ErrorCategory {
     {
         return ErrorCategory::EnvironmentMissing;
     }
-    if has("connection refused")
+    if has("econnreset")
+        || has("connection refused")
         || has("connection reset")
         || has("network")
         || has("503")
@@ -231,7 +234,14 @@ pub fn classify(evidence: &ErrorEvidence<'_>) -> ErrorCategory {
     {
         return ErrorCategory::DependencyUnavailable;
     }
-    if has("rate limit") || has("429") || has("overloaded") || has("provider") || has("stream") {
+    if code.starts_with("model.")
+        || has("regionerror")
+        || has("rate limit")
+        || has("429")
+        || has("overloaded")
+        || has("provider")
+        || has("stream")
+    {
         return ErrorCategory::ProviderFailure;
     }
     if evidence.exit_code.is_some_and(|exit| exit != 0) {

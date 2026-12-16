@@ -194,6 +194,7 @@ export function ConversationView({
 	const lastTurnStatus = useConversationStore((state) => state.lastTurnStatus);
 	const transcript = useTimelineWindow(visible, toolCalls, turns, sessionId);
 
+	const sessionNotice = useConversationStore((state) => state.sessionNotice);
 	const failed = phase === "failed";
 	const detail = error?.trim();
 	const stopped = stopReason ? STOP_MESSAGES[stopReason] : "与 AI 引擎的连接已中断。";
@@ -217,29 +218,34 @@ export function ConversationView({
 		</div>
 	);
 
-	const lastUserMessage = [...visible]
-		.reverse()
-		.find((message) => message.role === "user" && message.text.trim());
+	const lastPrompt = useConversationStore((state) => state.lastPrompt);
+	const denied = useConversationStore((state) => state.modelAccessDenied);
 	const canResend =
 		!readOnly &&
 		!failed &&
 		lastTurnStatus === "failed" &&
 		(phase === "settled" || phase === "ready") &&
-		lastUserMessage !== undefined;
-	const feedback = (failed || notices.length > 0 || canResend) && (
+		lastPrompt !== null &&
+		!denied;
+	const feedback = (sessionNotice || failed || notices.length > 0 || canResend) && (
 		<div
 			key={`feedback:${sessionId}`}
 			className="max-h-32 shrink-0 space-y-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
 		>
+			{sessionNotice && (
+				<p role="status" className="px-1 py-1 text-xs text-muted-foreground">
+					{sessionNotice}
+				</p>
+			)}
 			{failureNotice}
 			<Notices notices={notices} />
-			{canResend && lastUserMessage && (
+			{canResend && lastPrompt && (
 				<div className="flex items-center gap-2 px-1 py-0.5">
 					<span className="text-2xs text-muted-foreground">上一轮失败，可重新发送。</span>
 					<button
 						type="button"
 						className="workbench-retry"
-						onClick={() => void send(lastUserMessage.text)}
+						onClick={() => void send(lastPrompt.text, lastPrompt.images)}
 					>
 						重新发送上一条消息
 					</button>
@@ -248,13 +254,22 @@ export function ConversationView({
 		</div>
 	);
 
+	if (!sessionId && phase === "idle" && sessionNotice) {
+		return (
+			<div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm">
+				{feedback}
+				<p className="text-muted-foreground">新建任务或从侧栏选择一个对话。</p>
+			</div>
+		);
+	}
+
 	if (empty && emptyContent) {
 		return (
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				<div className="workbench-home">
 					{emptyContent}
 					{feedback}
-					{!readOnly && <Composer connecting={connecting} unavailable={failed} />}
+					{!readOnly && <Composer key={sessionId} connecting={connecting} unavailable={failed} />}
 				</div>
 			</div>
 		);
@@ -290,7 +305,7 @@ export function ConversationView({
 				)}
 			</Transcript>
 
-			{!readOnly && <Composer connecting={connecting} unavailable={failed} />}
+			{!readOnly && <Composer key={sessionId} connecting={connecting} unavailable={failed} />}
 		</div>
 	);
 }

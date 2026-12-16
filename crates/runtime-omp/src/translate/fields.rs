@@ -5,38 +5,102 @@ use serde_json::Value;
 /// Extract displayable text and an exit code from a tool result, tolerating
 /// every shape OMP uses. Unknown shapes are stringified rather than dropped, so
 /// the user can still see what the tool returned.
-pub(super) fn summarise_tool_result(result: Option<&Value>) -> (Option<String>, Option<i32>) {
+pub(crate) fn summarise_tool_result(result: Option<&Value>) -> (Option<String>, Option<i32>) {
     let Some(result) = result else {
         return (None, None);
     };
     match result {
         Value::String(text) => (Some(text.clone()), None),
         Value::Object(map) => {
-            let exit_code = map
-                .get("exitCode")
-                .or_else(|| map.get("exit_code"))
-                .and_then(Value::as_i64)
-                .and_then(|code| i32::try_from(code).ok());
-            let text = map
-                .get("output")
-                .or_else(|| map.get("stdout"))
-                .or_else(|| map.get("content"))
-                .or_else(|| map.get("text"))
-                .and_then(Value::as_str)
-                .map(str::to_owned)
+            let exit_code = [Some(result), map.get("details")]
+                .into_iter()
+                .flatten()
+                .find_map(|value| {
+                    value
+                        .get("exitCode")
+                        .or_else(|| value.get("exit_code"))
+                        .and_then(Value::as_i64)
+                        .and_then(|n| i32::try_from(n).ok())
+                });
+            let text = ["output", "stdout", "content", "text", "stderr", "error"]
+                .into_iter()
+                .find_map(|key| tool_text(map.get(key)))
                 .or_else(|| {
-                    if map.is_empty() {
-                        None
-                    } else {
-                        // Structured result we do not model: show it as JSON
-                        // rather than pretending the tool produced nothing.
-                        serde_json::to_string_pretty(result).ok()
-                    }
+                    (!map.is_empty())
+                        .then(|| serde_json::to_string_pretty(result).ok())
+                        .flatten()
                 });
             (text, exit_code)
         }
         Value::Null => (None, None),
         other => (Some(other.to_string()), None),
+    }
+}
+
+fn tool_text(value: Option<&Value>) -> Option<String> {
+    let text = match value? {
+        Value::String(text) => text.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|block| block.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        Value::Object(map) => map.get("message")?.as_str()?.to_owned(),
+        _ => return None,
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// Prefer explicit error fields to progress output. Only text blocks may
+/// become diagnostics, never the JSON envelope or embedded tool arguments.
+pub(crate) fn tool_failure(result: Option<&Value>, exit: Option<i32>) -> String {
+    let text = result.and_then(|value| {
+        let details = value.get("details");
+        [
+            "stderr",
+            "error",
+            "errorMessage",
+            "message",
+            "content",
+            "output",
+            "stdout",
+        ]
+        .into_iter()
+        .find_map(|key| tool_text(value.get(key)).or_else(|| tool_text(details?.get(key))))
+        .or_else(|| tool_text(Some(value)))
+    });
+    let line = text.as_deref().and_then(|text| {
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let first = lines.next()?;
+        Some(
+            lines
+                .rev()
+                .find(|l| {
+                    let lower = l.to_ascii_lowercase();
+                    [
+                        "error",
+                        "denied",
+                        "not found",
+                        "no such",
+                        "failed",
+                        "拒绝",
+                        "找不到",
+                        "失败",
+                    ]
+                    .iter()
+                    .any(|keyword| lower.contains(keyword))
+                })
+                .unwrap_or(first),
+        )
+    });
+    let detail: String = line
+        .unwrap_or("工具未返回错误详情")
+        .chars()
+        .take(240)
+        .collect();
+    match exit {
+        Some(code) => format!("{detail}（退出码 {code}）"),
+        None => detail,
     }
 }
 
@@ -66,7 +130,7 @@ pub fn usage_report(usage: Option<&omp_rpc::Usage>) -> Option<UsageReport> {
     Some(UsageReport {
         input_tokens: input,
         output_tokens: output,
-        cache_read_tokens: cache_read,
+        cache_read_tokens: usage.cache_read,
         cache_write_tokens: cache_write,
         total_tokens: usage.total_tokens.unwrap_or_else(|| {
             input
@@ -121,7 +185,8 @@ pub(crate) fn add_usage(left: UsageReport, right: UsageReport) -> UsageReport {
         output_tokens: left.output_tokens.saturating_add(right.output_tokens),
         cache_read_tokens: left
             .cache_read_tokens
-            .saturating_add(right.cache_read_tokens),
+            .zip(right.cache_read_tokens)
+            .map(|(a, b)| a.saturating_add(b)),
         cache_write_tokens: left
             .cache_write_tokens
             .saturating_add(right.cache_write_tokens),

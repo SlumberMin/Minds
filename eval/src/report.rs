@@ -94,11 +94,11 @@ pub fn validate_usage(usage: Option<&UsageReport>) -> Result<()> {
                 u.input_tokens,
                 u.output_tokens,
                 u.total_tokens,
-                u.cache_read_tokens,
                 u.cache_write_tokens
             ]
             .iter()
             .all(|n| *n >= 0)
+                && u.cache_read_tokens.is_none_or(|n| n >= 0)
                 && [
                     u.cost.input,
                     u.cost.output,

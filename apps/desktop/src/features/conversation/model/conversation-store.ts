@@ -1,275 +1,203 @@
-/**
- * Conversation store: owns one open session and applies batches to the pure
- * reducer. The UI only reads from here.
- */
-import type {
-	ImageRef,
-	RuntimeEvent,
-	RuntimeHandle,
-	SessionRef,
-	UiAnswer,
-} from "@minds/runtime-contract";
+import type { ImageRef, SessionModel, SessionRef, UiAnswer } from "@minds/runtime-contract";
 import { create } from "zustand";
-import {
-	expressionAnswered,
-	feedExpression,
-	resetExpression,
-} from "../../expression/model/expression.store";
+import { resetExpression } from "../../expression/model/expression.store";
 import { useCapabilityStore } from "./capability-store";
-import { armConnectWatchdog, clearConnectWatchdog, phaseFromSnapshot } from "./connect-watchdog";
-import {
-	type ConversationState,
-	initialConversationState,
-	reduceConversation,
-	removeRequest,
-} from "./conversation-state";
-import { SessionConnection } from "./session-connection";
-import * as sessionCache from "./session-state-cache";
-import {
-	consumeBatches,
-	paintSessionFromDisk,
-	readOfflineTranscript,
-	resolveOpenSession,
-} from "./session-stream";
-import { finishStreaming } from "./turn-lifecycle";
+import { type ConversationState, initialConversationState } from "./conversation-state";
+import { LiveConversation, messageOf } from "./live-conversation";
+import { sessionIdle } from "./session-idle";
+import { MAX_OPEN_SESSIONS, type SessionStatus, updateStatuses } from "./session-state-cache";
+import { resolveOpenSessions } from "./session-stream";
 
-interface ConversationStore extends ConversationState {
-	/** Session id currently bound, or null when nothing is open. */
-	sessionId: string | null;
-	/**
-	 * Working directory of the open session, when the runtime reported one.
-	 *
-	 * The header shows it as the current workspace. It is `null` for a session
-	 * that was opened without a directory — the UI says so rather than
-	 * inventing a path.
-	 */
-	cwd: string | null;
-	open: (session: SessionRef, runtimeId: string) => Promise<void>;
-	/** Switch sessions without waiting for the old runtime to shut down. */
-	switchTo: (session: SessionRef, runtimeId: string) => Promise<void>;
-	/** Reopen the last target after a failure, without losing what it was. */
+export { canAbort } from "./live-conversation";
+
+interface SessionActions {
 	retry: () => Promise<void>;
-	/**
-	 * Take back a session the shell still holds (webview reload). Returns
-	 * whether one was recovered; `false` means start fresh.
-	 */
-	recoverExisting: () => Promise<boolean>;
-	/** Bound to the selection that requested a change of branch. */
 	refreshHistory: () => Promise<void>;
+	reconnect: () => boolean;
 	send: (text: string, images?: ImageRef[]) => Promise<void>;
 	abort: () => Promise<void>;
 	answer: (answer: UiAnswer) => Promise<void>;
+	confirmModel: (model: SessionModel) => void;
+}
+
+interface ConversationStore extends ConversationState, SessionActions {
+	workspaceId: string | null;
+	sessionId: string | null;
+	sessions: SessionStatus[];
+	sessionNotice: string | null;
+	open: (session: SessionRef, runtimeId: string) => Promise<void>;
+	switchTo: (session: SessionRef, runtimeId: string) => Promise<void>;
+	focusSession: (id: string) => void;
+	recoverExisting: () => Promise<boolean>;
+	stopSession: (id: string) => Promise<boolean>;
 	close: () => Promise<void>;
 }
 
-function messageOf(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
+const disconnected: SessionActions = {
+	retry: async () => {},
+	refreshHistory: async () => {},
+	reconnect: () => false,
+	send: async () => {},
+	abort: async () => {},
+	answer: async () => {
+		throw new Error("会话已结束，无法提交回答。");
+	},
+	confirmModel: () => {},
+};
 
+/** Only the foreground view is projected. Owners and callbacks survive every batch and tab switch. */
 export const useConversationStore = create<ConversationStore>()((set, get) => {
-	let active: SessionConnection | null = null;
+	const live = new Map<string, LiveConversation>();
+	const actions = new WeakMap<LiveConversation, SessionActions>();
+	let active: LiveConversation | null = null;
 	let recovery: Promise<boolean> | null = null;
-	let localMessageSeq = 0;
 
-	const current = (owner: SessionConnection) =>
-		active === owner && !owner.controller.signal.aborted;
-
-	const apply = (owner: SessionConnection, event: RuntimeEvent): void => {
-		if (!current(owner)) return;
-		set((state) => {
-			const next = reduceConversation(state, event, Date.now());
-			// A rejected prompt can finish without ever receiving a turn id.
-			// An error notice during a real turn is not a terminal event.
-			if (
-				event.type === "notice" &&
-				event.notice.level === "error" &&
-				state.phase === "streaming" &&
-				state.currentTurnId === null &&
-				state.messages.at(-1)?.role === "user"
-			) {
-				return { ...next, phase: "settled", lastTurnStatus: "failed" };
-			}
-			return event.type === "bound" && event.session.cwd !== null
-				? { ...next, cwd: event.session.cwd }
-				: next;
-		});
-		if (current(owner)) feedExpression(event, owner.session.sessionId);
-	};
-
-	const fail = (owner: SessionConnection, error: unknown) => {
-		if (!current(owner)) return;
-		clearConnectWatchdog();
-		set((state) => ({
-			phase: "failed",
-			error: messageOf(error),
-			pendingRequests: [],
-			messages: finishStreaming(state.messages, null, true),
-			currentTurnId: null,
-		}));
-	};
-
-	const refresh = async (owner: SessionConnection, branchChanged = false): Promise<void> => {
-		const id = owner.session.sessionId;
-		if (!current(owner)) return;
-		sessionCache.evictState(id);
-		const revision = ++owner.revision;
-		owner.repainting = true;
-		const before = get();
-		const transcript = await owner.whileActive(readOfflineTranscript(id, branchChanged));
-		if (!current(owner) || revision !== owner.revision) return;
-		owner.repainting = false;
-		const { messages, toolCalls, usage } = get();
-		if (messages !== before.messages || toolCalls !== before.toolCalls || usage !== before.usage) {
+	function publish(source: LiveConversation | null) {
+		const sessions = updateStatuses(get().sessions, live.values());
+		if (source !== active) {
+			if (sessions !== get().sessions) set({ sessions });
 			return;
 		}
-		if (transcript) set(transcript);
-	};
-
-	const startStream = (owner: SessionConnection, handle: RuntimeHandle): void => {
-		const live = () => current(owner) && owner.handle === handle;
-		void consumeBatches(
-			handle,
-			owner.controller,
-			live,
-			(event) => apply(owner, event),
-			() => {
-				if (!live()) return;
-				owner.handle = null;
-				if (get().phase === "opening" || canAbort(get())) {
-					fail(owner, "连接已中断，请重新打开对话。");
-				}
-			},
-			() => refresh(owner),
-		).catch((error: unknown) => {
-			if (!owner.handle) fail(owner, error);
+		const capabilities = active?.owner.handle?.descriptor.capabilities ?? null;
+		const available = useCapabilityStore.getState();
+		if (available.capabilities !== capabilities) available.setCapabilities(capabilities);
+		set({
+			...(active?.state ?? initialConversationState),
+			...(active ? actions.get(active) : disconnected),
+			sessionId: active?.session.sessionId ?? null,
+			workspaceId: active?.session.workspaceId ?? null,
+			sessions,
 		});
-	};
+	}
 
-	// Cover the entire connection, including slow history, open and takeover.
-	// A snapshot alone cannot accept commands without a live handle.
-	const watchBinding = (owner: SessionConnection): void => {
-		armConnectWatchdog(
-			owner.session,
-			() => current(owner) && get().phase === "opening",
-			(snapshot) => {
-				if (owner.handle && snapshot?.status === "ready") {
-					set((state) => ({
-						phase: "ready",
-						cwd: snapshot.cwd ?? state.cwd,
-						sessionTitle: snapshot.title ?? state.sessionTitle,
-						model: snapshot.model ?? state.model,
-						error: null,
-					}));
-					return;
-				}
-				fail(owner, "无法确认会话连接，请重新打开会话。");
-				void owner.close().catch(() => undefined);
-			},
-		);
-	};
-
-	const install = (owner: SessionConnection, handle: RuntimeHandle, attached: boolean) => {
-		const snapshot = handle.snapshot;
-		const phase = snapshot ? phaseFromSnapshot(snapshot) : attached ? "ready" : "opening";
-		useCapabilityStore.getState().setCapabilities(handle.descriptor.capabilities);
-		if (!current(owner)) return;
-		set((state) => ({
-			cwd: snapshot?.cwd ?? state.cwd,
-			sessionTitle: snapshot?.title ?? state.sessionTitle,
-			model: snapshot?.model ?? state.model,
-			phase,
-			error: phase === "failed" ? "这个会话已经停止，重新打开试试。" : null,
-			stopReason: null,
-		}));
-		if (current(owner)) startStream(owner, handle);
-	};
-
-	const ensureOpen = (owner: SessionConnection, takeover = false) => {
-		if (!current(owner)) return Promise.resolve(null);
-		if (owner.handle) return Promise.resolve(owner.handle);
-		if (owner.opening) return owner.opening;
-		const work = owner.acquire(takeover, (handle, attached) => install(owner, handle, attached));
-		owner.opening = owner
-			.whileActive(work)
-			.catch((error: unknown) => {
-				fail(owner, error);
-				return null;
-			})
-			.finally(() => {
-				owner.opening = null;
-			});
-		return owner.opening;
-	};
-
-	/** Retire the selection synchronously. Only a reopen of the same id waits for close. */
-	const release = (cache: boolean): Promise<void> => {
-		recovery = null;
-		clearConnectWatchdog();
-		const previous = active;
-		active = null;
-		if (!previous) return Promise.resolve();
-		const id = previous.session.sessionId;
-		if (cache && !previous.repainting && previous.submissions === 0) {
-			sessionCache.saveState(id, get());
-		} else {
-			sessionCache.evictState(id);
+	function focus(item: LiveConversation | null) {
+		if (active !== item) {
+			if (active) active.owner.revision++;
+			active = item;
+			resetExpression();
 		}
-		const closing = previous.close();
-		resetExpression();
-		useCapabilityStore.getState().setCapabilities(null);
-		return closing;
-	};
+		publish(item);
+	}
 
-	const select = (
-		ref: SessionRef,
-		runtimeId: string,
-		mode: "open" | "retry" | "recover" = "open",
-	): Promise<void> => {
-		// Older entries without a working folder can also arrive via search or the quick launcher.
-		const session = ref.cwd !== null && !ref.cwd.trim() ? { ...ref, cwd: null } : ref;
-		if (mode === "open" && active?.matches(session, runtimeId) && get().phase !== "failed") {
-			return active.painted;
-		}
-		void release(mode === "open" && active?.session.sessionId !== session.sessionId).catch(
-			() => undefined,
-		);
-		const owner = new SessionConnection(session, runtimeId);
-		active = owner;
-		watchBinding(owner);
-		const commands = actions(owner);
-		const paint = paintSessionFromDisk(
+	function createEntry(session: SessionRef, runtimeId: string, previous?: ConversationState) {
+		const item: LiveConversation = new LiveConversation(
 			session,
-			(patch) =>
-				set({
-					...patch,
-					sessionId: session.sessionId,
-					cwd: session.cwd,
-					...commands,
-				}),
-			() => current(owner) && owner.revision === 0,
+			runtimeId,
+			() => item === active,
+			() => publish(item),
+			previous,
 		);
-		owner.painted = owner.whileActive(paint).then(() => {
-			if (current(owner)) void ensureOpen(owner, mode === "recover");
+		live.set(session.sessionId, item);
+		actions.set(item, {
+			reconnect: () => {
+				if (item !== active || !item.alive || !sessionIdle(item.state)) return false;
+				void reopen(item);
+				return true;
+			},
+			retry: async () => {
+				if (item === active && item.state.phase === "failed" && !item.closing) await reopen(item);
+			},
+			refreshHistory: async () => {
+				if (item === active && item.alive) await item.refresh(true);
+			},
+			send: (text, images = []) => item.send(text, images),
+			abort: () => item.abort(),
+			answer: (answer) => item.answer(answer),
+			confirmModel: (model) => {
+				if (item === active && item.alive) item.update({ model });
+			},
 		});
-		return owner.painted;
+		return item;
+	}
+
+	async function release(item: LiveConversation, reason: "stop" | "reconnect"): Promise<boolean> {
+		item.closing = reason;
+		item.closeError = null;
+		item.update({ phase: "opening", error: null });
+		let timeout: ReturnType<typeof setTimeout> | undefined;
+		try {
+			await Promise.race([
+				item.close(),
+				new Promise<never>((_, reject) => {
+					timeout = setTimeout(() => reject(new Error("等待会话停止超时，请重试。")), 12_000);
+				}),
+			]);
+			return live.get(item.session.sessionId) === item;
+		} catch (error) {
+			if (live.get(item.session.sessionId) !== item) return false;
+			item.closing = null;
+			item.closeError = messageOf(error);
+			item.update({ phase: "failed", error: item.closeError });
+			return false;
+		} finally {
+			clearTimeout(timeout);
+		}
+	}
+
+	async function reopen(item: LiveConversation) {
+		const session = { ...item.session, cwd: item.state.cwd ?? item.session.cwd };
+		const model = get().model ?? item.state.model;
+		if (model) session.resumeModel = model;
+		if (!(await release(item, "reconnect"))) return;
+		if (active !== item) {
+			live.delete(session.sessionId);
+			publish(item);
+			return;
+		}
+		const next = createEntry(session, item.runtimeId, item.state);
+		focus(next);
+		await next.start(false, true);
+	}
+
+	async function stopSession(id: string): Promise<boolean> {
+		const item = live.get(id);
+		if (!item) return true;
+		if (item.closing) return false;
+		const title = get().sessions.find((s) => s.id === id)?.title ?? "对话";
+		if (!(await release(item, "stop"))) return false;
+		live.delete(id);
+		if (active === item) focus(Array.from(live.values()).at(-1) ?? null);
+		else publish(item);
+		set({ sessionNotice: `已停止「${title}」并关闭连接。` });
+		return true;
+	}
+
+	const focusSession = (id: string) => {
+		const item = live.get(id);
+		if (!item) return;
+		set({ sessionNotice: null });
+		focus(item);
 	};
 
-	const recoverExisting = (): Promise<boolean> => {
+	async function select(ref: SessionRef, runtimeId: string) {
+		const existing = live.get(ref.sessionId);
+		if (existing) {
+			focusSession(ref.sessionId);
+			return;
+		}
+		if (live.size >= MAX_OPEN_SESSIONS) {
+			set({ sessionNotice: `最多同时打开 ${MAX_OPEN_SESSIONS} 个对话。请先在侧栏关闭一个。` });
+			return;
+		}
+		const item = createEntry(
+			ref.cwd !== null && !ref.cwd.trim() ? { ...ref, cwd: null } : ref,
+			runtimeId,
+		);
+		set({ sessionNotice: null });
+		focus(item);
+		await item.start(false);
+	}
+
+	function recoverExisting(): Promise<boolean> {
 		if (active) return Promise.resolve(true);
 		if (recovery) return recovery;
-		const lookup = resolveOpenSession()
-			.catch((error: unknown) => {
-				if (recovery !== lookup) return null;
-				throw error;
-			})
-			.then(async (session) => {
-				// A manual selection or close supersedes even a lookup still in flight.
-				if (recovery !== lookup) return true;
-				if (!session) return false;
-				const paint = select(session, "omp", "recover");
-				const owner = active;
-				await paint;
-				if (owner && current(owner)) await owner.opening;
+		const lookup: Promise<boolean> = resolveOpenSessions()
+			.then(async (sessions) => {
+				if (recovery !== lookup || active) return true;
+				if (!sessions.length) return false;
+				const entries = sessions.map((ref) => createEntry(ref, "omp"));
+				focus(entries[0] ?? null);
+				await Promise.all(entries.map((entry) => entry.start(true)));
 				return true;
 			})
 			.finally(() => {
@@ -277,110 +205,28 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
 			});
 		recovery = lookup;
 		return lookup;
-	};
-
-	// Capture the owner when the UI reads its actions. A callback retained by
-	// the previous render cannot act on a new connection, even with the same id.
-	const actions = (
-		owner: SessionConnection | null,
-	): Pick<ConversationStore, "send" | "answer" | "abort" | "refreshHistory" | "retry"> => ({
-		retry: async () => {
-			if (owner && active === owner) await select(owner.session, owner.runtimeId, "retry");
-		},
-		refreshHistory: async () => {
-			if (owner) await refresh(owner, true);
-		},
-		send: async (text, images = []) => {
-			if (!owner || !current(owner)) return;
-			let handle = owner.handle;
-			if (!handle) {
-				await owner.painted;
-				if (!current(owner) || get().phase === "failed") return;
-				if (!owner.opening && !owner.handle) {
-					set({ phase: "opening" });
-					watchBinding(owner);
-				}
-				handle = await ensureOpen(owner);
-			}
-			if (!handle || !current(owner) || owner.handle !== handle || get().phase === "failed") return;
-			apply(owner, {
-				type: "message-updated",
-				messageId: `local-${Date.now()}-${++localMessageSeq}`,
-				role: "user",
-				patch: { appendText: text, status: "complete" },
-			});
-			if (!current(owner) || owner.handle !== handle) return;
-			// Show the wait immediately, without inventing a turn id. Slash commands
-			// can complete without a reply, so wait for their actual engine events.
-			if (
-				!text.trimStart().startsWith("/") &&
-				(get().phase === "ready" || get().phase === "settled")
-			) {
-				set({ phase: "streaming", lastTurnStatus: null });
-			}
-			if (!current(owner) || owner.handle !== handle) return;
-			owner.submissions += 1;
-			try {
-				await handle.submit({ kind: "prompt", text, images });
-			} catch (error) {
-				if (owner.handle === handle) fail(owner, error);
-			} finally {
-				owner.submissions -= 1;
-			}
-		},
-
-		abort: async () => {
-			if (!owner || !current(owner)) return;
-			const handle = owner.handle;
-			try {
-				await handle?.submit({ kind: "abort" });
-			} catch (error) {
-				if (owner.handle === handle && canAbort(get())) {
-					apply(owner, {
-						type: "notice",
-						notice: {
-							level: "error",
-							message: `停止请求没有送达，请重试。${messageOf(error)}`,
-							code: "stop.failed",
-						},
-					});
-				}
-			}
-		},
-
-		answer: async (answer) => {
-			const handle = owner?.handle;
-			if (!owner || !current(owner) || !handle) throw new Error("会话已结束，无法提交回答。");
-			await handle.submit({ kind: "answer-ui", answer });
-			if (!current(owner) || owner.handle !== handle) return;
-			set((state) => removeRequest(state, answer.requestId));
-			expressionAnswered();
-		},
-	});
+	}
 
 	return {
 		...initialConversationState,
-		...actions(null),
+		...disconnected,
 		sessionId: null,
-		cwd: null,
+		workspaceId: null,
+		sessions: [],
+		sessionNotice: null,
 		open: select,
 		switchTo: select,
+		focusSession,
 		recoverExisting,
-
+		stopSession,
+		// Full teardown is reserved for the window lifecycle and test fixtures.
 		close: async () => {
-			const closing = release(false);
-			set({
-				...initialConversationState,
-				sessionId: null,
-				cwd: null,
-				...actions(null),
-			});
-			await closing;
+			const entries = [...live.values()];
+			live.clear();
+			recovery = null;
+			focus(null);
+			set({ sessionNotice: null });
+			await Promise.allSettled(entries.map((item) => item.close(false)));
 		},
 	};
 });
-
-/** True while a turn is running and can be aborted. */
-export function canAbort(state: ConversationState): boolean {
-	return state.phase === "streaming" || state.phase === "awaiting-input";
-}

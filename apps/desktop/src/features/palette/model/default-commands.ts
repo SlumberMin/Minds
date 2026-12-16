@@ -42,7 +42,10 @@ export function registerDefaultCommands(handlers: {
 			title: "关闭当前对话",
 			group: "会话",
 			keywords: ["close", "end"],
-			run: () => useConversationStore.getState().close(),
+			run: async () => {
+				const { sessionId, stopSession } = useConversationStore.getState();
+				if (sessionId) await stopSession(sessionId);
+			},
 			disabledReason: () =>
 				useConversationStore.getState().sessionId ? null : "当前没有打开的对话",
 		},

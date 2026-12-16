@@ -15,6 +15,7 @@ import type { SessionSummaryDto } from "../../../bridge";
 import { useConversationStore } from "../../conversation/model/conversation-store";
 import { useSessionListStore } from "../../sessions/model/session-list-store";
 import { BranchTreeView } from "../../sessions/ui/branch-tree-view";
+import { OpenSessions } from "../../sessions/ui/open-sessions";
 import { SessionList } from "../../sessions/ui/session-list";
 
 export type SidebarMode = "list" | "branches";
@@ -76,6 +77,7 @@ export function SessionSidebar({
 				/>
 			</div>
 
+			{mode === "list" && <OpenSessions />}
 			{mode === "list" ? (
 				<SessionList activeId={sessionId} onOpen={openSession} onShowBranches={showBranches} />
 			) : sessionId ? (

@@ -10,6 +10,8 @@ use crate::session::{BatchSink, SessionManager};
 use crate::trace_observer::TraceObserver;
 
 use super::RpcError;
+mod resume;
+use resume::ResumeModel;
 
 /// Event name the renderer listens on. Batches carry their own `seq`.
 pub const RUNTIME_BATCH_EVENT: &str = "minds://runtime/batch";
@@ -45,16 +47,18 @@ fn omp_factory(
     profile: crate::policy_inject::LaunchProfile,
     session_id: Option<String>,
     cwd: Option<String>,
+    selection: Option<ResumeModel>,
     approval: crate::approval::SessionApproval,
     gateway: minds_tool_system::SharedGateway,
 ) -> crate::session::AdapterFactory {
     let mode = launch_mode(approval.launch_mode);
+    let initial_selection = std::sync::Mutex::new(selection);
     let tool_mode: minds_runtime_omp::SessionToolMode =
         std::sync::Arc::new(move |context, tool, args| approval.tool_mode(context, tool, args));
     std::sync::Arc::new(move || {
         let info = minds_runtime::locate()
             .ok_or_else(|| crate::session::SessionError::Runtime("没有找到 OMP Runtime".into()))?;
-        let launch = minds_runtime_omp::OmpLaunch {
+        let mut launch = minds_runtime_omp::OmpLaunch {
             // Passed explicitly: OMP's own default auto-approves writes.
             approval_mode: mode,
             executable: info.path.clone(),
@@ -71,6 +75,9 @@ fn omp_factory(
             tool_gateway: Some(gateway.clone()),
             append_system_prompt: Some(profile.prefix.clone()),
         };
+        if let Some(model) = initial_selection.lock().expect("model selection").take() {
+            model.apply(&mut launch);
+        }
         let adapter = minds_runtime_omp::OmpAdapter::start_with_policy(
             launch,
             info.version.map(|v| v.raw),
@@ -111,6 +118,7 @@ pub fn warm_omp(
     WarmOmp {
         runtime: std::sync::Arc::new(crate::warm_runtime::WarmRuntime::start(omp_factory(
             profile.clone(),
+            None,
             None,
             None,
             approval,
@@ -172,7 +180,12 @@ pub fn open_session(
     script: Option<EventScript>,
     cwd: Option<String>,
     workspace_id: Option<String>,
+    resume_model: Option<ResumeModel>,
 ) -> Result<RuntimeDescriptor, RpcError> {
+    if let Some(model) = &resume_model {
+        model.validate()?;
+    }
+    let resuming = resume_model.is_some();
     let cwd = match workspace_id.as_deref() {
         Some(id) => {
             let registry = workspaces.lock().expect("workspace registry lock");
@@ -183,6 +196,7 @@ pub fn open_session(
         }
         None => cwd,
     };
+    let lease = sessions.reserve(&session_id)?;
     let batch_session_id = session_id.clone();
     // Approvals are recorded on their way out, so the answer that comes back is
     // checked against the request the host saw rather than one the renderer
@@ -249,6 +263,7 @@ pub fn open_session(
             profile.clone(),
             Some(session_id.clone()),
             cwd.clone(),
+            resume_model,
             approval.clone(),
             mts.lock()
                 .map_err(|e| RpcError {
@@ -276,6 +291,7 @@ pub fn open_session(
     // UI claimed otherwise.
     let warm: Option<Box<dyn minds_runtime::RuntimeAdapter>> =
         if matches!(runtime, RuntimeChoice::Omp)
+            && !resuming
             && workspace_id.is_none()
             && cwd.is_none()
             && session_exists(&session_id)
@@ -287,48 +303,28 @@ pub fn open_session(
             None
         };
     if let Some(adapter) = warm.as_ref() {
-        // The pre-started process has no session of its own, so point it at the
-        // one being opened before the event pump starts. Without this it would
-        // keep an empty session and the first prompt would land in the wrong
-        // place.
-        // Only switch when that session exists on disk. A brand-new conversation
-        // has a fresh id the runtime has never written, and `switch_session`
-        // answers "not found" — which would surface as an error banner over an
-        // empty transcript that is exactly what the user expects.
-        if session_exists(&session_id) {
-            // Double-attach guard: the warm process owns nothing itself, so
-            // whatever it reports as held is held by *another* running process
-            // — typically a terminal omp on the same session. Attaching anyway
-            // would let two processes interleave writes. A cold open (no warm
-            // runtime left) cannot probe before its own launch attaches, so
-            // this check covers the warm path only. An adapter without query
-            // support skips the check.
-            match adapter.query(minds_runtime::domain::RuntimeQuery::SessionLease {
+        // Never return an unconfirmed warm handle. A command acknowledgement
+        // only means it was queued and the old session may still be bound.
+        if let Ok(minds_runtime::domain::RuntimeQueryResult::Lease { held, .. }) =
+            adapter.query(minds_runtime::domain::RuntimeQuery::SessionLease {
                 session_ids: vec![session_id.clone()],
-            }) {
-                Ok(minds_runtime::domain::RuntimeQueryResult::Lease { held, .. })
-                    if held.contains(&session_id) =>
-                {
-                    crate::logging::warn(
-                        "session",
-                        &format!("refusing to open {session_id}: held by another runtime"),
-                    );
-                    return Err(RpcError::from(format!(
-                        "会话 {session_id} 正被另一个运行中的进程占用"
-                    )));
-                }
-                _ => {}
-            }
-            adapter
-                .submit(minds_runtime::domain::HostCommand::SwitchSession {
-                    session_id: session_id.clone(),
-                })
-                .map_err(|e| RpcError::from(e.to_string()))?;
+            })
+            && held.contains(&session_id)
+        {
+            return Err(RpcError::from("该对话正在其他进程中使用。".to_owned()));
+        }
+        match adapter.query(minds_runtime::domain::RuntimeQuery::AttachSession(
+            session_id.clone(),
+        )) {
+            Ok(minds_runtime::domain::RuntimeQueryResult::Stats(stats))
+                if stats.session_id == session_id => {}
+            Err(error) => return Err(RpcError::from(error.to_string())),
+            _ => return Err(RpcError::from("未能确认目标对话，请重试。".to_owned())),
         }
         crate::logging::info("session", "using the pre-started runtime");
     }
-    match sessions.open_with(
-        session_id.clone(),
+    match sessions.start(
+        lease,
         factory,
         warm,
         matches!(runtime, RuntimeChoice::Omp).then_some(approval),

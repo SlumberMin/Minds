@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePermissionChange } from "../../settings/model/permission-change";
 import { useCapability } from "../model/capability-store";
 import { useComposerDraftStore } from "../model/composer-draft.store";
 import { canAbort, useConversationStore } from "../model/conversation-store";
@@ -52,7 +53,9 @@ export function Composer({
 	const send = useConversationStore((state) => state.send);
 	const abort = useConversationStore((state) => state.abort);
 	const running = useConversationStore(canAbort);
-	const busy = running || connecting;
+	const owner = useConversationStore((state) => state.retry);
+	const switching = usePermissionChange((s) => s.owner === owner);
+	const busy = running || connecting || switching;
 	const slashCommands = useConversationStore((state) => state.slashCommands);
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const draftKey = sessionId ?? "";

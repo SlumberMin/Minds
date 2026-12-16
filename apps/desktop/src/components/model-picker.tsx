@@ -2,6 +2,7 @@ import type { SessionModel, ThinkingLevel } from "@minds/runtime-contract";
 import { cn } from "@minds/ui";
 import { useEffect, useRef, useState } from "react";
 import { isTauriHost, type ModelEntry, setThinkingLevel, switchModel } from "../bridge";
+import { useConversationStore } from "../features/conversation/model/conversation-store";
 import { useModelsStore } from "../features/conversation/model/models-store";
 import { ModelBadge } from "./model-badge";
 import { filterModels, groupModels, isCurrent, THINKING_LABELS } from "./model-picker-model";
@@ -12,18 +13,35 @@ import { filterModels, groupModels, isCurrent, THINKING_LABELS } from "./model-p
  * The runtime confirms the change with `model_changed`, which updates the
  * badge from the conversation store; we do not optimistically edit it here.
  */
-export function ModelPicker({
-	sessionId,
-	model,
-	disabled = false,
-	disabledReason = null,
-}: {
+interface PickerProps {
 	sessionId: string | null;
 	model: SessionModel | null;
-	/** The engine reported it cannot switch models; the badge stays, the menu goes. */
 	disabled?: boolean;
 	disabledReason?: string | null;
-}) {
+}
+
+export function ModelPicker(props: PickerProps) {
+	const { sessionId, model } = props;
+	return (
+		<SessionPicker key={JSON.stringify([sessionId, model?.provider, model?.modelId])} {...props} />
+	);
+}
+
+function SessionPicker({ sessionId, model, disabled, disabledReason }: PickerProps) {
+	const [pending, setPending] = useState<ThinkingLevel | null>(null);
+	const [confirmation, setConfirmation] = useState<{
+		requested: ThinkingLevel;
+		actual: ThinkingLevel;
+		source: SessionModel | null;
+	} | null>(null);
+	const current =
+		confirmation && confirmation.source === model ? confirmation.actual : model?.thinkingLevel;
+	const feedback =
+		confirmation && confirmation.actual === current
+			? confirmation.requested === current
+				? `已切换为${THINKING_LABELS[current]}`
+				: `未切换到${THINKING_LABELS[confirmation.requested]}，引擎当前为${THINKING_LABELS[current]}`
+			: null;
 	const [open, setOpen] = useState(false);
 	const models = useModelsStore((state) => state.models);
 	const loaded = useModelsStore((state) => state.loaded);
@@ -64,21 +82,26 @@ export function ModelPicker({
 
 	const groups = groupModels(filterModels(models, query));
 
-	/**
-	 * Thinking effort goes to the same session, but the runtime answers with the
-	 * level the active model actually accepts — so the store, not this menu, is
-	 * what the user ends up seeing.
-	 */
+	// The reply can precede the session event. A newer model snapshot takes precedence.
 	const chooseLevel = async (level: ThinkingLevel) => {
 		if (!sessionId || !isTauriHost) return;
 		setBusy(true);
 		setError(null);
 		try {
-			await setThinkingLevel(sessionId, level);
-			setOpen(false);
+			const owner = useConversationStore.getState().retry;
+			setPending(level);
+			const actual = await setThinkingLevel(sessionId, level);
+			setConfirmation({ requested: level, actual, source: model });
+			// Reconnecting immediately after the acknowledgement must use the
+			// confirmed selector, even if the event batch is still in flight.
+			const live = useConversationStore.getState();
+			if (model && live.model === model && live.sessionId === sessionId && live.retry === owner) {
+				live.confirmModel({ ...model, thinkingLevel: actual });
+			}
 		} catch (failure) {
-			setError(failure instanceof Error ? failure.message : String(failure));
+			setError(`思考深度切换失败：${failure instanceof Error ? failure.message : String(failure)}`);
 		} finally {
+			setPending(null);
 			setBusy(false);
 		}
 	};
@@ -101,6 +124,11 @@ export function ModelPicker({
 				onClick={() => setOpen((value) => !value)}
 			>
 				<ModelBadge model={model} />
+				{current && (
+					<span className="workbench-effort ml-1 shrink-0 text-2xs">
+						思考·{THINKING_LABELS[current]}
+					</span>
+				)}
 				<span aria-hidden="true" className="ml-0.5 shrink-0 text-2xs text-muted-foreground">
 					▾
 				</span>
@@ -164,20 +192,26 @@ export function ModelPicker({
 						</div>
 						{model && model.thinkingLevels.length > 0 && (
 							<div className="mt-2 border-t border-border pt-2">
-								<p className="px-1 py-0.5 text-2xs text-muted-foreground">思考深度</p>
+								<p className="px-1 py-0.5 text-2xs text-muted-foreground">
+									思考深度 · {current ? `当前：${THINKING_LABELS[current]}` : "当前未知"}
+								</p>
+								<p role="status" className="px-1 text-2xs text-muted-foreground">
+									{pending ? `正在切换到${THINKING_LABELS[pending]}…` : !error && feedback}
+								</p>
 								<div className="flex flex-wrap gap-1 px-1">
 									{model.thinkingLevels.map((level) => (
 										<button
 											key={level}
 											type="button"
-											aria-pressed={model.thinkingLevel === level}
-											disabled={busy || !sessionId || !isTauriHost}
+											aria-pressed={current === level}
+											disabled={busy || !sessionId || !isTauriHost || (current === level && !error)}
 											className={cn(
-												"minds-menu-item rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40",
-												model.thinkingLevel === level && "bg-accent",
+												"minds-menu-item rounded-md border border-border px-2 py-0.5 text-2xs hover:bg-accent disabled:opacity-40 aria-pressed:disabled:opacity-100",
+												current === level && "border-ring bg-accent font-semibold",
 											)}
 											onClick={() => void chooseLevel(level)}
 										>
+											{current === level && "✓ "}
 											{THINKING_LABELS[level]}
 										</button>
 									))}

@@ -12,6 +12,28 @@ use minds_runtime::domain::{
     RuntimeEvent, StopReason, ToolCallEvent, ToolCallPhase, TurnStatus, UsageReport,
 };
 
+/// Apply the same redaction before delivery, replay and persistence.
+pub(crate) fn redact_failure(event: &mut RuntimeEvent) {
+    use minds_agent_trace::sanitize::sanitize_text;
+    match event {
+        RuntimeEvent::Notice { notice }
+            if notice.level == minds_runtime::domain::NoticeLevel::Error =>
+        {
+            notice.message = sanitize_text(&notice.message).chars().take(1024).collect();
+        }
+        RuntimeEvent::ToolCall { event }
+            if event.error.is_some() || event.exit_code.is_some_and(|code| code != 0) =>
+        {
+            event.error = event
+                .error
+                .as_deref()
+                .map(|s| sanitize_text(s).chars().take(300).collect());
+            event.output = event.output.as_deref().map(sanitize_text);
+        }
+        _ => {}
+    }
+}
+
 enum Work {
     Write(PathBuf, Trace, Vec<Span>),
     Flush(mpsc::Sender<()>),
@@ -139,16 +161,23 @@ impl TraceObserver {
                 };
                 session.finish(status, usage.as_ref());
             }
-            RuntimeEvent::Notice { notice } if !session.stopped => {
-                if notice.level == minds_runtime::domain::NoticeLevel::Error {
-                    session.last_error = Some((notice.message.clone(), notice.code.clone()));
-                }
+            RuntimeEvent::Notice { notice }
+                if !session.stopped
+                    && notice.level == minds_runtime::domain::NoticeLevel::Error =>
+            {
+                session.last_error = Some((notice.message.clone(), notice.code.clone()));
             }
             RuntimeEvent::Stopped { reason } => {
                 let status = match reason {
                     StopReason::Crashed => TraceStatus::Failed,
                     StopReason::Shutdown | StopReason::Restarted => TraceStatus::Cancelled,
                 };
+                if status == TraceStatus::Failed && session.last_error.is_none() {
+                    session.last_error = Some((
+                        "引擎连接中断，请重新连接后重试。".into(),
+                        Some("runtime.disconnected".into()),
+                    ));
+                }
                 session.finish(status, None);
                 session.stopped = true;
             }
@@ -214,7 +243,7 @@ impl Session {
                 &TurnUsage {
                     input_tokens: Some(u.input_tokens),
                     output_tokens: Some(u.output_tokens),
-                    cache_read_tokens: Some(u.cache_read_tokens),
+                    cache_read_tokens: u.cache_read_tokens,
                     cache_write_tokens: Some(u.cache_write_tokens),
                     total_tokens: Some(u.total_tokens),
                 },
@@ -229,12 +258,22 @@ impl Session {
         match (status, &last_error) {
             (TraceStatus::Failed, Some((message, code))) => {
                 let kind = match code.as_deref() {
-                    Some("omp.prompt-error") | Some("omp.assistant-error") => "provider-error",
+                    Some("model.retryable") => "provider-retryable",
+                    Some("model.access-denied" | "model.rejected" | "model.error") => {
+                        "provider-error"
+                    }
+                    Some("runtime.disconnected") => "transport",
                     _ => "turn-error",
                 };
                 self.recorder
                     .finish_agent_span_with_error(&agent, kind, message, code.as_deref());
             }
+            (TraceStatus::Failed, None) => self.recorder.finish_agent_span_with_error(
+                &agent,
+                "turn-error",
+                "本轮失败，引擎未提供详细原因。",
+                None,
+            ),
             _ => self.recorder.finish_agent_span(&agent, span_status),
         }
         self.recorder.finish_trace(status);

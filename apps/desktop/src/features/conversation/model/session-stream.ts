@@ -11,7 +11,6 @@ import {
 	initialConversationState,
 	reduceConversation,
 } from "./conversation-state";
-import * as sessionCache from "./session-state-cache";
 import { turnUsageOf } from "./usage-state";
 
 /** Turn ids can restart on reconnect. Deduplicate reports only within one source. */
@@ -59,56 +58,21 @@ export async function consumeBatches(
 	}
 }
 
-/**
- * Reset the transcript and paint it from the session file (or the cache).
- *
- * The reset is synchronous, so a switched-to session never shows the previous
- * one's messages; the file read that follows takes milliseconds where a
- * runtime boot takes seconds. If the session was cached, its state is
- * restored directly instead of reading from disk. A switch during the read
- * must not be painted over by the older session's transcript.
- */
-export async function paintSessionFromDisk(
-	session: SessionRef,
-	set: (patch: Partial<ConversationState>) => void,
-	isCurrent: () => boolean,
-): Promise<void> {
-	const cached = sessionCache.getCachedState(session.sessionId);
-	set({
-		...(cached ?? initialConversationState),
-		sessionTitle: session.title ?? cached?.sessionTitle ?? null,
-		phase: "opening",
-		stopReason: null,
-		error: null,
-	});
-	if (cached) return;
-	const transcript = await readOfflineTranscript(session.sessionId);
-	if (!isCurrent() || !transcript) return;
-	set(transcript);
-}
-
 /** The notice the bridge inserts when the host's log no longer covers a gap. */
 export function isReplayGap(event: RuntimeEvent): boolean {
 	return event.type === "notice" && event.notice.code === "replay.incomplete";
 }
 
-/**
- * The session the shell still holds after a webview reload, or `null` when it
- * holds none.
- *
- * The reload lost the working directory, and the runtime needs it to reopen this
- * session later; the index on disk still knows it. An unreadable index must not
- * cost the live stream, so it degrades to "no directory known" rather than
- * failing the recovery.
- */
-export async function resolveOpenSession(): Promise<SessionRef | null> {
-	if (!isTauriHost) return null;
+/** After a webview reload each host-owned session needs its own listener. */
+export async function resolveOpenSessions(): Promise<SessionRef[]> {
+	if (!isTauriHost) return [];
 	const ids = await listOpenSessions();
-	const sessionId = ids[0];
-	if (!sessionId) return null;
+	if (!ids.length) return [];
 	const summaries = await listSessions().catch(() => []);
-	const summary = summaries.find((entry) => entry.id === sessionId);
-	return { sessionId, cwd: summary?.cwd ?? null, title: summary?.title ?? null };
+	return ids.map((sessionId) => {
+		const summary = summaries.find((entry) => entry.id === sessionId);
+		return { sessionId, cwd: summary?.cwd ?? null, title: summary?.title ?? null };
+	});
 }
 
 /**

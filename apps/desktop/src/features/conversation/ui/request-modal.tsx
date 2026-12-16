@@ -24,7 +24,8 @@ export function RequestModalHost() {
 	const dialogRef = useRef<HTMLDivElement | null>(null);
 	const restoreFocus = useRef<HTMLElement | null>(null);
 
-	const request = pending.find((entry) => entry.requestId === modalRequestId) ?? null;
+	const request =
+		pending.find((entry) => entry.requestId === modalRequestId && needsModal(entry)) ?? null;
 	const headId = pending[0]?.requestId ?? null;
 
 	// A new blocking request that needs focus opens by itself — but never while
@@ -75,7 +76,7 @@ export function RequestModalHost() {
 
 	const submit = async (value: UiAnswer): Promise<void> => {
 		await answer(value);
-		setSubmitted(true);
+		if (answer === useConversationStore.getState().answer) setSubmitted(true);
 	};
 
 	const onKeyDown = (event: React.KeyboardEvent): void => {

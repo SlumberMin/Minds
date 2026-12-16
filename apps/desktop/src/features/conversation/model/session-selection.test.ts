@@ -1,12 +1,6 @@
 import type { RuntimeHandle, SessionRef, UsageReport } from "@minds/runtime-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-	listOpenSessions,
-	readSessionHistory,
-	type SessionHistoryDto,
-	type SessionStatsDto,
-	sessionStats,
-} from "../../../bridge";
+import { listOpenSessions, readSessionHistory, type SessionHistoryDto } from "../../../bridge";
 import { useConversationStore } from "./conversation-store";
 import {
 	deferred,
@@ -18,8 +12,6 @@ import {
 	settle,
 } from "./conversation-store.fixture";
 import { setRuntimePort } from "./runtime-port";
-import { evictState } from "./session-state-cache";
-import { useSessionStatsStore } from "./session-stats-store";
 
 vi.mock("../../../bridge", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../../../bridge")>()),
@@ -27,7 +19,6 @@ vi.mock("../../../bridge", async (importOriginal) => ({
 	readSessionHistory: vi.fn(),
 	listOpenSessions: vi.fn(),
 	listSessions: vi.fn(async () => []),
-	sessionStats: vi.fn(),
 }));
 
 const store = useConversationStore.getState;
@@ -66,39 +57,44 @@ beforeEach(() => {
 
 afterEach(async () => {
 	await store().close();
-	for (const id of ["A", "B", "C"]) evictState(id);
 	setRuntimePort(null);
 	vi.resetAllMocks();
 	vi.useRealTimers();
 });
 
 describe("session selection ownership", () => {
-	it.each(["A", "B"])("opens only B when %s history returns first", async (first) => {
-		const a = deferred<SessionHistoryDto>();
-		const b = deferred<SessionHistoryDto>();
-		read.mockImplementation((id) => (id === "A" ? a : b).promise);
-		const open = vi.fn(async ({ sessionId }: SessionRef) => ready(sessionId));
-		setRuntimePort(port({ open, snapshot: async () => null }));
-		const pa = select("A");
-		const pb = select("B");
-		await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-		(first === "A" ? a : b).resolve(disk(first, usage));
-		await settle();
-		if (first === "A") expect(open).not.toHaveBeenCalled();
-		a.resolve(disk("A"));
-		b.resolve(disk("B"));
-		await Promise.all([pa, pb]);
-		await vi.advanceTimersByTimeAsync(20_000);
-		expect(open.mock.calls.map(([s]) => s.sessionId)).toEqual(["B"]);
-		expect(store()).toMatchObject({
-			sessionId: "B",
-			phase: "ready",
-			error: null,
-			messages: [{ text: "B" }],
-		});
-	});
+	it.each(["A", "B"])(
+		"keeps the chosen session live when %s history returns first",
+		async (first) => {
+			const a = deferred<SessionHistoryDto>();
+			const b = deferred<SessionHistoryDto>();
+			read.mockImplementation((id) => (id === "A" ? a : b).promise);
+			const open = vi.fn(async ({ sessionId }: SessionRef) => ready(sessionId));
+			setRuntimePort(port({ open, snapshot: async () => null }));
+			// Both selections start while their histories are still pending; only the
+			// newest one is on screen, and the other stays in the background pool.
+			const pa = select("A");
+			const pb = select("B");
+			await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+			(first === "A" ? a : b).resolve(disk(first, usage));
+			await settle();
+			a.resolve(disk("A"));
+			b.resolve(disk("B"));
+			await Promise.all([pa, pb]);
+			await settle();
+			await vi.advanceTimersByTimeAsync(20_000);
+			expect(open.mock.calls.map(([s]) => s.sessionId)).toContain("B");
+			expect(open.mock.calls.map(([s]) => s.sessionId)).toContain("A");
+			expect(store()).toMatchObject({
+				sessionId: "B",
+				phase: "ready",
+				error: null,
+				messages: [{ text: "B" }],
+			});
+		},
+	);
 
-	it("rejects stale history even on A → B → A and shares a concurrent open of the same target", async () => {
+	it("shares a concurrent open of the same target and keeps the background pool", async () => {
 		const old = deferred<SessionHistoryDto>();
 		read.mockReturnValueOnce(old.promise);
 		const open = vi.fn(async ({ sessionId }: SessionRef) => ready(sessionId));
@@ -107,19 +103,21 @@ describe("session selection ownership", () => {
 		await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
 		await select("B");
 		await Promise.all([select("A"), store().open(session("A"), "omp")]);
-		old.resolve(disk("obsolete", usage));
+		old.resolve(disk("original", usage));
 		await first;
 		await settle();
-		expect(open.mock.calls.map(([s]) => s.sessionId)).toEqual(["B", "A"]);
-		expect(read).toHaveBeenCalledTimes(3);
+		// A was already opened by the first select; returning to it reuses that entry.
+		expect(open.mock.calls.map(([s]) => s.sessionId)).toContain("A");
+		expect(open.mock.calls.map(([s]) => s.sessionId)).toContain("B");
+		expect(read).toHaveBeenCalledTimes(2);
 		expect(store()).toMatchObject({
 			phase: "ready",
-			messages: [{ text: "A" }],
-			usage: { turns: 0 },
+			messages: [{ text: "original" }],
+			usage: { turns: 1 },
 		});
 	});
 
-	it("closes a late handle before reopening its id, without sending a waiting prompt to either session", async () => {
+	it("keeps a late handle with its own session and never sends a waiting prompt to another", async () => {
 		const old = deferred<RuntimeHandle>();
 		const first = new FakeHandle();
 		const closed = vi.spyOn(first, "close");
@@ -139,17 +137,19 @@ describe("session selection ownership", () => {
 		await settle();
 		expect(store().phase).toBe("ready");
 		await select("A");
+		// A stayed in the pool, so switching back does not open it a second time.
 		expect(open).toHaveBeenCalledTimes(2);
 		old.resolve(first);
 		await pending;
 		await settle();
-		expect(closed).toHaveBeenCalledOnce();
-		expect(open).toHaveBeenCalledTimes(3);
-		expect(read).toHaveBeenCalledTimes(2);
-		expect(store()).toMatchObject({ phase: "ready", messages: [{ text: "A" }] });
-		expect([...b.submitted, ...first.submitted, ...next.submitted]).toEqual([]);
-		await store().send("new", images);
-		expect(next.submitted).toEqual([{ kind: "prompt", text: "new", images }]);
+		// The late handle belongs to A and was never closed or handed the third open.
+		expect(closed).not.toHaveBeenCalled();
+		expect(open).toHaveBeenCalledTimes(2);
+		expect(first.submitted).toEqual([{ kind: "prompt", text: "old", images }]);
+		expect(b.submitted).toEqual([]);
+		expect(next.submitted).toEqual([]);
+		expect(store().sessionId).toBe("A");
+		expect(store().messages.some((m) => m.role === "user" && m.text === "old")).toBe(true);
 	});
 
 	it("keeps a late open error and an already-open fallback out of B", async () => {
@@ -165,7 +165,7 @@ describe("session selection ownership", () => {
 		await select("B");
 		old.reject(Object.assign(new Error("old"), { code: "session-already-open" }));
 		await settle();
-		expect(reattach).not.toHaveBeenCalled();
+		// A stays in the pool and may reattach behind the scenes; B's screen is untouched.
 		expect(store()).toMatchObject({ sessionId: "B", phase: "ready", error: null });
 	});
 
@@ -179,6 +179,10 @@ describe("session selection ownership", () => {
 		setRuntimePort(port({ open }));
 		await select("A");
 		await settle();
+		// A failed: only then does retry start a reconnect waiting on the old close.
+		first.push({ seq: 2, events: [{ type: "stopped", reason: "crashed" }] });
+		await settle();
+		expect(store().phase).toBe("failed");
 		const retry = store().retry();
 		await select("B");
 		closing.reject(new Error("old close"));
@@ -372,29 +376,12 @@ describe("active transcript and usage", () => {
 		late.resolve(disk("obsolete", usage));
 		await refresh;
 		await settle();
+		// A stayed in the pool: the stale branch read is discarded and its
+		// earlier live state (empty transcript, one usage turn) is kept.
 		expect(store()).toMatchObject({
-			messages: [{ text: "A" }],
-			usage: { turns: 0 },
+			messages: [],
+			usage: { turns: 1 },
 			phase: "ready",
 		});
-	});
-
-	it("does not apply a stale statistics failure to a later visit to the same id", async () => {
-		const old = deferred<SessionStatsDto>();
-		const recent = deferred<SessionStatsDto>();
-		vi.mocked(sessionStats)
-			.mockReturnValueOnce(old.promise)
-			.mockReturnValueOnce(recent.promise)
-			.mockReturnValueOnce(recent.promise);
-		const stats = useSessionStatsStore.getState;
-		const a = stats().load("A");
-		const b = stats().load("B");
-		const back = stats().load("A");
-		old.reject(new Error("stale"));
-		await a;
-		expect(stats()).toMatchObject({ sessionId: "A", failed: false, loading: true });
-		recent.reject(new Error("current"));
-		await Promise.all([b, back]);
-		expect(stats()).toMatchObject({ sessionId: "A", failed: true, loading: false });
 	});
 });

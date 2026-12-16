@@ -112,7 +112,7 @@ fn reopening_at_either_leaf_replays_only_its_messages_tools_and_usage() {
     );
     let usage = history.usage.unwrap();
     assert_eq!(usage.total_tokens, 22);
-    assert_eq!(usage.cache_read_tokens, 6);
+    assert_eq!(usage.cache_read_tokens, Some(6));
     assert_eq!(usage.cost.total, 0.25);
 
     entries[0]["leafId"] = json!("result");

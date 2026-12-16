@@ -1,5 +1,5 @@
-import type { TurnStatus } from "@minds/runtime-contract";
-import type { ConversationMessage, TurnEntry } from "./conversation-state";
+import type { RuntimeEvent, TurnStatus } from "@minds/runtime-contract";
+import type { ConversationMessage, SubagentEntry, TurnEntry } from "./conversation-state";
 import type { TurnUsage } from "./usage-state";
 
 /** Record how a turn ended; a yield for an unseen turn creates its entry. */
@@ -31,4 +31,29 @@ export function finishStreaming(
 			return message;
 		return { ...message, status: failed ? "error" : "complete" };
 	});
+}
+
+/**
+ * Fold one subagent event into the list.
+ *
+ * `updated` and `finished` may arrive for an agent the host never saw start (a
+ * reconnect, or an event dropped under backpressure), so a missing entry is
+ * created rather than ignored.
+ */
+export function upsertSubagent(
+	current: SubagentEntry[],
+	event: Extract<RuntimeEvent, { type: "subagent" }>["event"],
+): SubagentEntry[] {
+	const index = current.findIndex((entry) => entry.id === event.subagentId);
+	const existing = index === -1 ? undefined : current[index];
+	const merged: SubagentEntry = {
+		id: event.subagentId,
+		title: event.title ?? existing?.title ?? null,
+		status: event.status ?? existing?.status ?? null,
+		finished: event.phase === "finished" || existing?.finished === true,
+	};
+	if (index === -1) return [...current, merged];
+	const next = [...current];
+	next[index] = merged;
+	return next;
 }

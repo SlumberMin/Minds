@@ -58,7 +58,12 @@ export function compositionOf(usage: UsageTotals): UsageSegment[] {
  * Providers that never emit cacheWrite report 0 for it, which inflates
  * the rate; the UI labels that rather than hiding it.
  */
-export function cacheRateOf(usage: UsageTotals): number | null {
+export function cacheRateOf(usage: {
+	inputTokens: number | null;
+	cacheReadTokens: number | null;
+	cacheWriteTokens: number | null;
+}): number | null {
+	if (usage.cacheReadTokens === null || usage.inputTokens === null) return null;
 	const input = number(usage.inputTokens);
 	const cacheRead = number(usage.cacheReadTokens);
 	const cacheWrite = number(usage.cacheWriteTokens);

@@ -153,8 +153,35 @@ pub(super) fn submit_command(
 pub(super) fn answer_query(
     client: &omp_rpc::Client,
     query: &RuntimeQuery,
+    events: &Sender<RuntimeEvent>,
 ) -> Result<RuntimeQueryResult, RuntimeError> {
     match query {
+        RuntimeQuery::AttachSession(id) => {
+            submit_command(
+                client,
+                &HostCommand::SwitchSession {
+                    session_id: id.clone(),
+                },
+            )
+            .map_err(RuntimeError::Rejected)?;
+            let stats = client
+                .call(&omp_rpc::GetSessionStatsCommand {})
+                .map_err(|error| RuntimeError::Adapter(error.to_string()))?;
+            if &stats.session_id != id {
+                return Err(RuntimeError::Rejected(
+                    "引擎未确认目标会话，已取消连接。".into(),
+                ));
+            }
+            Ok(RuntimeQueryResult::Stats(stats_from_wire(&stats)))
+        }
+        RuntimeQuery::SetThinkingLevel(level) => {
+            submit_command(client, &HostCommand::SetThinkingLevel { level: *level })
+                .map_err(RuntimeError::Rejected)?;
+            let state = client
+                .call(&omp_rpc::GetStateCommand {})
+                .map_err(|error| RuntimeError::Adapter(error.to_string()))?;
+            confirm_thinking(state, events)
+        }
         RuntimeQuery::SessionStats => client
             .call(&omp_rpc::GetSessionStatsCommand {})
             .map(|stats| RuntimeQueryResult::Stats(stats_from_wire(&stats)))
@@ -173,6 +200,22 @@ pub(super) fn answer_query(
             .map(|providers| RuntimeQueryResult::LoginProviders(providers_from_wire(&providers)))
             .map_err(|error| RuntimeError::Unsupported(error.to_string())),
     }
+}
+
+fn confirm_thinking(
+    state: omp_rpc::SessionState,
+    events: &Sender<RuntimeEvent>,
+) -> Result<RuntimeQueryResult, RuntimeError> {
+    // Effective effort alone cannot confirm a selector (auto can resolve to high).
+    let configured = state
+        .configured_thinking_level
+        .ok_or_else(|| RuntimeError::Adapter("引擎未确认思考深度".into()))?;
+    events
+        .send(transport::model_event(state)?)
+        .map_err(|_| RuntimeError::Adapter("会话已断开".into()))?;
+    Ok(RuntimeQueryResult::ThinkingLevel(
+        transport::thinking_level(configured),
+    ))
 }
 
 /// Project the wire's session stats onto the domain shape.
@@ -278,4 +321,54 @@ pub(super) fn translate_images(
         return Err(format!("暂不支持本地图片路径：{source}"));
     }
     Ok(Some(out))
+}
+
+#[cfg(test)]
+mod thinking_tests {
+    use super::*;
+
+    fn state() -> omp_rpc::SessionState {
+        serde_json::from_value(serde_json::json!({
+            "sessionId": "test",
+            "configuredThinkingLevel": "auto",
+            "thinkingLevel": "high",
+            "thinkingLevels": ["auto", "high"],
+            "model": {
+                "id": "m", "name": "M", "provider": "fixture", "api": "test",
+                "baseUrl": "", "reasoning": true, "input": ["text"],
+                "contextWindow": null, "maxTokens": null,
+                "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+            }
+        }))
+        .expect("valid session state")
+    }
+
+    #[test]
+    fn configured_auto_is_returned_and_published_even_when_resolved_to_high() {
+        let (events, received) = channel();
+        assert_eq!(
+            confirm_thinking(state(), &events).expect("confirmed"),
+            RuntimeQueryResult::ThinkingLevel(ThinkingLevel::Auto)
+        );
+        assert!(matches!(
+            received.try_recv(),
+            Ok(RuntimeEvent::ModelChanged {
+                thinking_level: Some(ThinkingLevel::Auto),
+                thinking_levels,
+                ..
+            }) if thinking_levels == [ThinkingLevel::Auto, ThinkingLevel::High]
+        ));
+    }
+
+    #[test]
+    fn effective_effort_alone_or_missing_model_cannot_confirm_a_change() {
+        let (events, received) = channel();
+        let mut missing_selector = state();
+        missing_selector.configured_thinking_level = None;
+        assert!(confirm_thinking(missing_selector, &events).is_err());
+        let mut missing_model = state();
+        missing_model.model = None;
+        assert!(confirm_thinking(missing_model, &events).is_err());
+        assert!(received.try_recv().is_err());
+    }
 }

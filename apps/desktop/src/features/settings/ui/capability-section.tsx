@@ -1,14 +1,14 @@
 import { Button, Switch } from "@minds/ui";
 import { RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-	type CapabilityEntry,
-	capabilityInstall,
-	capabilityList,
-	capabilitySetEnabled,
-	capabilityVerify,
-	isTauriHost,
-} from "../../../bridge";
+import { useState } from "react";
+import { type CapabilityEntry, isTauriHost } from "../../../bridge";
+import { useConversationStore } from "../../conversation/model/conversation-store";
+import { sessionIdle } from "../../conversation/model/session-idle";
+import { useApprovalStatus } from "../model/approval-policy-status";
+import { useApprovalPolicyStore } from "../model/approval-policy-store";
+import { message, useCapabilities } from "../model/use-capabilities";
+
+export { useCapabilities };
 
 const LABEL: Record<CapabilityEntry["state"], string> = {
 	"not-installed": "未安装",
@@ -22,11 +22,14 @@ const LABEL: Record<CapabilityEntry["state"], string> = {
 
 const NOTE: Record<string, string> = {
 	"ego-lite":
-		"安装会下载并运行官方安装脚本：可能弹出系统授权提示（请点「是」），并打开应用引导；完成后点「验证」。",
-	anysearch: "安装会添加搜索服务。验证会向 AnySearch 发送一次示例搜索，匿名搜索有次数限制。",
-	context7: "安装时请在浏览器中授权。验证会向 Context7 发送一次 React 文档查询。",
-	"context-mode": "安装即写入「工具扩展」配置（npx context-mode），随后点「验证」确认服务可用。",
-	hindsight: "安装会打开官方说明页。本地服务需要配置 LLM API Key 才能启动，服务运行后再验证。",
+		"Windows 自动下载安装并校验官方包，系统授权和应用引导由你完成。其他平台请先安装 ego-browser 并加入 PATH。已安装时只检测。",
+	anysearch: "自动配置并验证。验证会向 AnySearch 发送一次示例搜索，匿名搜索有次数限制。",
+	context7: "仅授权需要浏览器。授权后会自动配置并向 Context7 发送一次 React 文档查询。",
+	"context-mode":
+		"自动配置并验证。需要 Node.js 24.15 或更高版本和 npm。首次使用会获取固定版本，并读取工具统计。",
+	hindsight:
+		"需手动部署，服务需要持续运行并自行管理模型密钥。设置环境变量 HINDSIGHT_API_LLM_API_KEY，运行 uvx --from hindsight-api hindsight-local-mcp，保持服务运行。点击「检测并连接」验证本机 8888 端口的默认记忆库。验证只读取一条记录，不写入。",
+	openui: "暂不支持安装，当前版本没有可用的验证接口。",
 };
 
 const PURPOSE: Record<string, string> = {
@@ -38,105 +41,39 @@ const PURPOSE: Record<string, string> = {
 	openui: "用图表和表单展示结果",
 };
 
-const CHECK: Record<string, string> = {
-	installed: "安装检查",
-	"tools-available": "工具检查",
-	"runtime-loadable": "连接检查",
-	"live-test": "只读调用",
-};
-
-function message(failure: unknown) {
-	const text = failure instanceof Error ? failure.message : String(failure);
-	return text.replace(/^([a-z-]+)：/, (prefix, key: string) =>
-		CHECK[key] ? `${CHECK[key]}未通过，` : prefix,
-	);
+function ReloadTools() {
+	const session = useConversationStore((s) => s.sessionId);
+	if (!session) return <p className="text-xs text-muted-foreground">新对话会自动加载变更。</p>;
+	return <ReloadSession key={session} />;
 }
 
-type Action = "list" | "install" | "verify" | "toggle";
-type Operation = { action: Action; id: string; cancel?: () => Promise<void> };
-
-export function useCapabilities() {
-	const [entries, setEntries] = useState<CapabilityEntry[]>([]);
-	const [attempted, setAttempted] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [busy, setBusy] = useState<Operation | null>(null);
-	const [cancelling, setCancelling] = useState(false);
-	const active = useRef<Operation | null>(null);
-
-	const run = useCallback(async (action: Action, id = "", enabled = false) => {
-		if (active.current || !isTauriHost) return;
-		if (action !== "list") setAttempted(true);
-		const op: Operation = { action, id };
-		active.current = op;
-		setBusy({ action, id });
-		setError(null);
-		try {
-			const result = await (() => {
-				switch (action) {
-					case "list":
-						return capabilityList();
-					case "install":
-						return capabilityInstall(id, (cancel) => {
-							op.cancel = cancel;
-						});
-					case "verify":
-						return capabilityVerify(id);
-					case "toggle":
-						return capabilitySetEnabled(id, enabled);
-				}
-			})();
-			if (active.current === op) setEntries(result);
-		} catch (failure) {
-			if (active.current !== op) return;
-			setError(message(failure));
-			if (action !== "list") {
-				// Verification rejects AND persists the failed check. Refresh the
-				// row without losing the diagnostic or leaving an obsolete pass.
-				try {
-					const updated = await capabilityList();
-					if (active.current === op) setEntries(updated);
-				} catch (refresh) {
-					if (active.current === op) {
-						setEntries([]);
-						setError(`${message(failure)} 刷新失败，${message(refresh)}`);
-					}
-				}
-			} else {
-				setEntries([]);
-			}
-		} finally {
-			if (active.current === op) {
-				active.current = null;
-				setBusy(null);
-				setCancelling(false);
-			}
-		}
-	}, []);
-
-	useEffect(() => {
-		void run("list");
-		return () => {
-			const op = active.current;
-			active.current = null;
-			// The attempt may already have ended when the section closes.
-			void op?.cancel?.().catch(() => undefined);
-		};
-	}, [run]);
-
-	async function cancel() {
-		const op = active.current;
-		if (!op?.cancel || cancelling) return;
-		setCancelling(true);
-		try {
-			await op.cancel();
-		} catch (failure) {
-			if (active.current === op) {
-				setError(message(failure));
-				setCancelling(false);
-			}
-		}
-	}
-	return { entries, error, busy, run, cancelling, cancel, attempted };
+function ReloadSession() {
+	const saved = useApprovalPolicyStore((s) => s.policy.mode);
+	const permissions = useApprovalStatus(saved);
+	const blocked =
+		permissions.pending || permissions.loading || permissions.saving || !!permissions.problem;
+	const idle = useConversationStore(sessionIdle);
+	const reconnect = useConversationStore((s) => s.reconnect);
+	const [requested, setRequested] = useState(false);
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+			<span>
+				{permissions.pending
+					? "请先到操作权限确认当前对话的模式，再重新连接。"
+					: requested
+						? "已请求重新连接，连接结果请查看当前对话。"
+						: "新对话会加载变更。当前对话可在空闲时重新连接。"}
+			</span>
+			<Button
+				variant="secondary"
+				size="sm"
+				disabled={!idle || blocked}
+				onClick={() => setRequested(reconnect())}
+			>
+				重新连接当前对话
+			</Button>
+		</div>
+	);
 }
 
 export function CapabilitySection() {
@@ -153,7 +90,13 @@ export function CapabilityPanel({
 	model: CapabilityModel;
 	setup?: boolean;
 }) {
-	const { entries, error, busy, run } = model;
+	const { entries, error, busy, run, results } = model;
+	const [selected, setSelected] = useState<string[]>([]);
+	const targets = entries.filter(
+		({ id, state }) =>
+			selected.includes(id) && !["disabled", "unsupported", "ready"].includes(state),
+	);
+	const failures = results.filter((item) => item.failed).length;
 	return (
 		<section className="flex flex-col gap-3" aria-label="能力中心">
 			<header className="flex items-center justify-between gap-3">
@@ -161,8 +104,8 @@ export function CapabilityPanel({
 					{!setup && <h3 className="text-sm font-medium">能力中心</h3>}
 					<p className="text-xs text-muted-foreground">
 						{setup
-							? "勾选只会展开说明。你可以逐项安装，再单独验证。"
-							: "只有通过验证的能力才会用于任务提示。启停或重新授权后，请新建会话以加载最新工具。"}
+							? "勾选所需能力，可一起安装并验证。未选择的项目不会更改。"
+							: "只有通过验证的能力才会用于任务提示。安装后自动验证，失败时可单独重试。"}
 					</p>
 				</div>
 				<Button
@@ -175,6 +118,24 @@ export function CapabilityPanel({
 					刷新
 				</Button>
 			</header>
+			{setup && targets.length > 0 && (
+				<Button size="sm" disabled={!!busy} onClick={() => void model.batch(targets)}>
+					安装并验证所选能力（{targets.length}）
+				</Button>
+			)}
+			{!busy && results.length > 1 && (
+				<div role="status" className="space-y-1 text-xs text-muted-foreground">
+					<p>
+						已验证 {results.length - failures} 项，失败 {failures} 项。
+					</p>
+					{results.map(({ id, detail, failed }) => (
+						<p key={id} className={failed ? "text-destructive wrap-anywhere" : undefined}>
+							{entries.find((entry) => entry.id === id)?.name ?? id} · {detail}
+						</p>
+					))}
+				</div>
+			)}
+			{!setup && model.changed && !busy && <ReloadTools key={results.map((r) => r.id).join(",")} />}
 			{error && (
 				<p role="alert" className="break-words text-xs text-destructive">
 					{error}
@@ -192,7 +153,18 @@ export function CapabilityPanel({
 			)}
 			<ul className="divide-y divide-border">
 				{entries.map((entry) => (
-					<CapabilityRow key={entry.id} entry={entry} model={model} setup={setup} />
+					<CapabilityRow
+						key={entry.id}
+						entry={entry}
+						model={model}
+						setup={setup}
+						selected={selected.includes(entry.id)}
+						onSelect={(checked) =>
+							setSelected((prev) =>
+								checked ? [...prev, entry.id] : prev.filter((id) => id !== entry.id),
+							)
+						}
+					/>
 				))}
 			</ul>
 		</section>
@@ -203,12 +175,15 @@ function CapabilityRow({
 	entry,
 	model,
 	setup,
+	selected,
+	onSelect,
 }: {
+	selected: boolean;
+	onSelect: (checked: boolean) => void;
 	entry: CapabilityEntry;
 	model: CapabilityModel;
 	setup: boolean;
 }) {
-	const [selected, setSelected] = useState(false);
 	const { busy, run, cancelling, cancel } = model;
 	const { id, state, name } = entry;
 	const installed = state !== "not-installed";
@@ -217,7 +192,16 @@ function CapabilityRow({
 	const authorizing = action === "install" && id === "context7";
 	const selectable = state !== "unsupported" && state !== "ready" && state !== "disabled";
 	const expanded = !setup || (selectable && selected);
-	const status = action === "verify" ? "正在验证…" : LABEL[state];
+	const status =
+		action === "verify"
+			? "正在验证…"
+			: authorizing
+				? "授权并验证中…"
+				: action === "install"
+					? id === "ego-lite"
+						? "安装并验证中…"
+						: "配置并验证中…"
+					: LABEL[state];
 
 	return (
 		<li
@@ -232,7 +216,7 @@ function CapabilityRow({
 						className="size-3.5 shrink-0 accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
 						checked={state === "ready" || expanded}
 						disabled={!selectable || busy !== null}
-						onChange={(event) => setSelected(event.currentTarget.checked)}
+						onChange={(event) => onSelect(event.currentTarget.checked)}
 					/>
 					<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 wrap-anywhere">
 						<span className="text-sm font-medium">{name}</span>
@@ -270,9 +254,15 @@ function CapabilityRow({
 			)}
 			{expanded && state !== "unsupported" && (
 				<div className="flex flex-wrap items-center gap-2 pt-1">
-					{(!setup || !installed) && (
+					{(!setup || !installed || state === "failed") && (
 						<Button size="sm" disabled={busy !== null} onClick={() => void run("install", id)}>
-							{action === "install" ? "安装中…" : installed ? "重新安装" : "安装"}
+							{action === "install"
+								? "安装中…"
+								: id === "hindsight"
+									? "检测并连接"
+									: installed
+										? "重新安装"
+										: "安装"}
 						</Button>
 					)}
 					{authorizing && (

@@ -206,3 +206,37 @@ it("keeps local matches when transcript search fails and retries the current que
 	await search("无结果");
 	expect(container.textContent).toContain("没有找到对话");
 });
+
+it("shows an unsaved background task and routes stop and retry to just that session", async () => {
+	const stopSession = vi.fn(async () => true);
+	const focusSession = vi.fn();
+	const task = {
+		id: "background",
+		title: "编译",
+		label: "运行中",
+		working: true,
+		closing: false,
+		error: null,
+	};
+	await act(async () =>
+		useConversationStore.setState({ stopSession, focusSession, sessions: [task] }),
+	);
+	expect(container.textContent).toContain("已打开 1 / 6");
+	await click('button[title="编译"]');
+	expect(focusSession).toHaveBeenCalledWith("background");
+	await click('[aria-label="停止并关闭「编译」"]');
+	expect(stopSession).toHaveBeenCalledWith("background");
+	await act(async () =>
+		useConversationStore.setState({ sessions: [{ ...task, closing: true, label: "停止中" }] }),
+	);
+	expect(button('[aria-label="停止并关闭「编译」"]').disabled).toBe(true);
+	await act(async () =>
+		useConversationStore.setState({
+			sessions: [{ ...task, label: "停止失败", error: "停止超时" }],
+		}),
+	);
+	expect(container.querySelector('[role="alert"]')?.textContent).toContain("停止超时");
+	await click('[aria-label="重试停止「编译」"]');
+	expect(stopSession).toHaveBeenCalledTimes(2);
+	expect(stopSession).toHaveBeenLastCalledWith("background");
+});

@@ -25,6 +25,10 @@ fn probe_for(
         for (method, result) in methods {
             let (mut stream, headers, bytes) = socket.request();
             match provider {
+                Provider::Hindsight => {
+                    assert!(!headers.contains("authorization:"));
+                    assert!(!headers.contains("x-anysearch-client:"));
+                }
                 Provider::Context7 => {
                     assert!(headers.contains("authorization: bearer test-only\r\n"))
                 }
@@ -40,6 +44,10 @@ fn probe_for(
             assert_eq!(input["method"], method);
             if method == "tools/call" {
                 match provider {
+                    Provider::Hindsight => {
+                        assert_eq!(input["params"]["name"], "list_memories");
+                        assert_eq!(input["params"]["arguments"]["limit"], 1);
+                    }
                     Provider::Context7 => {
                         assert_eq!(input["params"]["name"], "resolve-library-id");
                         assert_eq!(input["params"]["arguments"]["libraryName"], "react");
@@ -167,4 +175,15 @@ fn rejects_malformed_or_mismatched_replies_and_redacts_server_errors() {
         parse_reply(br#"{"jsonrpc":"2.0","id":1,"result":{"ok":true}}"#, 1),
         Ok(Some(json!({"ok":true})))
     );
+}
+
+#[test]
+fn local_hindsight_probe_only_lists_memory_without_credentials_or_writes() {
+    let (reg, result) = probe_for(
+        Provider::Hindsight,
+        json!([{"name":"retain"},{"name":"recall"},{"name":"reflect"},{"name":"list_memories"}]),
+        Some(json!({"content":[{"type":"text","text":"[]"}]})),
+    );
+    result.unwrap();
+    assert_eq!(reg.get("hindsight").unwrap().status, Status::Ready);
 }

@@ -21,22 +21,23 @@ export interface SessionWorkspace {
  */
 export function useSessionWorkspace(cwd: string | null): SessionWorkspace {
 	const workspaces = useWorkspaceStore((state) => state.workspaces);
-	const [locatedId, setLocatedId] = useState<string | null>(null);
+	const [located, setLocated] = useState<{ cwd: string; id: string | null } | null>(null);
 	const [resolving, setResolving] = useState(false);
 
 	useEffect(() => {
 		if (!cwd || !isTauriHost) {
-			setLocatedId(null);
+			setLocated(null);
+			setResolving(false);
 			return;
 		}
 		let cancelled = false;
 		setResolving(true);
 		void locatePath(cwd)
-			.then((located) => {
-				if (!cancelled) setLocatedId(located?.workspaceId ?? null);
+			.then((match) => {
+				if (!cancelled) setLocated({ cwd, id: match?.workspaceId ?? null });
 			})
 			.catch(() => {
-				if (!cancelled) setLocatedId(null);
+				if (!cancelled) setLocated({ cwd, id: null });
 			})
 			.finally(() => {
 				if (!cancelled) setResolving(false);
@@ -50,7 +51,8 @@ export function useSessionWorkspace(cwd: string | null): SessionWorkspace {
 	// still in that project: the host resolves the same id to the same root.
 	const sessionId = useConversationStore((state) => state.sessionId);
 	const started = useTaskWorkspaceStore((state) => taskWorkspaceFor(state, sessionId));
-	const id = locatedId ?? (cwd ? null : started);
+	const bound = useConversationStore((state) => state.workspaceId);
+	const id = bound ?? (cwd ? (located?.cwd === cwd ? located.id : null) : started);
 	const workspace = id ? (workspaces.find((entry) => entry.id === id) ?? null) : null;
 	return { workspace, resolving };
 }

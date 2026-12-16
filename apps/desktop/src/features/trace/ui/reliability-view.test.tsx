@@ -29,6 +29,7 @@ describe("observed usage and terminal statuses", () => {
 			"缓存写入0",
 		]);
 		expect(report.textContent).toContain("共记录 3 轮对话");
+		expect(report.textContent).toContain("缓存命中率 31%");
 		expect(report.textContent).toContain("其中 1 步失败（33%）");
 		expect(report.textContent).toContain("已统计 1 轮对话，另有 2 轮用量未知");
 		const { usage } = parseTraceDetail(fixture.detail);
@@ -55,7 +56,7 @@ describe("observed usage and terminal statuses", () => {
 		});
 		expect(report.textContent).toContain("所有轮次的用量均未知");
 		expect(report.textContent).toContain("缓存读取未知");
-		expect(report.textContent).not.toContain("命中");
+		expect(report.textContent).toContain("缓存命中率 未知");
 		expect(renderToStaticMarkup(<TurnUsageLine usage={null} />)).toContain("本轮用量未知");
 		expect(renderSummary({ totalTokens: null }).textContent).toContain("已知总量未知");
 	});

@@ -14,13 +14,23 @@ use super::*;
 /// `model_changed` is an empty notification, so the value has to come from
 /// `get_state`. Called at bind time and after a change.
 pub(super) fn announce_model(client: &omp_rpc::Client, events: &Sender<RuntimeEvent>) {
-    let Ok(state) = client.call(&omp_rpc::GetStateCommand {}) else {
-        return;
-    };
-    let Some(model) = state.model else {
-        return;
-    };
-    let _ = events.send(RuntimeEvent::ModelChanged {
+    if let Ok(event) = read_model(client) {
+        let _ = events.send(event);
+    }
+}
+
+pub(super) fn read_model(client: &omp_rpc::Client) -> Result<RuntimeEvent, RuntimeError> {
+    let state = client
+        .call(&omp_rpc::GetStateCommand {})
+        .map_err(|error| RuntimeError::Adapter(error.to_string()))?;
+    model_event(state)
+}
+
+pub(super) fn model_event(state: omp_rpc::SessionState) -> Result<RuntimeEvent, RuntimeError> {
+    let model = state
+        .model
+        .ok_or_else(|| RuntimeError::Adapter("引擎未返回当前模型".into()))?;
+    Ok(RuntimeEvent::ModelChanged {
         provider: model.provider,
         model_id: model.id,
         model_name: model.name,
@@ -34,7 +44,7 @@ pub(super) fn announce_model(client: &omp_rpc::Client, events: &Sender<RuntimeEv
             .into_iter()
             .map(thinking_level)
             .collect(),
-    });
+    })
 }
 
 /// Map the runtime's effective selector onto the domain's. `Inherit` means the
@@ -92,19 +102,22 @@ pub(super) fn announce_bound(
     events: &Sender<RuntimeEvent>,
     requested: &str,
     session_cell: &host_bridge::SessionCell,
+    cwd: Option<String>,
 ) {
     let _ = events.send(RuntimeEvent::Bound {
         session: minds_runtime::domain::SessionRef {
             session_id: requested.to_string(),
-            cwd: None,
+            cwd: cwd.clone(),
             title: None,
         },
     });
     let Ok(state) = client.call(&omp_rpc::GetStateCommand {}) else {
         return;
     };
-    // HostTool calls are audited under the runtime's own id from here on.
-    if !state.session_id.is_empty()
+    // A host-owned session keeps its host id. An unbound probe can pick up
+    // the runtime id until a successful takeover assigns the new owner.
+    if requested.is_empty()
+        && !state.session_id.is_empty()
         && let Ok(mut cell) = session_cell.write()
     {
         *cell = state.session_id.clone();
@@ -116,7 +129,7 @@ pub(super) fn announce_bound(
     let _ = events.send(RuntimeEvent::Bound {
         session: minds_runtime::domain::SessionRef {
             session_id: state.session_id,
-            cwd: None,
+            cwd,
             title: state.session_name,
         },
     });
@@ -143,18 +156,17 @@ pub(super) fn startup_notice(problem: startup::StartupProblem) -> RuntimeEvent {
 pub(super) fn run_session(
     client: omp_rpc::Client,
     frames: Receiver<omp_rpc::Event>,
-    _descriptor: RuntimeDescriptor,
+    session_cell: host_bridge::SessionCell,
     commands: Receiver<HostCommand>,
     queries: Receiver<QueryJob>,
     events: Sender<RuntimeEvent>,
     shutdown: Receiver<StopReason>,
-    mut child: std::process::Child,
+    process: RuntimeProcess,
     mut stderr: Option<std::process::ChildStderr>,
     replay_history: bool,
 ) {
     let mut translator = translate::Translator::new();
     let mut open = true;
-    let mut exited_normally = false;
 
     // Replay the transcript unless the host already painted it from the session
     // file — in that case replaying would render every message twice. A failure
@@ -166,8 +178,7 @@ pub(super) fn run_session(
                 for event in history {
                     if events.send(event).is_err() {
                         let _ = client.close();
-                        let _ = child.kill();
-                        let _ = child.wait();
+                        process.stop();
                         return;
                     }
                 }
@@ -215,7 +226,15 @@ pub(super) fn run_session(
         // rare and short; answering one delays the next frame poll by that
         // round trip only.
         while let Ok((query, reply)) = queries.try_recv() {
-            let _ = reply.send(answer_query(&client, &query));
+            let result = answer_query(&client, &query, &events);
+            if let (RuntimeQuery::AttachSession(id), Ok(RuntimeQueryResult::Stats(_))) =
+                (&query, &result)
+            {
+                *session_cell.write().expect("session identity") = id.clone();
+                announce_bound(&client, &events, id, &session_cell, None);
+                announce_model(&client, &events);
+            }
+            let _ = reply.send(result);
         }
 
         if let Ok(reason) = shutdown.try_recv() {
@@ -241,10 +260,9 @@ pub(super) fn run_session(
                 // The stream ended without a shutdown, so the process is gone
                 // or is going. Read its stderr now: that is where OMP reports
                 // argument and startup problems.
-                let problem = factory_failure(&mut child, stderr.take());
+                let problem = factory_failure(&process, stderr.take());
                 if let Some(problem) = problem {
                     let _ = events.send(startup_notice(problem));
-                    exited_normally = true;
                 }
                 let _ = events.send(RuntimeEvent::Stopped {
                     reason: StopReason::Crashed,
@@ -254,12 +272,7 @@ pub(super) fn run_session(
         }
     }
     let _ = client.close();
-    // Dropping a Child does not stop it: kill and reap so a detached runtime
-    // can never outlive the session that spawned it. On an already-exited
-    // child both calls simply error and are ignored.
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = exited_normally;
+    process.stop();
 }
 
 /// Classify why the runtime stopped after its event stream ended.
@@ -268,13 +281,10 @@ pub(super) fn run_session(
 /// failure, and the child's stderr is the only place a real reason can come
 /// from: validation errors exit 0, so the exit code alone says nothing.
 fn factory_failure(
-    child: &mut std::process::Child,
+    process: &RuntimeProcess,
     stderr: Option<std::process::ChildStderr>,
 ) -> Option<startup::StartupProblem> {
-    if child.try_wait().ok().flatten().is_none() {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
+    process.stop();
     let text = stderr
         .map(|mut handle| {
             use std::io::Read;

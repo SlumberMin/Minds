@@ -28,6 +28,7 @@ let container: HTMLElement;
 let root: Root;
 let saved: PolicyMode;
 let current: unknown;
+const reconnect = vi.fn<() => boolean>();
 const start = vi.fn<() => void>();
 const answer = vi.fn<() => Promise<void>>();
 const abort = vi.fn<() => Promise<void>>();
@@ -71,7 +72,12 @@ beforeEach(() => {
 	});
 	commands.register({ id: "session.new", title: "新建任务", group: "会话", run: start });
 	useApprovalPolicyStore.setState(useApprovalPolicyStore.getInitialState(), true);
-	useConversationStore.setState({ sessionId: "s", phase: "ready", answer, abort });
+	reconnect.mockImplementation(() => {
+		current = saved;
+		useConversationStore.setState({ retry: async () => {}, phase: "ready" });
+		return true;
+	});
+	useConversationStore.setState({ sessionId: "s", phase: "ready", answer, abort, reconnect });
 	container = document.createElement("div");
 	document.body.appendChild(container);
 	root = createRoot(container);
@@ -105,13 +111,14 @@ describe("live approval status", () => {
 		await click("完全访问");
 		await click("确认开启完全访问");
 		expect(saved).toBe("yolo");
-		expect(button("当前修改前询问 · 待切换").title).toContain("新建任务后才会使用「完全访问」");
+		expect(button("当前修改前询问 · 待切换").title).toContain("本轮结束后自动切换到「完全访问」");
+		await click("当前修改前询问 · 待切换");
 		expect(container.textContent).toContain("已有请求仍需你处理");
-		expect(button("新建任务并应用").disabled).toBe(true);
+		expect(reconnect).not.toHaveBeenCalled();
 		await act(async () => {
 			useConversationStore.setState({ phase: "streaming", pendingRequests: [] });
 		});
-		expect(button("新建任务并应用").disabled).toBe(true);
+		expect(reconnect).not.toHaveBeenCalled();
 		expect(start).not.toHaveBeenCalled();
 		expect(answer).not.toHaveBeenCalled();
 		expect(abort).not.toHaveBeenCalled();
@@ -131,13 +138,56 @@ describe("live approval status", () => {
 				});
 			});
 		});
-		await click("新建任务并应用");
-		expect(start).toHaveBeenCalledTimes(1);
-		current = "yolo";
-		await act(async () => {
-			useConversationStore.setState({ sessionId: "next" });
-		});
+		expect(reconnect).toHaveBeenCalledTimes(1);
+		expect(start).not.toHaveBeenCalled();
+		expect(useConversationStore.getState().sessionId).toBe("s");
 		expect(button("完全访问").title).toContain("当前对话使用");
+	});
+
+	it("switches both ways in place and does not start a new task", async () => {
+		await act(async () => {
+			root.render(<Header />);
+		});
+		await click("修改前询问");
+		await click("完全访问");
+		await click("确认开启完全访问");
+		expect(button("完全访问").title).toContain("当前对话使用");
+		await click("完全访问");
+		await click("只读");
+		expect(button("只读").title).toContain("当前对话使用");
+		expect(reconnect).toHaveBeenCalledTimes(2);
+		expect(start).not.toHaveBeenCalled();
+		expect(useConversationStore.getState().sessionId).toBe("s");
+	});
+
+	it("cancels a queued switch when the user returns to the running mode", async () => {
+		useConversationStore.setState({ phase: "streaming" });
+		await act(async () => {
+			root.render(<Header />);
+		});
+		await click("修改前询问");
+		await click("完全访问");
+		await click("确认开启完全访问");
+		await click("当前修改前询问 · 待切换");
+		await click("修改前询问");
+		await act(async () => {
+			useConversationStore.setState({ phase: "settled" });
+		});
+		expect(saved).toBe("ask-before-write");
+		expect(reconnect).not.toHaveBeenCalled();
+	});
+
+	it("does not interrupt the current session if saving fails", async () => {
+		await act(async () => {
+			root.render(<Header />);
+		});
+		await click("修改前询问");
+		await click("完全访问");
+		invoke.mockRejectedValueOnce(new Error("save"));
+		await click("确认开启完全访问");
+		expect(reconnect).not.toHaveBeenCalled();
+		expect(saved).toBe("ask-before-write");
+		expect(container.textContent).toContain("未保存");
 	});
 
 	it("warns about a recovered full-access session even when new tasks are read-only", async () => {

@@ -82,7 +82,9 @@ export function UsagePanel({
 		return (
 			<section aria-label="用量" className="glass-card rounded-2xl p-3.5">
 				<h2 className="text-2xs font-medium tracking-wide text-muted-foreground uppercase">用量</h2>
-				<p className="mt-1.5 text-2xs text-muted-foreground">完成第一轮对话后显示。</p>
+				<p className="mt-1.5 text-2xs text-muted-foreground">
+					完成第一轮对话后显示。缓存命中率未知。
+				</p>
 			</section>
 		);
 	}
@@ -113,11 +115,7 @@ export function UsagePanel({
 				<Anchor
 					label="缓存命中率"
 					value={cacheRate === null ? "未知" : `${Math.round(cacheRate * 100)}%`}
-					title={
-						cacheRate === null
-							? "尚无提示侧用量数据：缓存读取 /（输入 + 缓存读取 + 缓存写入）"
-							: `缓存读取 ${formatTokens(usage.cacheReadTokens)} /（输入 ${formatTokens(usage.inputTokens)} + 缓存读取 + 缓存写入 ${formatTokens(usage.cacheWriteTokens)}）；缓存写入未上报时按 0 计算，命中率可能高估`
-					}
+					title={`缓存读取 /（输入 + 缓存读取 + 缓存写入）。输入 ${usage.inputTokens}，缓存读取 ${usage.cacheReadTokens ?? "未知"}，缓存写入 ${usage.cacheWriteTokens}。缓存写入未上报时按 0 计算，命中率可能高估。`}
 				/>
 				{context && (
 					<Anchor
@@ -146,9 +144,9 @@ export function UsagePanel({
 					上下文接近上限，建议开新对话或压缩上下文。
 				</p>
 			)}
-			{usage.turns >= LONG_SESSION_TURNS && (
+			{Math.max(usage.turns, stats?.assistantMessages ?? 0) >= LONG_SESSION_TURNS && (
 				<p className="mt-1.5 text-2xs text-muted-foreground">
-					已累积 {usage.turns} 轮：每轮都会重发缓存上下文，阶段任务告一段落后可考虑新开对话。
+					对话较长，每轮可能重复读取大量上下文。阶段任务完成后可考虑新开对话。
 				</p>
 			)}
 

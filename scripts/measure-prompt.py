@@ -53,6 +53,8 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return self.send_error(404)
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         messages = req["messages"]
+        if getattr(self.server, "parallel", None) is not None:
+            return self.parallel_reply(messages)
         first = MARK in str(messages) and not any(
             msg["role"] in ("assistant", "tool") for msg in messages
         )
@@ -87,6 +89,22 @@ class Provider(http.server.BaseHTTPRequestHandler):
             self.chunk({}, "stop")
         self.wfile.write(b"data: [DONE]\n\n")
 
+    def parallel_reply(self, messages):
+        markers = [m for m in ("MINDS_LEFT", "MINDS_RIGHT") if m in str(messages)]
+        if len(markers) != 1:
+            return self.send_error(400)
+        try:
+            self.server.parallel.wait(timeout=15)
+        except threading.BrokenBarrierError:
+            return self.send_error(408)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.chunk({"role": "assistant"})
+        self.chunk({"content": markers[0]})
+        self.chunk({}, "stop")
+        self.wfile.write(b"data: [DONE]\n\n")
+
     def chunk(self, delta, reason=None):
         data = {
             "id": "demo", "object": "chat.completion.chunk", "created": 1234,
@@ -96,7 +114,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.wfile.write(("data: " + json.dumps(data) + "\n\n").encode())
 
 
-def run(executable, omp, home, minds, project, measure):
+def run(executable, omp, home, minds, project, measure, sessions=False):
     agent = home / ".omp" / "agent"
     agent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home),
@@ -111,10 +129,27 @@ def run(executable, omp, home, minds, project, measure):
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
         server.measure = measure
         server.samples = []
-        (agent / "models.yml").write_text(CONFIG.format(port=server.server_port), encoding="utf-8")
+        config = CONFIG.format(port=server.server_port)
+        if sessions:
+            server.parallel = threading.Barrier(2)
+            config = config.replace("input: [text]", "reasoning: true\n        input: [text]")
+        (agent / "models.yml").write_text(config, encoding="utf-8")
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            if sessions:
+                for case in [
+                    "commands::session::open::resume::tests::reconnect_keeps_confirmed_thinking_level",
+                    "session::tests::parallel::two_engines_run_in_parallel_and_twenty_reopens_release_their_slots",
+                ]:
+                    check = subprocess.run(
+                        [executable, case, "--exact", "--ignored"], env=env,
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180
+                    )
+                    if check.returncode or b"1 passed" not in check.stdout:
+                        raise RuntimeError(f"Isolated probe failed: {case} (exit {check.returncode})")
+                    print(f"Passed {case}", flush=True)
+                return
             result = subprocess.run(
                 [executable, TEST, "--exact", "--ignored"], env=env,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60
@@ -135,6 +170,7 @@ def run(executable, omp, home, minds, project, measure):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--omp", required=True, type=Path, action="append")
+    parser.add_argument("--sessions", action="store_true", help="Probe concurrent sessions, reconnect and slot cleanup")
     parser.add_argument("--tokens", action="store_true")
     parser.add_argument("--project", action="store_true", help="Include a fixture AGENTS.md")
     args = parser.parse_args()
@@ -147,6 +183,9 @@ def main():
     for path in args.omp:
         omp = path.resolve(strict=True)
         with tempfile.TemporaryDirectory(prefix="minds-omp-bench-") as home:
+            if args.sessions:
+                run(executable, omp, Path(home), True, False, measure, sessions=True)
+                continue
             for minds in (True, False):
                 row = run(executable, omp, Path(home), minds, args.project, measure)
                 print(omp, "o200k_base" if args.tokens else "chars", row, flush=True)

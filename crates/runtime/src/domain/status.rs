@@ -8,6 +8,10 @@ use super::*;
 /// derivable from the session file belongs to the offline readers, not here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeQuery {
+    /// Move a prewarmed process to an existing session and confirm its identity.
+    AttachSession(String),
+    /// Apply a session selector and return the configuration read back from the runtime.
+    SetThinkingLevel(ThinkingLevel),
     /// The runtime's authoritative totals for its attached session.
     SessionStats,
     /// Which of these sessions a running process owns, probed without taking
@@ -63,6 +67,7 @@ pub struct LoginProvider {
 /// The answer to a [`RuntimeQuery`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum RuntimeQueryResult {
+    ThinkingLevel(ThinkingLevel),
     Stats(SessionStats),
     Lease {
         held: Vec<String>,
@@ -131,7 +136,8 @@ pub struct SubagentEvent {
 pub struct UsageReport {
     pub input_tokens: i64,
     pub output_tokens: i64,
-    pub cache_read_tokens: i64,
+    /// None means the runtime did not report cache reads.
+    pub cache_read_tokens: Option<i64>,
     pub cache_write_tokens: i64,
     pub total_tokens: i64,
     pub cost: UsageCost,

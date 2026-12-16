@@ -135,27 +135,24 @@ fn tool_result_event(message: &serde_json::Value) -> Option<RuntimeEvent> {
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let output = message
-        .get("content")
-        .and_then(serde_json::Value::as_array)
-        .map(|blocks| {
-            blocks
-                .iter()
-                .filter_map(|block| block.get("text").and_then(serde_json::Value::as_str))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .unwrap_or_default();
-    let failed = message.get("isError").and_then(serde_json::Value::as_bool) == Some(true);
+    let (output, exit_code) = crate::translate::summarise_tool_result(Some(message));
+    let failed = message.get("isError").and_then(serde_json::Value::as_bool) == Some(true)
+        || exit_code.is_some_and(|code| code != 0);
+    let pruned = message.get("prunedAt").is_some_and(|time| !time.is_null());
+    let output = if pruned {
+        Some("较早的工具输出已由引擎精简。".into())
+    } else {
+        output
+    };
     Some(RuntimeEvent::ToolCall {
         event: ToolCallEvent {
             call_id,
             phase: ToolCallPhase::Finished,
             tool,
             input: None,
-            error: failed.then(|| output.clone()),
-            output: Some(output),
-            exit_code: None,
+            error: failed.then(|| crate::translate::tool_failure(Some(message), exit_code)),
+            output,
+            exit_code,
         },
     })
 }
@@ -278,6 +275,19 @@ mod tests {
             }
             other => panic!("expected a tool call, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn pruned_failures_keep_the_error_without_replaying_the_large_output() {
+        let value = serde_json::json!({"role":"toolResult","toolCallId":"c1","toolName":"bash",
+            "isError":true, "content":[{"type":"text","text":"x".repeat(12000)}],
+            "details":{"stderr":"python: command not found","exitCode":127},"prunedAt":123});
+        let Some(RuntimeEvent::ToolCall { event }) = tool_result_event(&value) else {
+            panic!()
+        };
+        assert_eq!(event.exit_code, Some(127));
+        assert!(event.error.unwrap().contains("command not found"));
+        assert!(event.output.unwrap().contains("已由引擎精简"));
     }
 
     #[test]

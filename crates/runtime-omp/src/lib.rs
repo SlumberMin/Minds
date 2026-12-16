@@ -47,6 +47,8 @@ pub use host_bridge::SessionToolMode;
 
 mod frames;
 mod launch;
+mod process;
+use process::RuntimeProcess;
 mod requests;
 mod transport;
 
@@ -101,6 +103,7 @@ pub struct OmpAdapter {
     events: Option<Receiver<RuntimeEvent>>,
     shutdown: Sender<StopReason>,
     worker: Option<JoinHandle<()>>,
+    process: RuntimeProcess,
 }
 
 impl OmpAdapter {
@@ -143,7 +146,6 @@ impl OmpAdapter {
         let (shutdown_tx, shutdown_rx) = channel();
 
         let descriptor = OmpLaunch::descriptor(version);
-        let worker_descriptor = descriptor.clone();
         // Echoed back on `bound` before the runtime reports its own id.
         let requested_session = launch.session_id.clone().unwrap_or_default();
         let replay_history = launch.replay_history;
@@ -160,6 +162,8 @@ impl OmpAdapter {
                 .clone()
                 .unwrap_or_else(|| requested_session.clone());
         }
+        let process = RuntimeProcess::default();
+        let running = process.clone();
         let worker = std::thread::Builder::new()
             .name("omp-runtime".into())
             .spawn(move || {
@@ -194,6 +198,7 @@ impl OmpAdapter {
                 let stderr = child.stderr.take();
                 let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
                     let _ = child.kill();
+                    let _ = child.wait();
                     let _ = event_tx.send(startup_notice(startup::StartupProblem::Unknown {
                         detail: "runtime closed its pipes".into(),
                     }));
@@ -203,6 +208,15 @@ impl OmpAdapter {
                     return;
                 };
 
+                if let Err(error) = running.own(child) {
+                    let _ = event_tx.send(startup_notice(startup::StartupProblem::Unknown {
+                        detail: format!("无法管理引擎进程：{error}"),
+                    }));
+                    let _ = event_tx.send(RuntimeEvent::Stopped {
+                        reason: StopReason::Crashed,
+                    });
+                    return;
+                }
                 match omp_rpc::Client::from_io(stdout, stdin, omp_rpc::ClientOptions::default()) {
                     Ok((client, frames)) => {
                         // Register host-provided tools (web fetch, notebook edit, etc.)
@@ -243,7 +257,16 @@ impl OmpAdapter {
                         // OMP only accepts a lowercase UUID on `--session-id`
                         // and the host's ids are opaque strings, so the bind is
                         // announced from what the runtime itself reports.
-                        announce_bound(&client, &event_tx, &requested_session, &session_cell);
+                        announce_bound(
+                            &client,
+                            &event_tx,
+                            &requested_session,
+                            &session_cell,
+                            launch
+                                .cwd
+                                .as_ref()
+                                .map(|dir| dir.to_string_lossy().into_owned()),
+                        );
                         // The header shows which model a reply came from, and
                         // `model_changed` carries no value, so this is the one
                         // place the model is published.
@@ -251,12 +274,12 @@ impl OmpAdapter {
                         run_session(
                             client,
                             frames,
-                            worker_descriptor,
+                            session_cell,
                             command_rx,
                             query_rx,
                             event_tx,
                             shutdown_rx,
-                            child,
+                            running,
                             stderr,
                             replay_history,
                         )
@@ -264,8 +287,7 @@ impl OmpAdapter {
                     Err(error) => {
                         // The handshake failed. Give the child a moment to flush
                         // and exit, then read whatever it wrote to stderr.
-                        let _ = child.kill();
-                        let _ = child.wait();
+                        running.stop();
                         let stderr_text = stderr
                             .map(|mut handle| {
                                 use std::io::Read;
@@ -292,6 +314,7 @@ impl OmpAdapter {
             events: Some(event_rx),
             shutdown: shutdown_tx,
             worker: Some(worker),
+            process,
         })
     }
 }
@@ -337,6 +360,11 @@ impl Drop for OmpAdapter {
     fn drop(&mut self) {
         let _ = self.shutdown.send(StopReason::Shutdown);
         if let Some(worker) = self.worker.take() {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+            while !worker.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            self.process.stop();
             let _ = worker.join();
         }
     }

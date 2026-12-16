@@ -29,6 +29,9 @@ pub type AdapterFactory =
 /// Where a batch goes. The Tauri layer implements this as an `emit`.
 pub type BatchSink = Arc<dyn Fn(EventBatch) + Send + Sync>;
 
+mod close;
+use close::Closing;
+pub(crate) use close::SessionLease;
 mod record;
 mod worker;
 use record::SessionRecord;
@@ -81,11 +84,11 @@ enum Control {
     Stop(ShutdownMode),
 }
 
-#[derive(Debug)]
 struct LiveSession {
     controls: Sender<Control>,
     record: Arc<Mutex<SessionRecord>>,
     approval: Option<SessionApproval>,
+    closing: Option<Closing>,
 }
 
 /// Owns every open session. Cloneable handle over shared state.
@@ -166,6 +169,7 @@ impl SessionManager {
     ///
     /// The pre-started process is used once; `factory` still backs every restart,
     /// because a crashed runtime cannot be revived and must be rebuilt.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn open_with(
         &self,
         session_id: String,
@@ -175,6 +179,20 @@ impl SessionManager {
         sink: BatchSink,
         config: PumpConfig,
     ) -> Result<RuntimeDescriptor, SessionError> {
+        let lease = self.reserve(&session_id)?;
+        self.start(lease, factory, warm, approval, sink, config)
+    }
+
+    pub(crate) fn start(
+        &self,
+        lease: SessionLease,
+        factory: AdapterFactory,
+        warm: Option<Box<dyn RuntimeAdapter>>,
+        approval: Option<SessionApproval>,
+        sink: BatchSink,
+        config: PumpConfig,
+    ) -> Result<RuntimeDescriptor, SessionError> {
+        let session_id = lease.id.clone();
         let mut adapter = match warm {
             Some(adapter) => adapter,
             None => factory()?,
@@ -185,18 +203,6 @@ impl SessionManager {
             .ok_or_else(|| SessionError::Runtime("adapter has no event stream".into()))?;
 
         let mut inner = self.inner.lock().expect("session manager lock");
-        let process_id = inner.next_process_id;
-        inner.next_process_id += 1;
-
-        match inner.slots.claim(&session_id, process_id, 1) {
-            Ok(()) => {}
-            Err(SlotError::Occupied(owner)) => {
-                return Err(SessionError::AlreadyOpen {
-                    session_id: format!("{session_id} (held by process {})", owner.process_id),
-                });
-            }
-        }
-
         let (control_tx, control_rx) = channel();
 
         // Every batch is recorded on its way out, so a listener that arrives
@@ -205,7 +211,11 @@ impl SessionManager {
         // that has already been broadcast.
         let record = Arc::new(Mutex::new(SessionRecord::new(descriptor.id.clone())));
         let recorder = Arc::clone(&record);
-        let recording_sink: BatchSink = Arc::new(move |batch: EventBatch| {
+        let recording_sink: BatchSink = Arc::new(move |mut batch: EventBatch| {
+            batch
+                .events
+                .iter_mut()
+                .for_each(crate::trace_observer::redact_failure);
             recorder.lock().expect("session record").observe(&batch);
             sink(batch);
         });
@@ -216,11 +226,11 @@ impl SessionManager {
                 controls: control_tx,
                 record,
                 approval,
+                closing: None,
             },
         );
         drop(inner);
 
-        let manager = self.clone();
         std::thread::Builder::new()
             .name(format!("session-{session_id}"))
             .spawn(move || {
@@ -232,7 +242,9 @@ impl SessionManager {
                     config,
                     factory,
                 );
-                manager.forget(&session_id);
+                // OMP joins its runtime thread in Drop. Keep the slot until then.
+                drop(adapter);
+                drop(lease);
             })
             .map_err(|error| SessionError::Runtime(format!("spawn session thread: {error}")))?;
 
@@ -278,6 +290,9 @@ impl SessionManager {
             .sessions
             .get(session_id)
             .ok_or(SessionError::UnknownSession)?;
+        if session.closing.is_some() {
+            return Err(SessionError::Runtime("会话正在关闭，请稍后重试。".into()));
+        }
         session
             .controls
             .send(control)
@@ -299,6 +314,9 @@ impl SessionManager {
     pub fn snapshot(&self, session_id: &str) -> Option<SessionSnapshot> {
         let inner = self.inner.lock().expect("session manager lock");
         let session = inner.sessions.get(session_id)?;
+        if session.closing.is_some() {
+            return None;
+        }
         let record = session.record.lock().expect("session record");
         let mut snapshot = record.snapshot(session_id);
         snapshot.approval_mode = session.approval.as_ref().map(SessionApproval::current_mode);
@@ -312,12 +330,6 @@ impl SessionManager {
         let session = inner.sessions.get(session_id)?;
         let record = session.record.lock().expect("session record");
         Some(record.replay(after_seq))
-    }
-
-    fn forget(&self, session_id: &str) {
-        let mut inner = self.inner.lock().expect("session manager lock");
-        inner.sessions.remove(session_id);
-        inner.slots.release(session_id);
     }
 }
 

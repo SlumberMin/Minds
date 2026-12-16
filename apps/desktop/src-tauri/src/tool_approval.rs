@@ -65,9 +65,8 @@ impl HostToolApprover {
         if open.iter().any(|id| id == wanted) {
             return Some(wanted.to_owned());
         }
-        // The runtime may report an id the host did not open it under; with a
-        // single open session there is no doubt which card stream it belongs to.
-        (open.len() == 1).then(|| open[0].clone())
+        // A late callback must never arrive in the sole remaining session.
+        None
     }
 }
 

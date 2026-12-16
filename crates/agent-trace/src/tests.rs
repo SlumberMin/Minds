@@ -114,3 +114,25 @@ fn evaluator_has_a_distinct_discriminator_and_kind() {
     );
     assert_eq!(serde_json::from_value::<SpanKind>(json).unwrap(), kind);
 }
+
+#[test]
+fn agent_span_finish_with_error_keeps_sanitized_reason() {
+    let mut recorder = recorder::TraceRecorder::new();
+    recorder.begin_trace(Some("s".into()), None);
+    let agent = recorder.begin_agent_span("turn-1").unwrap();
+    recorder.finish_agent_span_with_error(
+        &agent,
+        "provider-error",
+        "403 region unavailable token=secret-value",
+        Some("model.rejected"),
+    );
+
+    let (_trace, spans) = recorder.take_completed().unwrap();
+    assert_eq!(spans.len(), 1);
+    let span = &spans[0];
+    assert_eq!(span.status, SpanStatus::Error);
+    let error = span.error.as_ref().expect("error attached");
+    assert!(error.message.contains("403"), "{}", error.message);
+    assert!(!error.message.contains("secret-value"), "{}", error.message);
+    assert_eq!(span.error_category, Some(error.category));
+}

@@ -11,7 +11,7 @@ import type { UsageReport } from "@minds/runtime-contract";
 export interface TurnUsage {
 	inputTokens: number;
 	outputTokens: number;
-	cacheReadTokens: number;
+	cacheReadTokens: number | null;
 	cacheWriteTokens: number;
 	totalTokens: number;
 	cost: number;
@@ -34,7 +34,7 @@ export interface UsageTotals {
 	turns: number;
 	inputTokens: number;
 	outputTokens: number;
-	cacheReadTokens: number;
+	cacheReadTokens: number | null;
 	cacheWriteTokens: number;
 	totalTokens: number;
 	cost: number;
@@ -59,7 +59,10 @@ export function addUsage(totals: UsageTotals, report: UsageReport): UsageTotals 
 		turns: totals.turns + 1,
 		inputTokens: totals.inputTokens + report.inputTokens,
 		outputTokens: totals.outputTokens + report.outputTokens,
-		cacheReadTokens: totals.cacheReadTokens + report.cacheReadTokens,
+		cacheReadTokens:
+			totals.cacheReadTokens === null || report.cacheReadTokens === null
+				? null
+				: totals.cacheReadTokens + report.cacheReadTokens,
 		cacheWriteTokens: totals.cacheWriteTokens + report.cacheWriteTokens,
 		totalTokens: totals.totalTokens + report.totalTokens,
 		cost: totals.cost + report.cost.total,

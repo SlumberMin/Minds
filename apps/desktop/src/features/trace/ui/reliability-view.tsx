@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type ReliabilitySummary, traceReliability } from "../../../bridge/trace";
+import { cacheRateOf } from "../../conversation/model/usage-model";
 import { countLabel, toolLabel } from "../model/trace-display";
 import { readRecord } from "../model/trace-store";
 import { ReadError, Reading } from "./trace-state";
@@ -79,6 +80,7 @@ export function ReliabilityReport({ summary }: { summary: ReliabilitySummary }) 
 			</div>
 		);
 	}
+	const rate = cacheRateOf(summary);
 	const missing = summary.tracesTotal - summary.tracesWithUsage;
 	const running =
 		summary.tracesTotal - summary.tracesCompleted - summary.tracesFailed - summary.tracesCancelled;
@@ -139,6 +141,9 @@ export function ReliabilityReport({ summary }: { summary: ReliabilitySummary }) 
 				/>
 				<details>
 					<summary>缓存用量</summary>
+					<p title="缓存读取 /（输入 + 缓存读取 + 缓存写入）。未上报的缓存写入按 0 计算，命中率可能高估。">
+						缓存命中率 {rate === null ? "未知" : percent(rate, 1)}
+					</p>
 					<Counts
 						entries={{ 缓存读取: summary.cacheReadTokens, 缓存写入: summary.cacheWriteTokens }}
 					/>

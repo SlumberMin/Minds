@@ -31,7 +31,7 @@ export function ApprovalControls({
 
 	function choose(mode: PolicyMode) {
 		if (saving || loading || problem) return;
-		if (mode === saved) {
+		if (mode === saved && (!pending || status.queued)) {
 			setConfirm(false);
 			return;
 		}
@@ -41,6 +41,7 @@ export function ApprovalControls({
 		}
 		setConfirm(false);
 		void status.setMode(mode);
+		onStarted?.();
 	}
 
 	const busy = saving || loading;
@@ -86,7 +87,7 @@ export function ApprovalControls({
 										<span className="font-medium">{MODE_LABEL[mode]}</span>
 										{pending && (selected || mode === active) && (
 											<span className="ml-2 text-2xs text-muted-foreground">
-												{selected ? "新任务生效" : "当前对话"}
+												{selected ? "切换目标" : "当前对话"}
 											</span>
 										)}
 										<span className="block text-2xs text-muted-foreground">{MODE_HINT[mode]}</span>
@@ -105,7 +106,9 @@ export function ApprovalControls({
 					</fieldset>
 					{confirm && !busy && (
 						<fieldset ref={confirmation} aria-label="确认开启完全访问" className="space-y-2">
-							<p>新任务可以直接修改或删除文件、执行命令。请只在信任的项目中开启。</p>
+							<p>
+								开启后，当前对话和新任务可以直接修改或删除文件、执行命令。请只在信任的项目中开启。
+							</p>
 							<div className="flex flex-wrap justify-end gap-2">
 								<Button
 									onClick={() => {
@@ -120,6 +123,7 @@ export function ApprovalControls({
 									onClick={() => {
 										setConfirm(false);
 										void status.setMode("yolo");
+										onStarted?.();
 									}}
 								>
 									确认开启完全访问
@@ -131,28 +135,8 @@ export function ApprovalControls({
 						完全访问下，访问受限文件夹、截屏和有单独规则的工具仍可能需要确认。
 						{waiting && "已有请求仍需你处理。"}
 					</p>
-					{pending && !confirm && !busy && (
-						<div className="flex flex-wrap items-center justify-end gap-2">
-							{!status.canStart && (
-								<span className="mr-auto text-2xs text-muted-foreground">
-									当前任务结束后即可新建。
-								</span>
-							)}
-							<Button
-								variant="primary"
-								disabled={!status.canStart}
-								onClick={async () => {
-									if (await status.start()) onStarted?.();
-								}}
-							>
-								新建任务并应用
-							</Button>
-							{status.startFailed && (
-								<p role="alert" className="text-destructive">
-									未能新建任务，请从侧栏重试。
-								</p>
-							)}
-						</div>
+					{pending && !confirm && !busy && !status.queued && (
+						<Button onClick={() => choose(saved)}>在此对话应用</Button>
 					)}
 				</>
 			)}

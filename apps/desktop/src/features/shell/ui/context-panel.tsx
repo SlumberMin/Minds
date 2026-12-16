@@ -35,6 +35,7 @@ export function ContextPanel() {
 	const panelMode = useShellStore((state) => state.panelMode);
 	const setPanelMode = useShellStore((state) => state.setPanelMode);
 	const pending = useConversationStore((state) => state.pendingRequests);
+	const sessionId = useConversationStore((state) => state.sessionId);
 	const requests = useCapability("uiRequests");
 
 	// A request the user has not seen yet reopens a panel they closed: a blocked
@@ -87,7 +88,7 @@ export function ContextPanel() {
 			</div>
 
 			<div className="min-h-0 flex-1 overflow-y-auto p-2.5">
-				{view === "pending" && <PendingQueue requests={pending} />}
+				{view === "pending" && <PendingQueue key={sessionId} requests={pending} />}
 				{view === "execution" && <ExecutionView />}
 				{view === "usage" && <UsageView />}
 			</div>

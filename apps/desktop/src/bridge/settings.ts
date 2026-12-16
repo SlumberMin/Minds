@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "@minds/runtime-contract";
+import { THINKING_LEVELS, type ThinkingLevel } from "@minds/runtime-contract";
 import { invoke } from "@tauri-apps/api/core";
 import { asArrayField, asRecord, asStringField } from "./parse";
 
@@ -216,9 +216,15 @@ export async function switchModel(
  * The runtime clamps a level the active model does not accept, so what comes
  * back on `model-changed` is the authority rather than what was sent here.
  */
-export async function setThinkingLevel(sessionId: string, level: ThinkingLevel): Promise<void> {
+export async function setThinkingLevel(
+	sessionId: string,
+	level: ThinkingLevel,
+): Promise<ThinkingLevel> {
 	try {
-		await invoke("set_thinking_level", { sessionId, level });
+		const raw = await invoke<unknown>("set_thinking_level", { sessionId, level });
+		const actual = THINKING_LEVELS.find((candidate) => candidate === raw);
+		if (!actual) throw new Error("引擎未返回有效的思考深度");
+		return actual;
 	} catch (error) {
 		throw toError(error);
 	}

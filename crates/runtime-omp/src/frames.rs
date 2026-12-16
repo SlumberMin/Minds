@@ -1,4 +1,3 @@
-use super::transport::{effective_thinking_level, thinking_level};
 use super::*;
 
 /// Translate one wire event into zero or more domain events.
@@ -220,36 +219,11 @@ fn translate_agent_event(
         RpcAgentEvent::AgentStart(_) => vec![RuntimeEvent::TurnStarted {
             turn_id: translator.begin_turn(),
         }],
-        // `ModelChangedEvent` is an empty notification: it says the model
-        // changed without saying to what. The value comes from `get_state`,
-        // which is the only place the runtime reports it.
-        // Fetch the new model and emit it so the UI updates.
-        RpcAgentEvent::ModelChanged(_) => {
-            let Some(client) = client else {
-                return Vec::new();
-            };
-            let Ok(state) = client.call(&omp_rpc::GetStateCommand {}) else {
-                return Vec::new();
-            };
-            let Some(model) = state.model else {
-                return Vec::new();
-            };
-            vec![RuntimeEvent::ModelChanged {
-                provider: model.provider,
-                model_id: model.id,
-                model_name: model.name,
-                thinking_level: state
-                    .configured_thinking_level
-                    .map(thinking_level)
-                    .or(state.thinking_level.map(effective_thinking_level)),
-                thinking_levels: state
-                    .thinking_levels
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(thinking_level)
-                    .collect(),
-            }]
-        }
+        // Re-read the full selector, including auto, even on external changes.
+        RpcAgentEvent::ModelChanged(_) | RpcAgentEvent::ThinkingLevelChanged(_) => client
+            .and_then(|client| transport::read_model(client).ok())
+            .into_iter()
+            .collect(),
         RpcAgentEvent::MessageUpdate(update) => {
             let message_id = update.message_id.unwrap_or_else(|| "streaming".into());
             use omp_rpc::AssistantMessageEvent;
@@ -311,11 +285,21 @@ fn translate_agent_event(
                         .and_then(|message| message.error_message.clone())
                         .unwrap_or_else(|| "模型服务返回错误".into());
                     translator.note_error_notice(&detail);
+                    let denied = detail.to_ascii_lowercase().contains("regionerror")
+                        || detail.contains("403");
+                    let (detail, code) = if denied {
+                        (
+                            format!("{detail}。请检查模型访问权限和可用区域，或切换模型。"),
+                            "model.access-denied",
+                        )
+                    } else {
+                        (detail, "model.error")
+                    };
                     translator
                         .notice(
                             minds_runtime::domain::NoticeLevel::Error,
                             &detail,
-                            Some("omp.assistant-error".into()),
+                            Some(code.into()),
                         )
                         .events
                 }

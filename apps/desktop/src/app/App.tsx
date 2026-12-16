@@ -187,10 +187,11 @@ export function App() {
 		(workspaceId?: string) => {
 			if (!runtimeId || !completed) return;
 			setView("conversation");
-			if (workspaceId) setActiveWorkspace(workspaceId);
 			const sessionId = newSessionId();
-			useTaskWorkspaceStore.getState().bind(sessionId, workspaceId ?? null);
 			void switchTo({ sessionId, cwd: null, title: null, workspaceId }, runtimeId);
+			if (useConversationStore.getState().sessionId !== sessionId) return;
+			if (workspaceId) setActiveWorkspace(workspaceId);
+			useTaskWorkspaceStore.getState().bind(sessionId, workspaceId ?? null);
 		},
 		[completed, runtimeId, setActiveWorkspace, switchTo],
 	);
@@ -263,7 +264,7 @@ export function App() {
 					<CommandPalette open onClose={() => setPaletteOpen(false)} />
 				</Suspense>
 			)}
-			<RequestModalHost />
+			<RequestModalHost key={sessionId} />
 			<NavRail
 				active={view}
 				onSelect={setView}

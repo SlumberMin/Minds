@@ -134,7 +134,7 @@ fn rejects_partial_runs_model_changes_writes_and_invalid_usage() {
     let mut usage = UsageReport {
         input_tokens: 10,
         output_tokens: 2,
-        cache_read_tokens: 0,
+        cache_read_tokens: Some(0),
         cache_write_tokens: 0,
         total_tokens: 12,
         cost: UsageCost {

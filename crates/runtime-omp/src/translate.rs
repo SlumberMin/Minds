@@ -8,11 +8,12 @@
 //! The translator tracks the running turn, its accumulated usage and the
 //! announced tool calls an approval can bind to.
 
+mod failure;
 mod fields;
 
 pub(crate) use fields::add_usage;
-use fields::summarise_tool_result;
 pub use fields::{map_notify_type, map_prompt_status, map_role, usage_report};
+pub(crate) use fields::{summarise_tool_result, tool_failure};
 
 use serde_json::Value;
 
@@ -272,26 +273,8 @@ impl Translator {
         // bind the next approval as an Exact match.
         self.pending.retain(|call| call.call_id != call_id);
         let (output, exit_code) = summarise_tool_result(result);
-        // Carry the tool's own first meaningful line into the failure so
-        // the transcript and trace can tell failures apart; the recorder
-        // sanitizes it before storage.
-        let error = if is_error {
-            let detail = output.as_deref().and_then(|text| {
-                text.lines()
-                    .map(str::trim)
-                    .find(|line| !line.is_empty())
-                    .map(|line| line.chars().take(200).collect::<String>())
-            });
-            Some(match detail {
-                Some(text) => text,
-                None => match exit_code {
-                    Some(code) => format!("工具执行失败（退出码 {code}）"),
-                    None => "工具执行失败".to_string(),
-                },
-            })
-        } else {
-            None
-        };
+        let error = (is_error || exit_code.is_some_and(|code| code != 0))
+            .then(|| fields::tool_failure(result, exit_code));
         Translated {
             events: vec![RuntimeEvent::ToolCall {
                 event: ToolCallEvent {
@@ -305,36 +288,6 @@ impl Translator {
                 },
             }],
         }
-    }
-
-    /// Remember an error already shown this turn (dedupe input for
-    /// `prompt_error_events`).
-    pub fn note_error_notice(&mut self, message: &str) {
-        self.last_error_notice = Some(message.to_string());
-    }
-
-    /// The terminal prompt failure as a UI notice, once per turn. The
-    /// assistant error frame may already have reported the same text, so
-    /// repeat deliveries of the same message are suppressed.
-    pub fn prompt_error_events(&mut self, result: &omp_rpc::PromptResultEvent) -> Translated {
-        let Some(error) = &result.error else {
-            return Translated { events: Vec::new() };
-        };
-        if self.last_error_notice.as_deref() == Some(error.message.as_str()) {
-            return Translated { events: Vec::new() };
-        }
-        self.last_error_notice = Some(error.message.clone());
-        let mut detail = error.message.trim().to_owned();
-        if detail.is_empty() {
-            detail = "模型服务返回错误".to_string();
-        }
-        if let Some(status) = error.http_status {
-            detail.push_str(&format!("（HTTP {status}）"));
-        }
-        if error.retryable {
-            detail.push_str("，可稍后重试");
-        }
-        self.notice(NoticeLevel::Error, &detail, Some("omp.prompt-error".into()))
     }
 
     /// The runtime yielded a turn. The status is mapped, never guessed.

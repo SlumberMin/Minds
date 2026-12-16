@@ -203,16 +203,28 @@ pub fn ack_batch(
 }
 
 #[tauri::command]
-pub fn close_session(
+pub async fn close_session(
     registry: State<'_, crate::policy_registry::PolicyRegistry>,
     sessions: State<'_, SessionManager>,
     pending: State<'_, crate::approval::PendingApprovals>,
     session_id: String,
 ) -> Result<(), RpcError> {
-    sessions.close(&session_id).map_err(RpcError::from)?;
-    pending.forget_session(&session_id);
-    registry.remove(&session_id);
-    Ok(())
+    let exit = match sessions.begin_close(
+        &session_id,
+        pending.inner().clone(),
+        registry.inner().clone(),
+    ) {
+        Ok(exit) => exit,
+        Err(SessionError::UnknownSession) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        exit.recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|error| SessionError::Runtime(format!("等待会话关闭失败：{error}")))
+    })
+    .await
+    .map_err(|error| RpcError::from(error.to_string()))?
+    .map_err(RpcError::from)
 }
 
 /// Delete a session from disk.
@@ -233,20 +245,17 @@ pub fn delete_session(
     index: State<'_, crate::session::SessionIndexState>,
     session_id: String,
 ) -> Result<(), String> {
-    if sessions.open_sessions().contains(&session_id) {
-        sessions
-            .close(&session_id)
-            .map_err(|e| format!("无法关闭会话：{e}"))?;
-        // close() only sends the stop control; the session thread releases
-        // its slot asynchronously. Deleting the file first would race the
-        // dying runtime rewriting it (resurrection) or holding it open on
-        // Windows (spurious failure). Wait briefly for the slot to go.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while sessions.open_sessions().contains(&session_id) && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
+    if let Ok(exit) = sessions.begin_close(
+        &session_id,
+        pending.inner().clone(),
+        registry.inner().clone(),
+    ) {
+        exit.recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|_| "会话尚未停止，未删除文件。请稍后重试。".to_owned())?;
     }
+    let _lease = sessions
+        .reserve(&session_id)
+        .map_err(|error| error.to_string())?;
     pending.forget_session(&session_id);
     registry.remove(&session_id);
     let file = index

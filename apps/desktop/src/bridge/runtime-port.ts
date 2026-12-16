@@ -172,6 +172,7 @@ class TauriRuntimeHandle implements RuntimeHandle {
 		try {
 			await call<void>("close_session", { sessionId: this.#sessionId });
 		} catch (error) {
+			if (error instanceof Error && "code" in error && error.code === "unknown-session") return;
 			// A failed close must stay retryable: the host may still hold the
 			// session, and latching #closed would leak it permanently.
 			this.#closed = false;
@@ -284,6 +285,13 @@ export class TauriRuntimePort implements RuntimePort {
 				script: isOmp ? null : this.#script,
 				cwd: session.cwd,
 				workspaceId: session.workspaceId ?? null,
+				resumeModel: session.resumeModel
+					? {
+							provider: session.resumeModel.provider,
+							modelId: session.resumeModel.modelId,
+							thinkingLevel: session.resumeModel.thinkingLevel,
+						}
+					: null,
 			});
 			opened = true;
 			return new TauriRuntimeHandle(parseRuntimeDescriptor(raw), session.sessionId, stream);
@@ -316,24 +324,25 @@ export class TauriRuntimePort implements RuntimePort {
 	 * without a round-trip: submit, ack and the broadcast stream are all
 	 * addressed by session id alone.
 	 *
-	 * The snapshot is read first and the subscription second, so the handle
-	 * resumes from the session's cursor and treats anything broadcast in
-	 * between as a gap to replay — nothing is applied twice and nothing is lost.
+	 * Subscribe before reading the cursor. Events sent during discovery are
+	 * buffered, and the snapshot cursor suppresses duplicates.
 	 */
 	async reattach(sessionId: string): Promise<RuntimeHandle | null> {
-		const snapshot = await this.snapshot(sessionId);
-		if (!snapshot) return null;
-		const runtimes = await this.listRuntimes();
-		const descriptor =
-			runtimes.find((runtime) => runtime.id === snapshot.runtimeId) ??
-			runtimes.find((runtime) => runtime.id === "omp") ??
-			runtimes[0];
-		if (!descriptor) return null;
-		return new TauriRuntimeHandle(
-			descriptor,
-			sessionId,
-			await listenToSession(sessionId),
-			snapshot,
-		);
+		const stream = await listenToSession(sessionId);
+		let attached = false;
+		try {
+			const snapshot = await this.snapshot(sessionId);
+			if (!snapshot) return null;
+			const runtimes = await this.listRuntimes();
+			const descriptor =
+				runtimes.find((runtime) => runtime.id === snapshot.runtimeId) ??
+				runtimes.find((runtime) => runtime.id === "omp") ??
+				runtimes[0];
+			if (!descriptor) return null;
+			attached = true;
+			return new TauriRuntimeHandle(descriptor, sessionId, stream, snapshot);
+		} finally {
+			if (!attached) stream.close();
+		}
 	}
 }

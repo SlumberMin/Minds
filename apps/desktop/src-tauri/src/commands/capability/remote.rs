@@ -1,4 +1,4 @@
-//! Read-only probes for the two managed remote MCP servers. Never send a
+//! Read-only probes for managed HTTP MCP servers. Never send a
 //! stored credential to an address supplied by configuration or a redirect.
 
 use std::time::Duration;
@@ -19,6 +19,7 @@ const PROTOCOL: &str = "2025-06-18";
 pub(super) enum Provider {
     Context7,
     AnySearch,
+    Hindsight,
 }
 
 impl Provider {
@@ -26,6 +27,7 @@ impl Provider {
         match id {
             "context7" => Some(Self::Context7),
             "anysearch" => Some(Self::AnySearch),
+            "hindsight" => Some(Self::Hindsight),
             _ => None,
         }
     }
@@ -34,6 +36,7 @@ impl Provider {
         match self {
             Self::Context7 => "context7",
             Self::AnySearch => "anysearch",
+            Self::Hindsight => "hindsight",
         }
     }
 
@@ -41,6 +44,7 @@ impl Provider {
         match self {
             Self::Context7 => CONTEXT7_URL,
             Self::AnySearch => ANYSEARCH_URL,
+            Self::Hindsight => "http://127.0.0.1:8888/mcp/default/",
         }
     }
 
@@ -48,6 +52,7 @@ impl Provider {
         let headers = match self {
             Self::Context7 => json!({ "Authorization": "Bearer ${MINDS_PROVIDER_CONTEXT7_TOKEN}" }),
             Self::AnySearch => json!({ CLIENT_HEADER: CLIENT_VALUE }),
+            Self::Hindsight => json!({}),
         };
         Map::from_iter([
             ("type".into(), json!("http")),
@@ -60,6 +65,7 @@ impl Provider {
         match self {
             Self::Context7 => &["resolve-library-id", "query-docs"],
             Self::AnySearch => &["search"],
+            Self::Hindsight => &["retain", "recall", "reflect", "list_memories"],
         }
     }
 
@@ -69,6 +75,7 @@ impl Provider {
                 "libraryName":"react", "query":"How does React useState work?"
             }}),
             Self::AnySearch => json!({"name":"search","arguments":{"query":"Tauri 2 release"}}),
+            Self::Hindsight => json!({"name":"list_memories","arguments":{"limit":1}}),
         }
     }
 
@@ -81,7 +88,7 @@ impl Provider {
 
     // The caller has already checked the installed server and its effective
     // enabled flag. The actual handshake is part of RuntimeLoadable.
-    async fn probe_at(
+    pub(super) async fn probe_at(
         self,
         reg: &mut Registry,
         url: &str,
@@ -153,6 +160,7 @@ impl<'a> Mcp<'a> {
         use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue};
         let mut headers = HeaderMap::new();
         match provider {
+            Provider::Hindsight => {}
             Provider::Context7 => {
                 let token = token()
                     .filter(|s| !s.trim().is_empty())

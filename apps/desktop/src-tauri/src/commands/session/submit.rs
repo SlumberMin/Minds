@@ -18,11 +18,24 @@ pub fn submit_command(
     session_id: String,
     command: HostCommand,
 ) -> Result<(), RpcError> {
+    if matches!(command, HostCommand::SwitchSession { .. }) {
+        return Err(RpcError::from("请从对话列表切换会话。".to_owned()));
+    }
     // L4 task contract: prepend the structured block once the user actually
     // sends a prompt (ADR-0019, Q1-A). Recorded claims feed the evidence
     // observer for the turn verdict.
     let command = match command {
         HostCommand::Prompt { text, images } => {
+            // A queued permission transition may outlive its UI. Never start a new
+            // turn on the old launch mode. Answers and aborts must still work.
+            if sessions.approval(&session_id).is_some_and(|binding| {
+                super::open::launch_mode(binding.launch_mode)
+                    != super::open::launch_mode(policy.get().mode)
+            }) {
+                return Err(RpcError::from(
+                    "操作权限尚未切换，请在当前对话确认权限后重试。".to_owned(),
+                ));
+            }
             // L5: memory hits scoped to the session's workspace (ADR-0024).
             let located = sessions
                 .snapshot(&session_id)

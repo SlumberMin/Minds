@@ -18,14 +18,6 @@ import { getRuntimePort } from "./runtime-port";
  */
 const CONNECT_WATCHDOG_MS = 10_000;
 
-let pending: ReturnType<typeof setTimeout> | null = null;
-
-export function clearConnectWatchdog(): void {
-	if (pending === null) return;
-	clearTimeout(pending);
-	pending = null;
-}
-
 /**
  * Ask the host about a session that has not reported a binding in time.
  *
@@ -37,16 +29,19 @@ export function armConnectWatchdog(
 	session: SessionRef,
 	stillWaiting: () => boolean,
 	resolve: (snapshot: SessionSnapshot | null) => void,
-): void {
-	clearConnectWatchdog();
+): () => void {
+	let cancelled = false;
+	const cancel = () => {
+		cancelled = true;
+		clearTimeout(pending);
+	};
 	const port = getRuntimePort();
-	pending = setTimeout(async () => {
-		pending = null;
-		if (!stillWaiting()) return;
+	let pending = setTimeout(async () => {
+		if (cancelled || !stillWaiting()) return;
 		// A missing, rejected or hung snapshot must also end the opening state.
 		pending = setTimeout(() => {
-			pending = null;
-			if (stillWaiting()) resolve(null);
+			if (!cancelled && stillWaiting()) resolve(null);
+			cancel();
 		}, 3_000);
 		let snapshot: SessionSnapshot | null;
 		try {
@@ -54,10 +49,11 @@ export function armConnectWatchdog(
 		} catch {
 			snapshot = null;
 		}
-		if (!stillWaiting()) return;
-		clearConnectWatchdog();
+		if (cancelled || !stillWaiting()) return;
+		cancel();
 		resolve(snapshot?.sessionId === session.sessionId ? snapshot : null);
 	}, CONNECT_WATCHDOG_MS);
+	return cancel;
 }
 
 /** What a snapshot means for a session that has shown nothing yet. */

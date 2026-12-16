@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use minds_capability::{Check, Kind, Registry, Status, catalog};
 use minds_runtime_omp::mcp::{self, McpServer, McpSnapshot};
-use serde_json::{Map, json};
 
 use super::remote::Provider;
 
@@ -55,14 +54,21 @@ fn enabled(snapshot: &McpSnapshot, id: &str) -> Result<(), String> {
 }
 
 pub(super) fn check(id: &str) -> Result<(), String> {
-    enabled(&mcp::snapshot().map_err(|e| e.to_string())?, id)
+    enabled(&mcp::snapshot().map_err(|e| e.to_string())?, id)?;
+    if id == "context-mode" {
+        super::context_mode::check(&path()?)?;
+    }
+    Ok(())
 }
 
 pub(super) fn preflight(reg: &Registry, id: &str, path: &Path) -> Result<(), String> {
     let snapshot = mcp::snapshot_at(path).map_err(|e| e.to_string())?;
     if let Some(server) = matching(&snapshot, id)? {
         supported(server)?;
-        if reg.get(id).is_none() {
+        if id == "context-mode" {
+            return super::context_mode::check(path);
+        }
+        if reg.get(id).is_none() && id != "hindsight" {
             return Err(format!("工具扩展中已有独立配置的 {id}，请先检查原配置。"));
         }
     }
@@ -70,7 +76,6 @@ pub(super) fn preflight(reg: &Registry, id: &str, path: &Path) -> Result<(), Str
 }
 
 // Do not overwrite the user's headers or re-enable a disabled installation.
-// For guided installs, the user adds the named service in the MCP settings.
 pub(super) fn install(reg: &mut Registry, id: &str, path: &Path) -> Result<(), String> {
     let mut snapshot = mcp::snapshot_at(path).map_err(|e| e.to_string())?;
     let disabled = reg
@@ -79,23 +84,19 @@ pub(super) fn install(reg: &mut Registry, id: &str, path: &Path) -> Result<(), S
     if matching(&snapshot, id)?.is_none() {
         let mut config = match Provider::for_id(id) {
             Some(provider) => provider.config(),
-            // Verified locally: `npx -y context-mode` answers the MCP
-            // initialize handshake over stdio. Written only when no
-            // same-named service exists (the matching check above), so a
-            // user's own context-mode entry is never overwritten.
-            None if id == "context-mode" => Map::from_iter([
-                ("command".into(), json!("npx")),
-                ("args".into(), json!(["-y", "context-mode"])),
-            ]),
+            None if id == "context-mode" => super::context_mode::config(),
             None => return Ok(()),
         };
         if disabled {
             config.insert("enabled".into(), false.into());
         }
-        snapshot = mcp::upsert_at(path, id.into(), config).map_err(|e| e.to_string())?;
+        snapshot = mcp::insert_at(path, id.into(), config).map_err(|e| e.to_string())?;
     }
     let server = required(&snapshot, id)?;
     supported(server)?;
+    if id == "context-mode" && server.enabled {
+        super::context_mode::check(path)?;
+    }
     if !server.enabled {
         reg.set_enabled(id, false).map_err(|e| e.to_string())?;
     } else if disabled {
@@ -158,6 +159,10 @@ pub(super) fn reconcile(reg: &mut Registry, read: impl FnOnce() -> Result<McpSna
             .and_then(|server| {
                 if server.enabled {
                     supported(server)?;
+                    if id == "context-mode" {
+                        let source = snapshot.as_ref().map_err(Clone::clone)?;
+                        super::context_mode::check(Path::new(&source.path))?;
+                    }
                 }
                 Ok(server)
             });

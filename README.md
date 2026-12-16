@@ -34,13 +34,13 @@ Minds 是一款运行在 Windows、macOS 和 Linux 上的开源 AI 编程工作�
 
 ## 下载
 
-| 你的设备            | Minds 0.2.1 安装包                                                                                                                                                                                  | 校验清单                                                                                                      |
+| 你的设备            | Minds 0.2.2 安装包                                                                                                                                                                                  | 校验清单                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Windows 10 / 11 x64 | [Setup.exe](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/Minds_0.2.1_x64-setup.exe) · [MSI](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/Minds_0.2.1_x64_en-US.msi) | [SHA-256](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/manifest-x86_64-pc-windows-msvc.txt)   |
-| macOS · Apple 芯片  | [DMG](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/Minds_0.2.1_aarch64.dmg)                                                                                                         | [SHA-256](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/manifest-aarch64-apple-darwin.txt)     |
-| Linux x64           | [AppImage](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/Minds_0.2.1_amd64.AppImage) · [DEB](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/Minds_0.2.1_amd64.deb)     | [SHA-256](https://github.com/SlumberMin/Minds/releases/download/v0.2.1/manifest-x86_64-unknown-linux-gnu.txt) |
+| Windows 10 / 11 x64 | [Setup.exe](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/Minds_0.2.2_x64-setup.exe) · [MSI](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/Minds_0.2.2_x64_en-US.msi) | [SHA-256](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/manifest-x86_64-pc-windows-msvc.txt)   |
+| macOS · Apple 芯片  | [DMG](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/Minds_0.2.2_aarch64.dmg)                                                                                                         | [SHA-256](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/manifest-aarch64-apple-darwin.txt)     |
+| Linux x64           | [AppImage](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/Minds_0.2.2_amd64.AppImage) · [DEB](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/Minds_0.2.2_amd64.deb)     | [SHA-256](https://github.com/SlumberMin/Minds/releases/download/v0.2.2/manifest-x86_64-unknown-linux-gnu.txt) |
 
-> 0.2.1 暂未签名，系统可能提示风险。请对照同平台 `manifest-*.txt` 核验 SHA-256。已有用户请先备份项目和应用数据，保留旧版安装包，再手动升级。[校验命令和首次配置](docs/guide/quick-start.md)
+> 0.2.2 暂未签名，系统可能提示风险。请对照同平台 `manifest-*.txt` 核验 SHA-256。已有用户请先备份项目和应用数据，保留旧版安装包，再手动升级。[校验命令和首次配置](docs/guide/quick-start.md)
 
 首次启动时，向导会检测 [Oh My Pi](https://github.com/can1357/oh-my-pi)（OMP）。缺少匹配版本时可选择自动下载。已有模型配置可以沿用，尚未配置时按向导运行 `omp setup`。服务商与工具权限由你选择。模型费用和配额以服务商为准。
 
@@ -94,7 +94,7 @@ Minds 是一款运行在 Windows、macOS 和 Linux 上的开源 AI 编程工作�
 
 **你决定它能做什么。** 日常使用可以选「修改前询问」，只做评审时可选「只读」。两者之间切换，保存后对当前受控会话的后续请求生效。请只在信任项目并理解影响时选择「完全访问」。
 
-右上角显示当前任务实际使用的权限。切入或退出「完全访问」时，如果看到「待切换」，先处理已有请求，等任务结束或主动停止，再点「新建任务并应用」。受限路径、截屏等仍可能要求确认。
+右上角显示当前任务实际使用的权限。切入或退出「完全访问」时，会在原对话里自动重连。正在运行时显示「待切换」，处理已有请求并等本轮结束后生效。受限路径、截屏等仍可能要求确认。
 
 1. **动作发生前**，检查待处理请求里的目标、路径和命令。路径规则可以分别管理读取、写入与删除，按从上到下第一条命中的规则生效。生命周期钩子可以阻止操作，不能替你批准。
 2. **写入之后**，回合改动卡汇总已报告的文件，单独标出任务目录外的路径。点「查看 Diff」核对差异，点「历史与恢复」查看可用快照。
@@ -153,7 +153,7 @@ Monaco 编辑器、Diff 和终端都在对话下方。终端从项目目录打�
 
 **回答风格由你选。** 首次设置时可以选回复风格和可选能力，也可以跳过，以后在设置里调整。想要一句结论，可以用「极简电报」。做设计评审时，可以用「详尽审慎」或「代码审查」。共五种风格、三档审查严格度，可单独选择注释语言、是否解释原因、是否主动建议。偏好写入 Minds 自己的应用目录，新会话生效，保留原有 OMP 人格文件。
 
-**助手、技能和外部能力分开管理。** 助手定义可以来自项目、用户或内置目录。设置里能刷新和停用已发现的 Skills，定义文件仍保留。能力中心提供安装、启停和验证入口，区分「已安装」与「已验证」。例如验证 Context7 时会实际发起一次文档查询，只有通过验证的能力才进入任务提示。
+**助手、技能和外部能力分开管理。** 助手定义可以来自项目、用户或内置目录。设置里能刷新和停用已发现的 Skills，定义文件仍保留。首次设置可批量安装并验证能力，单项失败时可单独重试。能力中心提供安装、启停和验证入口，区分「已安装」与「已验证」。例如验证 Context7 时会实际发起一次文档查询，只有通过验证的能力才进入任务提示。
 
 ## 把常用操作串起来
 
@@ -184,7 +184,7 @@ Monaco 编辑器、Diff 和终端都在对话下方。终端从项目目录打�
 
 一轮对话等了很久，先用 `Ctrl/Cmd+3` 打开「运行记录」。在「最近记录」选中这一轮，沿着时间线看模型请求和工具调用，点开耗时最长的一段，再决定是换模型、缩小搜索范围，还是修复某个工具。
 
-- 在**「用量」**面板查看当前会话的上下文占用、消息与工具调用次数，以及引擎提供的成本和推理用量。接近窗口上限时会提醒你压缩上下文或新开会话。
+- 在**「用量」**面板查看当前会话的上下文占用、消息与工具调用次数、提示侧缓存命中率，以及引擎提供的成本和推理用量。接近窗口上限时会提醒你压缩上下文或新开会话。
 - **单轮明细**按已记录的事件累计多次工具循环，分别列出输入、输出、缓存读取与缓存写入。缺失的用量标为未知。
 - 在**「全部统计」**里跨任务查看完成、取消与失败，按工具和错误类型汇总。追踪数据写入本地 SQLite，可在设置里另存诊断报告。
 
@@ -193,6 +193,8 @@ Monaco 编辑器、Diff 和终端都在对话下方。终端从项目目录打�
 **同一项目的对话收在一起。** 侧栏按工作区分组，可以折叠或搜索。每轮读取文件、搜索和运行命令的记录收进一行，点开就能逐项核对。上翻时暂停跟随，滑到底部或点向下箭头继续跟随输出。
 
 **看一眼顶栏就知道要不要接手。** 助手表情旁有文字，区分运行中、等待确认、完成、停止和失败。点「等你确认」或「等你回答」可直达待处理事项。可以调整动效强度或关闭动效，系统开启「减少动态效果」时显示静态画面。
+
+**最多同时打开 6 个对话。** 在侧栏「已打开」里查看每个任务的进度，切换对话时其他任务继续运行。需要中止某个任务时，点它旁边的「停止并关闭」。
 
 **长任务可以放到后台。** 点「隐藏到托盘」后任务会继续。用托盘菜单显示主窗口或彻底退出。主窗口的关闭按钮仍会退出应用。需要你确认时，任务会等你回来。[权限生效与后台运行](docs/guide/quick-start.md#对话和后台运行)
 
@@ -225,7 +227,7 @@ Minds 使用 **Tauri 2、Rust、React 和 TypeScript**。如果你也在做 Agen
 | [验证方法](eval/README.md)                                | 30 题离线评测用种子、错误方案和参考答案校准判定器。可选模型实跑单独记录，离线数字不代表模型答题成绩。                                         |
 | [三平台发布](.github/workflows/release.yml)               | 同一提交在 Windows、macOS、Linux 上检查和打包。按平台核对文件格式、版本、提交和 SHA-256，稳定版再用安装脚本做一次只校验。                     |
 
-**0.2.1 验证记录** · 本地通过 570 项前端测试、798 项 Rust 测试，另有 13 项默认忽略。[三平台 CI](https://github.com/SlumberMin/Minds/actions/workflows/ci.yml) · [发行包构建](https://github.com/SlumberMin/Minds/actions/workflows/release.yml) · [下载与版本说明](https://github.com/SlumberMin/Minds/releases/tag/v0.2.1)
+**0.2.2 验证记录** · 本地通过 592 项前端测试、813 项 Rust 测试，另有 17 项默认忽略。[三平台 CI](https://github.com/SlumberMin/Minds/actions/workflows/ci.yml) · [发行包构建](https://github.com/SlumberMin/Minds/actions/workflows/release.yml) · [下载与版本说明](https://github.com/SlumberMin/Minds/releases/tag/v0.2.2)
 
 ## 参与开发
 

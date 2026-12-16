@@ -162,7 +162,7 @@ mod tests {
             usage: measured.then_some(UsageReport {
                 input_tokens: 100,
                 output_tokens: 20,
-                cache_read_tokens: 45,
+                cache_read_tokens: Some(45),
                 cache_write_tokens: 0,
                 total_tokens: 165,
                 cost: UsageCost {
@@ -258,6 +258,64 @@ mod tests {
         assert_eq!(report.output_tokens, Some(40));
         assert_eq!(report.cache_read_tokens, Some(90));
         assert_eq!(report.spans_error, 1);
+    }
+
+    #[test]
+    fn failed_turn_and_tool_evidence_survive_a_database_round_trip() {
+        use minds_agent_trace::ErrorCategory;
+        use minds_runtime::domain::{Notice, NoticeLevel, ToolCallEvent, ToolCallPhase};
+        let db = Db::new();
+        let o = db.observer();
+        start(&o, "failure");
+        for (id, reason, exit) in [
+            ("a", "command not found", 127),
+            ("b", "permission denied", 13),
+        ] {
+            for phase in [ToolCallPhase::Started, ToolCallPhase::Finished] {
+                let done = phase == ToolCallPhase::Finished;
+                o.observe(&RuntimeEvent::ToolCall {
+                    event: ToolCallEvent {
+                        call_id: id.into(),
+                        tool: "bash".into(),
+                        phase,
+                        input: (!done).then(|| serde_json::json!({"command":"never-save-this"})),
+                        output: done
+                            .then(|| format!("{}\n{reason} token=top-secret", "测".repeat(4000))),
+                        error: done.then(|| format!("{reason} token=top-secret")),
+                        exit_code: done.then_some(exit),
+                    },
+                });
+            }
+        }
+        o.observe(&RuntimeEvent::Notice {
+            notice: Notice {
+                level: NoticeLevel::Error,
+                message: "403 RegionError token=top-secret".into(),
+                code: Some("model.access-denied".into()),
+            },
+        });
+        end(&o, "failure", TurnStatus::Failed, false);
+        flush_pending().unwrap();
+        let list = summaries(&db.0, None, 1).unwrap();
+        let spans = detail(&db.0, &list[0].id).unwrap().spans;
+        assert_eq!(spans.len(), 3);
+        let json = serde_json::to_string(&spans).unwrap();
+        assert!(!json.contains("top-secret") && !json.contains("never-save-this"));
+        for (category, reason) in [
+            (ErrorCategory::EnvironmentMissing, "command not found"),
+            (ErrorCategory::PermissionDenied, "permission denied"),
+            (ErrorCategory::ProviderFailure, "RegionError"),
+        ] {
+            let span = spans
+                .iter()
+                .find(|s| s.error_category == Some(category))
+                .expect("distinct category");
+            assert!(span.error.as_ref().unwrap().message.contains(reason));
+            if category != ErrorCategory::ProviderFailure {
+                let output = span.output.as_ref().unwrap().value.as_str().unwrap();
+                assert!(output.contains(reason) && output.chars().count() <= 2049);
+            }
+        }
     }
 
     #[test]

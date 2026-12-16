@@ -1,6 +1,7 @@
 //! Capability center (ADR-0030). Installation, runtime configuration and
 //! verified availability are separate. No verification failure returns a list.
 
+mod context_mode;
 mod local;
 mod oauth;
 mod remote;
@@ -62,34 +63,56 @@ pub async fn capability_install(
     let _guard = UPDATE.try_lock().map_err(|_| BUSY)?;
     let m = manifest(&id)?;
     let previous = capability_inject::load_for_update()?;
-    if Provider::for_id(&id).is_some() {
+    if m.kind == Kind::Mcp {
         servers::preflight(&previous, &id, &servers::path()?)?;
     }
+    if previous
+        .get(&id)
+        .is_some_and(|e| e.status == Status::Disabled)
+    {
+        return Err("该能力已停用，请先手动启用。".into());
+    }
     let token = match id.as_str() {
-        "context7" => Some(oauth::authorize(request).await?),
-        // context-mode writes its stdio MCP config in servers::install; no
-        // browser round-trip (its handshake was verified locally).
-        "anysearch" | "context-mode" => None,
-        // ego-lite downloads the pinned official bundle and runs its
-        // install script (which itself may raise a UAC prompt).
+        "context7" => Some(
+            oauth::authorize(request)
+                .await
+                .map_err(|e| format!("授权失败，{e}"))?,
+        ),
+        "anysearch" | "context-mode" | "hindsight" => None,
         "ego-lite" => {
             tauri::async_runtime::spawn_blocking(local::install_ego_lite)
                 .await
                 .map_err(|e| format!("安装任务失败：{e}"))??;
             None
         }
-        other => {
-            let url = match other {
-                "hindsight" => "https://docs.hindsight.ai/installation",
-                _ => return Err(format!("{other} 的安装流程尚未实现")),
-            };
-            open_browser(url)?;
-            None
-        }
+        other => return Err(format!("{other} 的安装流程尚未实现")),
     };
+
+    // Probe the exact managed endpoint before writing any persistent MCP
+    // configuration or replacing credentials. A failed live test leaves the
+    // previous working installation intact, including its disabled state.
+    let mut candidate = previous.clone();
+    candidate.install(m.clone()).map_err(|e| e.to_string())?;
+    probe(&mut candidate, &id, token.as_deref())
+        .await
+        .map_err(|e| format!("验证失败，{e}"))?;
     let persist = || {
         let path = (m.kind == Kind::Mcp).then(servers::path).transpose()?;
-        persist_install(previous, m, path.as_deref(), save).map(present)
+        if let Some(path) = path.as_deref() {
+            servers::preflight(&previous, &id, path)?;
+        }
+        let staged = persist_install(previous, m, path.as_deref(), save)?;
+        if staged
+            .get(&id)
+            .is_some_and(|entry| entry.status == Status::Disabled)
+        {
+            return Ok(present(staged));
+        }
+        if path.is_some() {
+            record(&mut candidate, &id, Check::Installed, servers::check(&id))?;
+        }
+        finish_verification(&mut candidate, &id, Ok(()), save)?;
+        Ok(present(candidate))
     };
     if let Some(token) = token {
         store_authorization(&token, persist)
@@ -211,19 +234,22 @@ async fn read_body(mut response: reqwest::Response, limit: usize) -> Result<Vec<
     Ok(bytes)
 }
 
-async fn verify(reg: &mut Registry, m: &Manifest) -> Result<(), String> {
-    let id = m.id.as_str();
-    if m.kind == Kind::Mcp {
-        record(reg, id, Check::Installed, servers::check(id))?;
-    }
+async fn probe(reg: &mut Registry, id: &str, token: Option<&str>) -> Result<(), String> {
     match id {
         "anysearch" => Provider::AnySearch.verify(reg).await?,
-        "context7" => Provider::Context7.verify(reg).await?,
+        "context7" => match token {
+            Some(token) => {
+                Provider::Context7
+                    .probe_at(reg, Provider::Context7.url(), || Some(token.to_owned()))
+                    .await?
+            }
+            None => Provider::Context7.verify(reg).await?,
+        },
         "ego-lite" | "context-mode" => {
             let check = if id == "ego-lite" {
                 local::verify_ego_lite
             } else {
-                local::verify_context_mode
+                context_mode::verify
             };
             let mut worker = reg.clone();
             let (updated, result) = tauri::async_runtime::spawn_blocking(move || {
@@ -235,9 +261,18 @@ async fn verify(reg: &mut Registry, m: &Manifest) -> Result<(), String> {
             *reg = updated;
             result?;
         }
-        "hindsight" => local::verify_hindsight(reg).await?,
+        "hindsight" => Provider::Hindsight.verify(reg).await?,
         _ => return Err("不支持验证此能力。".into()),
     }
+    Ok(())
+}
+
+async fn verify(reg: &mut Registry, m: &Manifest) -> Result<(), String> {
+    let id = m.id.as_str();
+    if m.kind == Kind::Mcp {
+        record(reg, id, Check::Installed, servers::check(id))?;
+    }
+    probe(reg, id, None).await?;
     // The user can change MCP settings while the probe is in flight.
     if m.kind == Kind::Mcp
         && let Err(reason) = servers::check(id)

@@ -237,7 +237,7 @@ fn multi_step_usage_is_summed_reported_once_and_cleared() {
     let step = UsageReport {
         input_tokens: 10,
         output_tokens: 2,
-        cache_read_tokens: 0,
+        cache_read_tokens: Some(0),
         cache_write_tokens: 0,
         total_tokens: 12,
         cost: UsageCost {
@@ -289,4 +289,29 @@ fn restarted_translators_do_not_reuse_turn_ids() {
         Translator::new().begin_turn(),
         Translator::new().begin_turn()
     );
+}
+
+#[test]
+fn failed_tool_uses_stderr_nested_exit_and_content_blocks() {
+    let mut translator = Translator::new();
+    for (payload, detail, exit) in [
+        (
+            json!({"stdout":"started","stderr":"permission denied","details":{"exitCode":13}}),
+            "permission denied",
+            13,
+        ),
+        (
+            json!({"content":[{"type":"text","text":"launching\npython: command not found"}],"exit_code":127}),
+            "command not found",
+            127,
+        ),
+    ] {
+        let result = translator.tool_finished("c", "bash", Some(&payload), true);
+        let RuntimeEvent::ToolCall { event } = &result.events[0] else {
+            panic!()
+        };
+        assert_eq!(event.exit_code, Some(exit));
+        assert!(event.error.as_deref().unwrap().contains(detail));
+        assert!(!event.output.as_deref().unwrap().starts_with('{'));
+    }
 }

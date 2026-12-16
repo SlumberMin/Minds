@@ -179,46 +179,7 @@ fn submitting_to_an_unknown_session_fails() {
     );
 }
 
-#[test]
-fn closing_releases_the_session_for_reopen() {
-    let manager = SessionManager::new();
-    let (sink, _) = collector();
-    manager
-        .open(
-            "s1".into(),
-            synthetic_factory(),
-            sink.clone(),
-            PumpConfig::default(),
-        )
-        .expect("open");
-    manager.close("s1").expect("close");
-
-    // The worker thread releases the slot asynchronously.
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let result = manager.open(
-            "s1".into(),
-            synthetic_factory(),
-            sink.clone(),
-            PumpConfig::default(),
-        );
-        match result {
-            Ok(_) => {
-                manager.close("s1").expect("close reopened");
-                break;
-            }
-            Err(SessionError::AlreadyOpen { .. }) => {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "slot was never released"
-                );
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(other) => panic!("unexpected error: {other:?}"),
-        }
-    }
-}
-
+mod close;
 mod record;
 
 #[test]
@@ -377,3 +338,5 @@ fn separate_user_prompts_without_a_runtime_echo_are_not_a_monologue() {
         matches!(event, RuntimeEvent::Notice { notice } if notice.code.as_deref() == Some("stuck.monologue"))
     }));
 }
+
+mod parallel;

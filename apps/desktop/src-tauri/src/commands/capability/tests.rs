@@ -153,12 +153,12 @@ fn context_mode_install_writes_stdio_config_once() {
         .find(|server| server.name == "context-mode")
         .expect("context-mode server");
     assert_eq!(server.transport, "stdio");
-    assert_eq!(server.target, "npx");
+    assert_eq!(server.target, super::context_mode::COMMAND);
     assert!(server.enabled);
     // A user's own same-named entry is never overwritten by a reinstall.
     let custom = json!({"mcpServers":{"context-mode":{"command":"mine","args":[],"future":1}}});
     std::fs::write(path, custom.to_string()).expect("write");
-    servers::install(&mut reg, "context-mode", path).expect("reinstall");
+    assert!(servers::install(&mut reg, "context-mode", path).is_err());
     assert_eq!(
         std::fs::read_to_string(path).expect("read"),
         custom.to_string()
@@ -217,7 +217,13 @@ fn guided_mcp_installs_synchronize_the_named_service() {
         let temp = Temp::new();
         let path = &temp.0;
         let mut reg = installed(manifest(id).expect("catalog item"));
-        let config = json!({"mcpServers":{(id):{"command":id,"args":["--example"],"future":5}}});
+        let mut entry = if id == "context-mode" {
+            super::context_mode::config()
+        } else {
+            Provider::Hindsight.config()
+        };
+        entry.insert("future".into(), json!(5));
+        let config = json!({"mcpServers":{(id):entry}});
         std::fs::write(path, config.to_string()).expect("write");
         servers::install(&mut reg, id, path).expect("install");
         let reg = servers::toggle(reg, id, false, path, |_| Ok(())).expect("off");

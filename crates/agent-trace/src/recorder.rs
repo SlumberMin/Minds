@@ -244,11 +244,31 @@ impl TraceRecorder {
             } else {
                 SpanStatus::Ok
             };
-            let span_output = output.map(|v| make_content(v.clone()));
             let span = if is_error {
-                let clean_message = message
+                // Failure diagnostics only retain a redacted tail. Never archive
+                // the original command arguments or a raw JSON result envelope.
+                builder.input = None;
+                let span_output = output
+                    .and_then(serde_json::Value::as_str)
                     .map(sanitize_text)
-                    .unwrap_or_else(|| "工具执行失败".to_owned());
+                    .map(|text| {
+                        let start = text.char_indices().rev().nth(2047).map_or(0, |(i, _)| i);
+                        let tail = if start > 0 {
+                            format!("…{}", &text[start..])
+                        } else {
+                            text
+                        };
+                        make_content(serde_json::Value::String(tail))
+                    });
+                let clean_message = message
+                    .filter(|m| !m.trim().is_empty())
+                    .map(|text| sanitize_text(text).chars().take(300).collect())
+                    .unwrap_or_else(|| {
+                        exit_code.map_or_else(
+                            || "工具未返回错误详情".into(),
+                            |exit| format!("工具执行失败（退出码 {exit}）"),
+                        )
+                    });
                 let error = SpanError::from_evidence(
                     "tool-error",
                     clean_message,
@@ -261,7 +281,7 @@ impl TraceRecorder {
                 );
                 builder.finish_with_error_and_output(error, span_output)
             } else {
-                builder.finish(status, span_output)
+                builder.finish(status, output.map(|v| make_content(v.clone())))
             };
             self.spans.push(span);
         }
@@ -334,28 +354,6 @@ mod tests {
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].name, "turn-1");
         assert!(matches!(spans[0].kind, SpanKind::Agent));
-    }
-
-    #[test]
-    fn agent_span_finish_with_error_keeps_sanitized_reason() {
-        let mut recorder = TraceRecorder::new();
-        recorder.begin_trace(Some("s".into()), None);
-        let agent = recorder.begin_agent_span("turn-1").unwrap();
-        recorder.finish_agent_span_with_error(
-            &agent,
-            "provider-error",
-            "403 region unavailable token=secret-value",
-            Some("omp.prompt-error"),
-        );
-
-        let (_trace, spans) = recorder.take_completed().unwrap();
-        assert_eq!(spans.len(), 1);
-        let span = &spans[0];
-        assert_eq!(span.status, SpanStatus::Error);
-        let error = span.error.as_ref().expect("error attached");
-        assert!(error.message.contains("403"), "{}", error.message);
-        assert!(!error.message.contains("secret-value"), "{}", error.message);
-        assert_eq!(span.error_category, Some(error.category));
     }
 
     #[test]

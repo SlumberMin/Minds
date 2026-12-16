@@ -1,8 +1,6 @@
 use super::record;
 use minds_capability::Check;
 
-const CONTEXT_MODE_NPM: &str = "context-mode";
-
 fn output_with_timeout(
     command: &mut std::process::Command,
     timeout: std::time::Duration,
@@ -78,9 +76,16 @@ pub(super) fn verify_ego_lite(reg: &mut minds_capability::Registry) -> Result<()
                 Ok(())
             } else {
                 let detail = String::from_utf8_lossy(&o.stderr);
-                let first = detail.lines().next().unwrap_or("").trim();
+                let first: String = detail
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty())
+                    .unwrap_or("")
+                    .chars()
+                    .take(240)
+                    .collect();
                 if first.is_empty() {
-                    Err("ego-browser 无法执行测试脚本".into())
+                    Err(format!("ego-browser 测试失败，{}", o.status))
                 } else {
                     Err(format!("ego-browser 无法执行测试脚本：{first}"))
                 }
@@ -125,31 +130,48 @@ pub(super) fn install_ego_lite() -> Result<(), String> {
     if which_ego_browser().is_some() {
         return Ok(());
     }
+    if !cfg!(windows) {
+        return Err(
+            "仅 Windows 支持自动安装。请安装官方 ego-browser 并将其加入 PATH，再检测。".into(),
+        );
+    }
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
         .build()
         .map_err(|e| format!("下载安装包失败：{e}"))?;
-    let bytes = client
+    let response = client
         .get(EGO_ZIP_URL)
         .send()
         .and_then(|response| response.error_for_status())
-        .map_err(|e| format!("下载安装包失败：{e}"))?
-        .bytes()
+        .map_err(|e| format!("下载安装包失败：{e}"))?;
+    let mut bytes = Vec::new();
+    use std::io::Read as _;
+    response
+        .take(4 * 1024 * 1024)
+        .read_to_end(&mut bytes)
         .map_err(|e| format!("读取安装包失败：{e}"))?;
     if sha256_hex(&bytes) != EGO_ZIP_SHA256 {
         return Err("安装包校验失败（来源或版本不一致），已停止安装".into());
     }
     let script = ego_install_script(&bytes)?;
-    let dir = std::env::temp_dir().join("minds-ego-install");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建安装目录失败：{e}"))?;
+    let dir = std::env::temp_dir().join(format!("minds-ego-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).map_err(|e| format!("创建安装目录失败：{e}"))?;
     let path = dir.join("install.ps1");
-    std::fs::write(&path, script).map_err(|e| format!("写入安装脚本失败：{e}"))?;
-    let output = output_with_timeout(
-        std::process::Command::new("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&path),
-        std::time::Duration::from_secs(900),
-    )?;
+    let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default())
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let result = std::fs::write(&path, script)
+        .map_err(|e| format!("写入安装脚本失败：{e}"))
+        .and_then(|()| {
+            output_with_timeout(
+                std::process::Command::new(shell)
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                    .arg(&path),
+                std::time::Duration::from_secs(900),
+            )
+        });
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_dir(dir);
+    let output = result.map_err(|e| format!("运行安装脚本失败：{e}"))?;
     if output.status.success() {
         return Ok(());
     }
@@ -164,189 +186,54 @@ pub(super) fn install_ego_lite() -> Result<(), String> {
 }
 
 /// Find the ego-browser executable in PATH or common locations.
-fn which_ego_browser() -> Option<String> {
-    // Try PATH first.
-    if let Ok(output) = output_with_timeout(
-        std::process::Command::new("where").arg("ego-browser"),
-        std::time::Duration::from_secs(5),
-    ) && output.status.success()
+fn which_ego_browser() -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) {
+        "ego-browser.exe"
+    } else {
+        "ego-browser"
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(found) = std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|file| file.is_file())
     {
-        let path = String::from_utf8_lossy(&output.stdout);
-        if let Some(first) = path.lines().next() {
-            return Some(first.to_string());
-        }
+        return Some(found);
     }
-    // Check common Windows install locations.
-    let home = std::env::var("USERPROFILE").ok()?;
-    let candidates = [
-        format!("{home}\\.local\\share\\ego\\ego-browser.exe"),
-        format!("{home}\\AppData\\Local\\ego\\ego-browser.exe"),
-        format!("{home}\\AppData\\Roaming\\ego\\ego-browser.exe"),
-    ];
-    candidates
-        .into_iter()
-        .find(|path| std::path::Path::new(path).exists())
-}
-
-/// Check if context-mode is installed by looking for the CLI.
-pub(super) fn verify_context_mode(reg: &mut minds_capability::Registry) -> Result<(), String> {
-    let id = "context-mode";
-    // Check if context-mode command is available via npx.
-    let installed = output_with_timeout(
-        std::process::Command::new("npx").args(["--no-install", CONTEXT_MODE_NPM, "--version"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 npx {CONTEXT_MODE_NPM} 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::Installed,
-        match installed {
-            Ok(output) if output.status.success() => Ok(()),
-            Ok(_) => Err(format!(
-                "{CONTEXT_MODE_NPM} 未安装，请运行 npm install -g {CONTEXT_MODE_NPM}"
-            )),
-            Err(e) => Err(e),
-        },
-    )?;
-    // Check if it responds to --help.
-    let runtime = output_with_timeout(
-        std::process::Command::new("npx").args(["--no-install", CONTEXT_MODE_NPM, "--help"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} --help 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::RuntimeLoadable,
-        runtime.and_then(|o| {
-            o.status
-                .success()
-                .then_some(())
-                .ok_or_else(|| "context-mode --help 失败".into())
-        }),
-    )?;
-    // Check if MCP tools are listed.
-    let tools = output_with_timeout(
-        std::process::Command::new("npx").args(["--no-install", CONTEXT_MODE_NPM, "tools"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} tools 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::ToolsAvailable,
-        tools.and_then(|o| {
-            if o.status.success() {
-                Ok(())
-            } else {
-                Err("context-mode tools 命令失败".into())
-            }
-        }),
-    )?;
-    // Live test: run doctor command.
-    let live = output_with_timeout(
-        std::process::Command::new("npx").args(["--no-install", CONTEXT_MODE_NPM, "doctor"]),
-        std::time::Duration::from_secs(120),
-    )
-    .map_err(|e| format!("运行 {CONTEXT_MODE_NPM} doctor 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::LiveTest,
-        live.and_then(|o| {
-            if o.status.success() {
-                Ok(())
-            } else {
-                Err("context-mode doctor 检查失败".into())
-            }
-        }),
-    )
-}
-
-/// Check if Hindsight REST API is reachable.
-pub(super) async fn verify_hindsight(reg: &mut minds_capability::Registry) -> Result<(), String> {
-    let id = "hindsight";
-    let base = "http://localhost:8888";
-    // Check if the server is reachable.
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let installed = http
-        .get(format!("{base}/health"))
-        .send()
-        .await
-        .map_err(|e| format!("连接 Hindsight 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::Installed,
-        match installed {
-            Ok(response) if response.status().is_success() => Ok(()),
-            Ok(_) => Err("Hindsight 服务未运行，请先启动（Docker 或 pip）".to_string()),
-            Err(e) => Err(e),
-        },
-    )?;
-    // Check if API responds.
-    let runtime = http
-        .get(format!("{base}/api/v1/banks"))
-        .send()
-        .await
-        .map_err(|e| format!("请求 banks 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::RuntimeLoadable,
-        runtime.and_then(|r| {
-            r.status()
-                .is_success()
-                .then_some(())
-                .ok_or_else(|| "Hindsight banks 请求失败".into())
-        }),
-    )?;
-    // Check if retain tool is available via MCP.
-    let tools = http
-        .get(format!("{base}/mcp/default/tools"))
-        .send()
-        .await
-        .map_err(|e| format!("请求 MCP tools 失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::ToolsAvailable,
-        tools.and_then(|r| {
-            if r.status().is_success() {
-                Ok(())
-            } else {
-                Err("MCP 端点不可用".into())
-            }
-        }),
-    )?;
-    // The verification probe must never insert a test memory (ADR-0030).
-    let live = http
-        .get(format!("{base}/api/v1/banks/default"))
-        .send()
-        .await
-        .map_err(|e| format!("读取默认记忆库失败：{e}"));
-    record(
-        reg,
-        id,
-        Check::LiveTest,
-        live.and_then(|r| {
-            if r.status().is_success() {
-                Ok(())
-            } else {
-                Err("读取默认记忆库失败".into())
-            }
-        }),
-    )
+    let home = std::path::PathBuf::from(
+        std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?,
+    );
+    if !home.is_absolute() {
+        return None;
+    }
+    [
+        ".local/share/ego/active_version_dir",
+        ".local/share/ego",
+        "AppData/Local/ego",
+        "AppData/Roaming/ego",
+    ]
+    .into_iter()
+    .map(|dir| home.join(dir).join(name))
+    .find(|file| file.is_file())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write as _;
+
+    #[test]
+    #[ignore = "requires an installed ego-browser CLI"]
+    fn installed_ego_browser_passes_every_check() {
+        let mut reg = minds_capability::Registry::default();
+        reg.install(super::super::manifest("ego-lite").unwrap())
+            .unwrap();
+        verify_ego_lite(&mut reg).unwrap();
+        assert_eq!(
+            reg.get("ego-lite").unwrap().status,
+            minds_capability::Status::Ready
+        );
+    }
 
     #[test]
     fn sha256_hex_matches_known_vector() {

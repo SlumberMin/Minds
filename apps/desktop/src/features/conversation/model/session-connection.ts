@@ -26,7 +26,7 @@ function isAlreadyOpen(error: unknown): boolean {
 	return error instanceof Error && "code" in error && error.code === "session-already-open";
 }
 
-/** Each selection gets a fresh owner, even on a return to the same session. */
+/** Only an explicit reopen creates a new owner for an existing session. */
 export class SessionConnection {
 	readonly session: SessionRef;
 	readonly runtimeId: string;
@@ -34,26 +34,16 @@ export class SessionConnection {
 	handle: RuntimeHandle | null = null;
 	painted: Promise<void> = Promise.resolve();
 	opening: Promise<RuntimeHandle | null> | null = null;
-	repainting = false;
 	revision = 0;
-	submissions = 0;
+	private acquiring: Promise<RuntimeHandle | null> | null = null;
+	private closing: Promise<void> | null = null;
 
 	constructor(session: SessionRef, runtimeId: string) {
 		this.session = session;
 		this.runtimeId = runtimeId;
 	}
 
-	matches(session: SessionRef, runtimeId: string): boolean {
-		return (
-			!this.controller.signal.aborted &&
-			this.runtimeId === runtimeId &&
-			this.session.sessionId === session.sessionId &&
-			this.session.workspaceId === session.workspaceId &&
-			this.session.cwd === session.cwd
-		);
-	}
-
-	/** Stop waiting immediately on switch, even if the underlying IPC is still pending. */
+	/** Stop waiting immediately on close, even if the underlying IPC is still pending. */
 	async whileActive<T>(work: Promise<T>): Promise<T | null> {
 		const { signal } = this.controller;
 		if (signal.aborted) return null;
@@ -74,7 +64,7 @@ export class SessionConnection {
 		install: (handle: RuntimeHandle, attached: boolean) => void,
 	): Promise<RuntimeHandle | null> {
 		const { session, runtimeId, controller } = this;
-		return forSession(session.sessionId, async () => {
+		this.acquiring = forSession(session.sessionId, async () => {
 			if (controller.signal.aborted) return null;
 			const port = getRuntimePort();
 			let handle: RuntimeHandle | null | undefined;
@@ -86,30 +76,54 @@ export class SessionConnection {
 					if (!isAlreadyOpen(error)) throw error;
 				}
 			}
-			const attached = !handle;
+
 			handle ??= await port.reattach?.(session.sessionId);
+			// The previous worker could finish closing between the refusal and the snapshot.
+			if (!handle && !takeover && !controller.signal.aborted) {
+				handle = await port.open(session, runtimeId);
+			}
 			if (!handle) throw new Error("宿主未持有该会话，请重新打开。");
+			this.handle = handle;
 			if (
 				controller.signal.aborted ||
 				(handle.snapshot && handle.snapshot.sessionId !== session.sessionId)
 			) {
 				await handle.close();
+				this.handle = null;
 				if (!controller.signal.aborted) throw new Error("会话信息不匹配，请重新打开。");
 				return null;
 			}
-			this.handle = handle;
-			install(handle, attached);
+			install(handle, takeover || !!handle.snapshot);
 			return handle;
 		});
+		return this.acquiring;
 	}
 
-	close(): Promise<void> {
+	close(waitForOpen = true): Promise<void> {
+		if (this.closing) return this.closing;
 		const handle = this.handle;
-		this.handle = null;
-		// The bridge also closes on abort. Start the explicit close first so we
-		// retain its real completion promise before allowing a reopen by id.
-		const closing = handle ? track(this.session.sessionId, handle.close()) : Promise.resolve();
+		// Retain a rejected handle so retry can repeat the actual IPC. Even a
+		// late open must release its host slot before we report a successful stop.
+		const result = handle
+			? track(this.session.sessionId, handle.close())
+			: waitForOpen && this.acquiring
+				? this.acquiring.then(
+						() => undefined,
+						(error: unknown) => {
+							if (this.handle) throw error;
+						},
+					)
+				: Promise.resolve();
+		this.closing = result.then(
+			() => {
+				this.handle = null;
+			},
+			(error: unknown) => {
+				this.closing = null;
+				throw error;
+			},
+		);
 		this.controller.abort();
-		return closing;
+		return this.closing;
 	}
 }

@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+minds-process-job = { path = "../process-job" }
 minds-tool-system = { path = "../tool-system" }
 minds-runtime = { path = "../runtime" }
 minds-host-tools = { path = "../host-tools" }

@@ -269,7 +269,7 @@ describe("optional first-run setup", () => {
 		expect(container.textContent).toContain("暂无可用能力");
 	});
 
-	it("requires separate clicks to install and verify just the selected capability", async () => {
+	it("automatically verifies only the selected capability", async () => {
 		invoke
 			.mockResolvedValueOnce(preferences)
 			.mockResolvedValueOnce([capability("not-installed")])
@@ -281,14 +281,32 @@ describe("optional first-run setup", () => {
 		expect(invoke).toHaveBeenCalledTimes(2);
 		expect(container.textContent).toContain("示例搜索");
 		await click("安装");
-		expect(invoke).toHaveBeenLastCalledWith("capability_install", { id: "anysearch" });
+		expect(invoke).toHaveBeenNthCalledWith(3, "capability_install", { id: "anysearch" });
 		const status = () =>
 			input("选择 anysearch").closest("li")?.querySelector("[aria-live]")?.textContent;
-		expect(status()).toBe("待验证");
-		await click("验证");
 		expect(invoke).toHaveBeenLastCalledWith("capability_verify", { id: "anysearch" });
 		expect(status()).toBe("已验证");
 		expect(input("选择 anysearch").disabled).toBe(true);
+	});
+
+	it("continues a batch after a failure, reports each result and allows retry", async () => {
+		const first = capability("not-installed");
+		const second = capability("installed", "context-mode");
+		invoke
+			.mockResolvedValueOnce(preferences)
+			.mockResolvedValueOnce([first, second])
+			.mockRejectedValueOnce("配置冲突")
+			.mockResolvedValueOnce([first, second])
+			.mockResolvedValueOnce([first, capability("ready", "context-mode")]);
+		await click("继续");
+		await click("跳过此步");
+		await click(input("选择 anysearch"));
+		await click(input("选择 context-mode"));
+		await click("安装并验证所选能力（2）");
+		expect(invoke).toHaveBeenLastCalledWith("capability_verify", { id: "context-mode" });
+		expect(container.textContent).toContain("已验证 1 项，失败 1 项");
+		expect(container.textContent).toContain("配置冲突");
+		expect(button("安装").disabled).toBe(false);
 	});
 
 	it("lets the user return, retry or skip when local settings cannot be read", async () => {

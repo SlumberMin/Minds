@@ -1,56 +1,66 @@
-/**
- * Per-session state cache for the conversation store.
- *
- * When the user switches away from a session, its transcript, notices and
- * turn timing are saved here. Switching back restores them
- * instead of repainting from disk, so the transcript appears instantly.
- * Entries are evicted on close or when the cache is full.
- */
-import { type ConversationState, initialConversationState } from "./conversation-state";
+import type { LiveConversation } from "./live-conversation";
 
-const MAX_CACHED_SESSIONS = 20;
+export const MAX_OPEN_SESSIONS = 6;
 
-const cache = new Map<string, ConversationState>();
-
-/** Save the state for a session, evicting the oldest entry if the cache is full. */
-export function saveState(sessionId: string, state: ConversationState): void {
-	if (
-		!state.messages.length &&
-		!state.turns.length &&
-		!state.toolCalls.length &&
-		!state.usage.turns
-	) {
-		cache.delete(sessionId);
-		return;
-	}
-	// The store also contains callbacks bound to a particular connection.
-	// Restore transcript data only. Old approval cards cannot be answered on a new handle.
-	cache.set(sessionId, {
-		...initialConversationState,
-		messages: state.messages,
-		toolCalls: state.toolCalls,
-		turns: state.turns,
-		nextSeq: state.nextSeq,
-		usage: state.usage,
-		notices: state.notices,
-		nextNoticeId: state.nextNoticeId,
-		sessionTitle: state.sessionTitle,
-		branchOverrides: state.branchOverrides,
-	});
-	if (cache.size > MAX_CACHED_SESSIONS) {
-		const firstKey = cache.keys().next().value;
-		if (firstKey !== undefined) {
-			cache.delete(firstKey);
-		}
-	}
+export interface SessionStatus {
+	id: string;
+	title: string;
+	label: string;
+	working: boolean;
+	closing: boolean;
+	error: string | null;
 }
 
-/** Read the cached state for a session, if any. */
-export function getCachedState(sessionId: string): ConversationState | undefined {
-	return cache.get(sessionId);
+export function sessionStatus(item: LiveConversation): SessionStatus {
+	const { sessionId: id } = item.session;
+	const { phase, lastTurnStatus, sessionTitle, pendingRequests, messages } = item.state;
+	const waiting = pendingRequests.length > 0;
+	const working = waiting || phase === "streaming" || phase === "awaiting-input";
+	const label =
+		item.closing === "stop"
+			? "停止中"
+			: item.closeError
+				? "停止失败"
+				: phase === "opening"
+					? "连接中"
+					: phase === "failed"
+						? "失败"
+						: waiting
+							? "等待答复"
+							: working
+								? "运行中"
+								: lastTurnStatus === "failed"
+									? "本轮失败"
+									: "空闲";
+	const title =
+		sessionTitle?.trim() ||
+		messages
+			.find((message) => message.role === "user")
+			?.text.trim()
+			.slice(0, 40) ||
+		`新对话 · ${id.slice(0, 6)}`;
+	return { id, title, label, working, closing: !!item.closing, error: item.closeError };
 }
 
-/** Remove a session from the cache (on close). */
-export function evictState(sessionId: string): void {
-	cache.delete(sessionId);
+/** Keep the sidebar snapshot stable while only the text stream changes. */
+export function updateStatuses(
+	previous: SessionStatus[],
+	items: Iterable<LiveConversation>,
+): SessionStatus[] {
+	const next = Array.from(items, sessionStatus);
+	return next.length === previous.length &&
+		next.every((item, index) => {
+			const old = previous[index];
+			return (
+				old &&
+				old.id === item.id &&
+				old.title === item.title &&
+				old.label === item.label &&
+				old.closing === item.closing &&
+				old.error === item.error &&
+				old.working === item.working
+			);
+		})
+		? previous
+		: next;
 }

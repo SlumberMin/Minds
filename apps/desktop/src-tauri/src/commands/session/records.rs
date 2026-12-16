@@ -57,7 +57,14 @@ pub fn read_session_history(
     };
     match minds_runtime_omp::offline_history::read_session_file(&session.path) {
         Ok(history) => SessionHistoryDto {
-            events: history.events,
+            events: history
+                .events
+                .into_iter()
+                .map(|mut event| {
+                    crate::trace_observer::redact_failure(&mut event);
+                    event
+                })
+                .collect(),
             usage: history.usage,
             malformed_lines: history.malformed_lines.min(u32::MAX as usize) as u32,
         },
